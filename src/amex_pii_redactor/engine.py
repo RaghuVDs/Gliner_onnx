@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # typing.Self needs 3.11+; annotations are lazy (PEP 563)
     from typing import Self
 
+    from .parallel import LazyPool
+
 from .config import RedactorConfig
 from .masking import build_redacted
 from .normalize import NormalizedText, deobfuscate, normalize
@@ -33,7 +35,7 @@ class Redactor:
         )
         self._ml = None            # lazy GlinerOnnxModel
         self._ml_executor: ThreadPoolExecutor | None = None
-        self._pool = None          # lazy process pool (batch API)
+        self._pool: LazyPool | None = None  # lazy process pool (batch API)
 
     # ------------------------------------------------------------- lifecycle
 
