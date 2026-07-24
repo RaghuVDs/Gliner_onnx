@@ -98,6 +98,21 @@ class Redactor:
 
         return run_batch(self, texts, workers or self.config.workers)
 
+    def redact_file(
+        self,
+        path,
+        *,
+        output_path=None,
+        encoding: str = "utf-8",
+        errors: str = "strict",
+    ) -> RedactionResult:
+        """Redact a plain-text file (see adapters.text.redact_text_file)."""
+        from .adapters.text import redact_text_file
+
+        return redact_text_file(
+            self, path, output_path=output_path, encoding=encoding, errors=errors
+        )
+
     # ------------------------------------------------------------- internals
 
     def _build_views(self, text: str) -> Mapping[str, NormalizedText]:
