@@ -1,0 +1,108 @@
+# Architecture
+
+## Pipeline
+
+```
+text ──> normalize ──> views {std, deobf}
+              │
+              ├──> pattern recognizers (main thread)  ──┐
+              │                                          ├──> threshold filter
+              └──> GLiNER ONNX predict (1 bg thread) ───┘         │
+                                                          resolve_overlaps
+                                                                  │
+                                                           build_redacted
+                                                                  │
+                                                          RedactionResult
+```
+
+`Redactor.analyze` submits ML inference to a persistent single-thread
+executor and scans all pattern recognizers on the calling thread while ONNX
+Runtime runs (ORT releases the GIL during `Run`, so the two genuinely
+overlap). Regex scanning itself is sequential — CPython's `re` holds the GIL,
+so threading it buys nothing.
+
+## Modules
+
+| Module | Responsibility |
+|---|---|
+| `catalog/` | 85-SDE registry: dataclass model, literal data, validated lookup |
+| `config.py` | `RedactorConfig` — frozen, validated, picklable |
+| `normalize/` | `NormalizedText` with exact char-offset mapping; confusables; de-obfuscation view |
+| `recognizers/` | `PatternRecognizer` core, validators, context enhancement, global recognizers |
+| `regions/us/` | US-specific recognizers (SSN, NANP phone, ABA, DL, passport, tax, address) |
+| `ml/` | GLiNER ONNX pipeline: splitter, tokenizer, prompt tensors, chunking, decode |
+| `resolution.py` | Risk-hierarchy overlap resolution (sort + sweep, O(n log n)) |
+| `masking.py` | Single-pass segment-join redaction builder |
+| `engine.py` | `Redactor` facade orchestrating all of the above |
+| `parallel.py` | Lazy spawn-context process pool for large batches |
+| `adapters/` | Future file-format seam (`PlainTextAdapter` in v1) |
+
+## Offset mapping (correctness-critical)
+
+Detection runs over `NormalizedText.text` (homoglyphs mapped, zero-width
+chars stripped, NFKC applied), but every finding is translated back through
+`to_orig_start`/`to_orig_end` arrays before it leaves the engine, so
+redaction splices the **original** string. Invariants (property-tested):
+
+- `len(to_orig_start) == len(text)`; both arrays monotonic; O(1) lookup.
+- ASCII input takes a vectorized identity fast path (`np.arange`).
+- The de-obfuscation view (`(at)`→`@`) is derived FROM the standard view and
+  composes its mapping through it, so `john (at) gmail (dot) com` redacts the
+  full original phrase.
+
+Digit obfuscation (`1 2 3 - 4 5`, `O`/`0`, `l`/`1`) is handled inside
+recognizer patterns (separator-tolerant digit atoms whose validators strip
+separators, map lookalikes, then enforce exact length + checksum), not by a
+lossy global rewrite. Separator-tolerant patterns anchor their first and last
+characters to true digits so a stray `o`/`l` from a neighboring word can
+never glue onto a number through a space.
+
+## GLiNER ONNX inference (no gliner/torch dependency)
+
+Input semantics were validated empirically against the model
+(`scripts/spike_onnx_io.py`) before the library was written:
+
+1. Words split with GLiNER's whitespace splitter regex
+   (`\w+(?:[-_]\w+)*|\S`) — spans inherit these boundaries.
+2. Pretokenized encoding of `[<<ENT>>, label]×N + [<<SEP>>] + words`
+   (`tokenizers`, Metaspace `prepend_scheme="always"` ⇒ per-word token counts
+   are position-independent and cacheable).
+3. Six tensors: `input_ids`, `attention_mask`, `words_mask` (sequential
+   1-based index on first subtoken of each text word — the binary variant
+   produces garbage), `text_lengths`, `span_idx` `(i, i+w)` for w<12,
+   `span_mask` (bool).
+4. Windows of ≤ `512 − 2 − prompt_tokens` text tokens, overlapping by 24
+   words (> 2×max span width 12, so no detectable span straddles only window
+   boundaries); windows run through the session in batches of 8.
+5. Decode: sigmoid over `logits[:W]`, vectorized per-class thresholding
+   (`np.argwhere`), greedy non-overlapping flat-NER selection, word span →
+   normalized char span → original char span.
+
+## Overlap resolution
+
+Findings are sorted by dominance `(risk, −length, −score, source_rank)` and
+swept greedily with a bisect neighbor check. This encodes the catalog
+hierarchy: P1 SSN beats an overlapping P3 phone-shaped claim regardless of
+score; at equal risk the longer span wins; deterministic pattern sources
+outrank ML on exact ties.
+
+## Parallelism model
+
+- **Single doc:** zero pool overhead; one background thread overlaps ML with
+  regex (see above).
+- **Batch:** below breakeven (`len(texts) < workers×4` or total < 200 KB) the
+  batch runs sequentially. Above it, a lazy `ProcessPoolExecutor`
+  (spawn context — forking after an ORT session exists risks deadlock) with a
+  per-worker `Redactor` initializer processes the batch; ORT
+  `intra_op_num_threads` is auto-split as `cpu_count // workers` so total
+  threads never oversubscribe the machine. The pool stays alive on the
+  `Redactor` until `close()`.
+
+## Error handling
+
+- `ConfigError` at construction for any invalid config value.
+- `ModelNotFoundError` on first ML use if model files are absent
+  (pattern-only mode never touches them).
+- Recognizers never raise on content: pathological inputs are bounded by
+  design (bounded separator repeats, digit-boundary lookarounds) and covered
+  by latency-ceiling tests.

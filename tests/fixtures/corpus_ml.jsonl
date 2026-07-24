@@ -1,0 +1,12 @@
+{"text": "Customer John Smith lives at 1600 Market Street and asked about the annual fee. ", "entities": [{"sde_id": "SDE_55", "start": 9, "end": 19}, {"sde_id": "SDE_80", "start": 29, "end": 47}]}
+{"text": "Customer Maria Gonzalez lives at 55 Water Street and asked about the annual fee. ", "entities": [{"sde_id": "SDE_55", "start": 9, "end": 23}, {"sde_id": "SDE_80", "start": 33, "end": 48}]}
+{"text": "Customer Wei Chen lives at 1600 Market Street and asked about the annual fee. ", "entities": [{"sde_id": "SDE_55", "start": 9, "end": 17}, {"sde_id": "SDE_80", "start": 27, "end": 45}]}
+{"text": "Customer Aisha Khan lives at 742 Evergreen Terrace and asked about the annual fee. ", "entities": [{"sde_id": "SDE_55", "start": 9, "end": 19}, {"sde_id": "SDE_80", "start": 29, "end": 50}]}
+{"text": "Customer Emily Carter lives at 742 Evergreen Terrace and asked about the annual fee. ", "entities": [{"sde_id": "SDE_55", "start": 9, "end": 21}, {"sde_id": "SDE_80", "start": 31, "end": 52}]}
+{"text": "Customer David Okafor lives at 742 Evergreen Terrace and asked about the annual fee. ", "entities": [{"sde_id": "SDE_55", "start": 9, "end": 21}, {"sde_id": "SDE_80", "start": 31, "end": 52}]}
+{"text": "Customer Sarah Miller lives at 55 Water Street and asked about the annual fee. ", "entities": [{"sde_id": "SDE_55", "start": 9, "end": 21}, {"sde_id": "SDE_80", "start": 31, "end": 46}]}
+{"text": "Customer James Lee lives at 221 Baker Street and asked about the annual fee. ", "entities": [{"sde_id": "SDE_55", "start": 9, "end": 18}, {"sde_id": "SDE_80", "start": 28, "end": 44}]}
+{"text": "Please have John Smith call the fraud team about the dispute. ", "entities": [{"sde_id": "SDE_55", "start": 12, "end": 22}]}
+{"text": "Please have Maria Gonzalez call the fraud team about the dispute. ", "entities": [{"sde_id": "SDE_55", "start": 12, "end": 26}]}
+{"text": "Please have Wei Chen call the fraud team about the dispute. ", "entities": [{"sde_id": "SDE_55", "start": 12, "end": 20}]}
+{"text": "Please have Aisha Khan call the fraud team about the dispute. ", "entities": [{"sde_id": "SDE_55", "start": 12, "end": 22}]}

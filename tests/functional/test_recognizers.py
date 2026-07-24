@@ -1,0 +1,405 @@
+"""Functional tests: text in -> findings out, per recognizer (no ONNX)."""
+from __future__ import annotations
+
+import pytest
+
+from amex_pii_redactor.normalize import deobfuscate, normalize
+from amex_pii_redactor.recognizers.base import DEOBF_VIEW, STD_VIEW, Recognizer
+from amex_pii_redactor.recognizers.global_ import (
+    AmexPanRecognizer,
+    CardExpirationRecognizer,
+    CardSecurityCodeRecognizer,
+    DateOfBirthRecognizer,
+    EmailRecognizer,
+    GeoCoordinatesRecognizer,
+    GuidRecognizer,
+    Ipv4Recognizer,
+    Ipv6Recognizer,
+    OtherPanRecognizer,
+    PasswordRecognizer,
+    SecurityQaRecognizer,
+    TrackDataRecognizer,
+)
+from amex_pii_redactor.regions.us import (
+    BankAccountRecognizer,
+    DriversLicenseRecognizer,
+    EinRecognizer,
+    ItinRecognizer,
+    NanpPhoneRecognizer,
+    PassportRecognizer,
+    RoutingNumberRecognizer,
+    SsnPartialRecognizer,
+    SsnRecognizer,
+    StreetAddressRecognizer,
+)
+
+
+def run(rec: Recognizer, text: str):
+    n = normalize(text)
+    views = {STD_VIEW: n, DEOBF_VIEW: deobfuscate(n)}
+    return rec.analyze(views)
+
+
+def spans(rec: Recognizer, text: str) -> list[str]:
+    return [text[f.start:f.end] for f in run(rec, text)]
+
+
+# ---------------- SSN ----------------
+
+def test_ssn_formatted():
+    assert spans(SsnRecognizer(), "SSN: 123-45-6789.") == ["123-45-6789"]
+
+
+def test_ssn_dot_and_space_separators():
+    assert spans(SsnRecognizer(), "ssn 123.45.6789") == ["123.45.6789"]
+    assert spans(SsnRecognizer(), "ssn 123 45 6789") == ["123 45 6789"]
+
+
+def test_ssn_spaced_out_digits():
+    got = spans(SsnRecognizer(), "social security 1 2 3 4 5 6 7 8 9 done")
+    assert got == ["1 2 3 4 5 6 7 8 9"]
+
+
+def test_ssn_bare9_needs_no_context_but_scores_low():
+    fs = run(SsnRecognizer(), "id 123456789 end")
+    assert len(fs) == 1 and fs[0].score == pytest.approx(0.35)
+    fs2 = run(SsnRecognizer(), "ssn 123456789 end")
+    assert fs2[0].score == pytest.approx(0.65)
+
+
+def test_ssn_invalid_area_group_serial_not_matched():
+    assert spans(SsnRecognizer(), "ssn 000-45-6789") == []
+    assert spans(SsnRecognizer(), "ssn 666-45-6789") == []
+    assert spans(SsnRecognizer(), "ssn 900-45-6789") == []
+    assert spans(SsnRecognizer(), "ssn 123-00-6789") == []
+    assert spans(SsnRecognizer(), "ssn 123-45-0000") == []
+
+
+def test_ssn_lookalike_digits():
+    assert spans(SsnRecognizer(), "ssn l23-45-6789") == ["l23-45-6789"]
+
+
+def test_ssn_not_inside_longer_number():
+    assert spans(SsnRecognizer(), "ref 1234567890123 no") == []
+
+
+def test_ssn_partial_last4():
+    got = spans(SsnPartialRecognizer(), "SSN ending in 6789 on file")
+    assert got == ["6789"]
+    got2 = spans(SsnPartialRecognizer(), "social security number, last four: 1234")
+    assert got2 == ["1234"]
+
+
+def test_ssn_partial_requires_phrase():
+    assert spans(SsnPartialRecognizer(), "code 6789 on file") == []
+
+
+# ---------------- Phone ----------------
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("call 555-867-5309 now", "555-867-5309"),
+        ("call (555) 867-5309", "(555) 867-5309"),
+        ("call +1 555 867 5309", "+1 555 867 5309"),
+        ("call 1-555-867-5309", "1-555-867-5309"),
+        ("call 555.867.5309", "555.867.5309"),
+    ],
+)
+def test_phone_formats(text, expected):
+    assert spans(NanpPhoneRecognizer(), text) == [expected]
+
+
+def test_phone_bare10_low_without_context():
+    fs = run(NanpPhoneRecognizer(), "x 5558675309 y")
+    assert fs and fs[0].score == pytest.approx(0.35)
+    fs2 = run(NanpPhoneRecognizer(), "phone 5558675309")
+    assert fs2[0].score == pytest.approx(0.65)
+
+
+def test_phone_invalid_area_or_exchange():
+    assert spans(NanpPhoneRecognizer(), "call 155-867-5309") == []   # area starts 1
+    assert spans(NanpPhoneRecognizer(), "call 555-167-5309") == []   # exchange starts 1
+    assert spans(NanpPhoneRecognizer(), "call 911-867-5309") == []   # N11 area
+
+
+def test_phone_not_ssn_shape():
+    assert spans(NanpPhoneRecognizer(), "ssn 123-45-6789") == []
+
+
+# ---------------- Payment cards ----------------
+
+def test_amex_pan():
+    got = spans(AmexPanRecognizer(), "card 3782 822463 10005 charged")
+    assert got == ["3782 822463 10005"]
+
+
+def test_amex_pan_dashes_and_bare():
+    assert spans(AmexPanRecognizer(), "3782-822463-10005") == ["3782-822463-10005"]
+    assert spans(AmexPanRecognizer(), "378282246310005") == ["378282246310005"]
+
+
+def test_amex_bad_luhn_rejected():
+    assert spans(AmexPanRecognizer(), "378282246310006") == []
+
+
+def test_visa_mc_discover_jcb():
+    r = OtherPanRecognizer()
+    assert spans(r, "4111 1111 1111 1111") == ["4111 1111 1111 1111"]
+    assert spans(r, "5555555555554444") == ["5555555555554444"]
+    assert spans(r, "6011111111111117") == ["6011111111111117"]
+    assert spans(r, "3530111333300000") == ["3530111333300000"]
+
+
+def test_visa13_and_19_supported():
+    assert spans(OtherPanRecognizer(), "4222222222222") == ["4222222222222"]
+
+
+def test_other_pan_excludes_amex():
+    assert spans(OtherPanRecognizer(), "378282246310005") == []
+
+
+def test_pan_not_inside_longer_digit_run():
+    assert spans(OtherPanRecognizer(), "41111111111111112222") == []
+
+
+def test_track_data():
+    r = TrackDataRecognizer()
+    t1 = "%B4111111111111111^DOE/JOHN^24051010000000000000?"
+    assert spans(r, t1) == [t1]
+    t2 = ";4111111111111111=24051010000012345?"
+    assert spans(r, t2) == [t2]
+
+
+def test_track_data_bad_pan_rejected():
+    assert spans(TrackDataRecognizer(), ";4111111111111112=2405101?") == []
+
+
+def test_expiry_with_context():
+    fs = run(CardExpirationRecognizer(), "card exp 07/27")
+    assert fs and fs[0].score == pytest.approx(0.80)
+    fs2 = run(CardExpirationRecognizer(), "on 07/27 we met")
+    assert fs2 and fs2[0].score == pytest.approx(0.40)  # engine threshold drops it
+
+
+def test_expiry_invalid_month():
+    assert spans(CardExpirationRecognizer(), "exp 13/27") == []
+
+
+def test_cvv_context_required():
+    assert spans(CardSecurityCodeRecognizer(), "cvv: 123") == ["123"]
+    assert spans(CardSecurityCodeRecognizer(), "security code 4321") == ["4321"]
+    assert spans(CardSecurityCodeRecognizer(), "room 123") == []
+
+
+# ---------------- Email ----------------
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("mail john.smith@example.com ok", "john.smith@example.com"),
+        ("x a+tag@sub.domain.co.uk y", "a+tag@sub.domain.co.uk"),
+        ("<jane_doe%test@corp.io>", "jane_doe%test@corp.io"),
+    ],
+)
+def test_email_basic(text, expected):
+    assert spans(EmailRecognizer(), text) == [expected]
+
+
+def test_email_obfuscated_at_dot():
+    t = "reach john (at) gmail (dot) com asap"
+    got = spans(EmailRecognizer(), t)
+    assert got == ["john (at) gmail (dot) com"]
+
+
+def test_email_bare_at_dot_words():
+    t = "jane at example dot org"
+    assert spans(EmailRecognizer(), t) == [t]
+
+
+def test_email_homoglyph_domain():
+    t = "jоhn@gmаil.com"  # Cyrillic о/а
+    assert spans(EmailRecognizer(), t) == [t]
+
+
+def test_email_rejects_no_tld():
+    assert spans(EmailRecognizer(), "not an email: user@localhost") == []
+
+
+# ---------------- IP ----------------
+
+def test_ipv4():
+    assert spans(Ipv4Recognizer(), "from 192.168.1.100 today") == ["192.168.1.100"]
+
+
+def test_ipv4_rejects_out_of_range_and_versions():
+    assert spans(Ipv4Recognizer(), "v 256.1.1.1") == []
+    assert spans(Ipv4Recognizer(), "release 1.2.3.4.5") == []
+
+
+def test_ipv6():
+    assert spans(Ipv6Recognizer(), "host 2001:db8::1 up") == ["2001:db8::1"]
+    assert spans(Ipv6Recognizer(), "fe80::a2bb:ccff:fe33:4455 x") == [
+        "fe80::a2bb:ccff:fe33:4455"
+    ]
+
+
+def test_ipv6_rejects_times():
+    assert spans(Ipv6Recognizer(), "meet at 12:30 pm") == []
+
+
+# ---------------- Credentials ----------------
+
+def test_password_forms():
+    r = PasswordRecognizer()
+    assert spans(r, "password: hunter2!") == ["hunter2!"]
+    assert spans(r, "my passwd = Tr0ub4dor&3") == ["Tr0ub4dor&3"]
+    assert spans(r, "the password is swordfish") == ["swordfish"]
+    assert spans(r, "PIN is 1234") == ["1234"]
+    assert spans(r, "pin code: 9 8 7 6") == ["9 8 7 6"]
+
+
+def test_password_keyword_alone_no_match():
+    assert spans(PasswordRecognizer(), "please reset your password soon") == []
+
+
+def test_security_qa():
+    r = SecurityQaRecognizer()
+    assert spans(r, "security answer: Fluffy") == ["Fluffy"]
+    assert spans(r, "Security question: What was your first car?") == [
+        "What was your first car"
+    ]
+    assert spans(r, "mother's maiden name: Johnson.") == ["Johnson"]
+
+
+# ---------------- Identifiers ----------------
+
+def test_guid():
+    g = "550e8400-e29b-41d4-a716-446655440000"
+    assert spans(GuidRecognizer(), f"trace {g} end") == [g]
+
+
+def test_guid_rejects_wrong_shape():
+    assert spans(GuidRecognizer(), "550e8400-e29b-41d4-a716") == []
+
+
+def test_reference_id_context_required():
+    from amex_pii_redactor.recognizers.global_ import ReferenceIdRecognizer
+
+    r = ReferenceIdRecognizer()
+    assert "9412K88231" in spans(r, "merchant id: 9412K88231")
+    assert spans(r, "value 9412K88231 alone") == []
+
+
+def test_employee_id():
+    from amex_pii_redactor.recognizers.global_ import EmployeeIdRecognizer
+
+    r = EmployeeIdRecognizer()
+    assert spans(r, "employee id 7654321") == ["7654321"]
+    assert spans(r, "the number 7654321") == []
+
+
+def test_membership_rewards():
+    from amex_pii_redactor.recognizers.global_ import MembershipRewardRecognizer
+
+    r = MembershipRewardRecognizer()
+    assert spans(r, "membership rewards account 123456789012") == ["123456789012"]
+    assert spans(r, "big number 123456789012") == []
+
+
+def test_partner_ff_number():
+    from amex_pii_redactor.recognizers.global_ import PartnerAccountRecognizer
+
+    r = PartnerAccountRecognizer()
+    assert spans(r, "AAdvantage number: 1234567") == ["1234567"]
+
+
+# ---------------- Bank ----------------
+
+def test_routing_number_with_context():
+    fs = run(RoutingNumberRecognizer(), "routing 021000021 for wire")
+    assert fs and fs[0].score == pytest.approx(0.90)
+
+
+def test_routing_without_context_scores_low():
+    fs = run(RoutingNumberRecognizer(), "num 021000021 x")
+    assert fs and fs[0].score == pytest.approx(0.40)
+
+
+def test_routing_bad_checksum_rejected():
+    assert spans(RoutingNumberRecognizer(), "routing 021000022") == []
+
+
+def test_bank_account_context_required():
+    r = BankAccountRecognizer()
+    assert spans(r, "checking account 00123456789") == ["00123456789"]
+    assert spans(r, "value 00123456789") == []
+
+
+# ---------------- DL / passport / tax ----------------
+
+def test_drivers_license():
+    r = DriversLicenseRecognizer()
+    assert spans(r, "driver's license D1234567 issued") == ["D1234567"]
+    assert spans(r, "DL# 12345678") == ["12345678"]
+    assert spans(r, "code D1234567 no ctx") == []
+
+
+def test_passport():
+    r = PassportRecognizer()
+    assert spans(r, "passport number 531234567") == ["531234567"]
+    assert spans(r, "passport A12345678") == ["A12345678"]
+    assert spans(r, "id 531234567 alone") == []
+
+
+def test_ein():
+    assert spans(EinRecognizer(), "EIN 52-1234567 registered") == ["52-1234567"]
+    assert spans(EinRecognizer(), "EIN 00-1234567") == []       # invalid prefix
+    # dashed EIN matches even without context (0.70 base)
+    assert spans(EinRecognizer(), "id 52-1234567") == ["52-1234567"]
+
+
+def test_itin():
+    assert spans(ItinRecognizer(), "ITIN 912-70-1234 on file") == ["912-70-1234"]
+    assert spans(ItinRecognizer(), "ITIN 912-89-1234") == []     # group gap
+
+
+# ---------------- Address ----------------
+
+def test_street_address():
+    r = StreetAddressRecognizer()
+    assert spans(r, "ship to 221 Baker Street please")[0].startswith("221 Baker Street")
+    got = spans(r, "at 1600 Pennsylvania Ave NW, Suite 100.")
+    assert got and got[0].startswith("1600 Pennsylvania Ave NW")
+
+
+def test_city_state_zip():
+    got = spans(StreetAddressRecognizer(), "in Phoenix, AZ 85001 today")
+    assert got == ["Phoenix, AZ 85001"]
+
+
+def test_zip_plus4():
+    assert spans(StreetAddressRecognizer(), "zip 85001-1234") == ["85001-1234"]
+
+
+# ---------------- Geo / DOB ----------------
+
+def test_geo_coordinates():
+    got = spans(GeoCoordinatesRecognizer(), "at 40.7128, -74.0060 now")
+    assert got == ["40.7128, -74.0060"]
+
+
+def test_geo_out_of_range_rejected():
+    assert spans(GeoCoordinatesRecognizer(), "pt 95.1234, 200.5678") == []
+
+
+def test_geo_low_precision_ignored():
+    assert spans(GeoCoordinatesRecognizer(), "growth was 1.5, 2.7 percent") == []
+
+
+def test_dob_context_required():
+    r = DateOfBirthRecognizer()
+    assert spans(r, "DOB: 03/04/1985") == ["03/04/1985"]
+    assert spans(r, "born March 4, 1985 in") == ["March 4, 1985"]
+    assert spans(r, "date of birth 1985-03-04") == ["1985-03-04"]
+    assert spans(r, "meeting on 03/04/2024") == []

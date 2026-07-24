@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "amex-pii-redactor"
+version = "0.1.0"
+description = "Enterprise PII redaction library driven by the Amex SDE catalog, backed by validated pattern recognizers and a GLiNER ONNX model"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Proprietary" }
+dependencies = [
+    "onnxruntime>=1.17",
+    "tokenizers>=0.15",
+    "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-cov",
+    "ruff",
+    "mypy",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "model: requires the local GLiNER ONNX model (deselect with -m 'not model')",
+    "slow: long-running performance/adversarial tests",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"

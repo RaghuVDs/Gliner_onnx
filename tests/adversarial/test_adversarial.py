@@ -1,0 +1,173 @@
+"""Adversarial and messy-real-world tests for the full pattern pipeline."""
+from __future__ import annotations
+
+import itertools
+import time
+
+import pytest
+
+from amex_pii_redactor import RedactorConfig
+from amex_pii_redactor.engine import Redactor
+
+
+@pytest.fixture(scope="module")
+def redactor():
+    with Redactor(RedactorConfig(enable_ml=False)) as r:
+        yield r
+
+
+# ---------------- evasion attempts that MUST be caught ----------------
+
+@pytest.mark.parametrize(
+    "text,mask",
+    [
+        ("ssn 123\u200b-45\u200d-6789", "<SSN>"),        # zero-width chars
+        ("ssn １２３-４５-６７８９", "<SSN>"),                  # fullwidth digits
+        ("ssn l23-45-6789", "<SSN>"),                          # l for 1
+        ("ssn 123.45.6789", "<SSN>"),                          # dot separators
+        ("ssn 1 2 3 - 4 5 - 6 7 8 9", "<SSN>"),                # spaced out
+        ("card 3782 822463 10005", "<AMEX_ACCOUNT_NUMBER>"),   # spaced PAN
+        ("card 3782-822463-10005", "<AMEX_ACCOUNT_NUMBER>"),   # dashed PAN
+        ("mail jоhn@gmаil.com", "<EMAIL_ADDRESS>"),            # Cyrillic homoglyphs
+        ("mail bob (at) corp (dot) io", "<EMAIL_ADDRESS>"),    # (at)/(dot)
+        ("mail bob[at]corp[dot]io", "<EMAIL_ADDRESS>"),        # [at]/[dot]
+        ("mail jane at example dot org", "<EMAIL_ADDRESS>"),   # bare at/dot
+        ("\u202essn 123-45-6789\u202c", "<SSN>"),      # bidi override wrap
+    ],
+)
+def test_evasions_caught(redactor, text, mask):
+    out = redactor.redact(text).redacted_text
+    assert mask in out, out
+
+
+# ---------------- near-misses that must NOT match ----------------
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ref 4111111111111112 bad luhn",
+        "ssn 666-12-3456 invalid area",
+        "ssn 078-05-1120 known fake",
+        "routing 021000022 bad checksum",
+        "version 10.2.31.4 released",
+        "order total 1234.56 paid",
+        "build 2024.01.15 deployed",
+        "ticket id 12345 assigned",
+        "growth of 1.5, 2.7 percent",
+        "pi is 3.14159265358979",
+    ],
+)
+def test_near_misses_ignored(redactor, text):
+    fs = redactor.analyze(text)
+    assert fs == [], [(f.sde_id, f.matched_text, f.score) for f in fs]
+
+
+# ---------------- structure / boundary edge cases ----------------
+
+def test_entity_at_text_start_and_end(redactor):
+    assert redactor.redact("123-45-6789 is the ssn").redacted_text.startswith("<SSN>")
+    assert redactor.redact("the ssn is 123-45-6789").redacted_text.endswith("<SSN>")
+
+
+def test_back_to_back_entities(redactor):
+    out = redactor.redact("ssn 123-45-6789 216-65-4321 both").redacted_text
+    assert out.count("<SSN>") == 2
+
+
+def test_same_entity_repeated(redactor):
+    out = redactor.redact("ssn 123-45-6789 and again 123-45-6789").redacted_text
+    assert out.count("<SSN>") == 2
+
+
+def test_entity_inside_punctuation(redactor):
+    out = redactor.redact('("ssn: 123-45-6789!")').redacted_text
+    assert "<SSN>" in out and "123-45-6789" not in out
+
+
+def test_multiline_document(redactor):
+    text = "line1 ssn 123-45-6789\nline2 email a@b.io\r\nline3 phone 555-867-5309\n"
+    out = redactor.redact(text).redacted_text
+    assert "<SSN>" in out and "<EMAIL_ADDRESS>" in out and "<PHONE_NUMBER>" in out
+    assert out.count("\n") == text.count("\n")
+
+
+def test_crlf_offsets_intact(redactor):
+    text = "a\r\nssn 123-45-6789\r\nb"
+    res = redactor.redact(text)
+    f = res.findings[0]
+    assert text[f.start:f.end] == "123-45-6789"
+
+
+def test_json_and_kv_payloads(redactor):
+    text = '{"ssn":"123-45-6789","email":"a@b.io","note":"ok"}'
+    out = redactor.redact(text).redacted_text
+    assert "123-45-6789" not in out and "a@b.io" not in out
+
+
+def test_csv_row(redactor):
+    text = "John,123-45-6789,a@b.io,555-867-5309,ssn on file"
+    out = redactor.redact(text).redacted_text
+    assert "123-45-6789" not in out and "a@b.io" not in out
+
+
+# ---------------- pathological inputs: no blowups ----------------
+
+@pytest.mark.slow
+def test_million_digits_no_backtracking_blowup(redactor):
+    text = "9" * 1_000_000
+    t0 = time.perf_counter()
+    redactor.analyze(text)
+    assert time.perf_counter() - t0 < 10.0
+
+
+@pytest.mark.slow
+def test_alternating_digits_spaces(redactor):
+    text = "1 " * 500_000
+    t0 = time.perf_counter()
+    redactor.analyze(text)
+    assert time.perf_counter() - t0 < 10.0
+
+
+@pytest.mark.slow
+def test_many_dashes(redactor):
+    text = "12-" * 300_000
+    t0 = time.perf_counter()
+    redactor.analyze(text)
+    assert time.perf_counter() - t0 < 10.0
+
+
+def test_null_bytes_and_controls(redactor):
+    text = "ssn\x00 123-45-6789\x07 end"
+    out = redactor.redact(text).redacted_text
+    assert "123-45-6789" not in out
+
+
+def test_single_char_and_whitespace_only(redactor):
+    assert redactor.redact("x").redacted_text == "x"
+    assert redactor.redact(" \n\t ").redacted_text == " \n\t "
+
+
+def test_very_long_single_token(redactor):
+    text = "a" * 200_000 + " ssn 123-45-6789"
+    out = redactor.redact(text).redacted_text
+    assert "<SSN>" in out
+
+
+# ---------------- redaction output integrity ----------------
+
+def test_unredacted_text_is_byte_identical(redactor):
+    text = "prefix — ssn 123-45-6789 — suffix with émojis 🎉 and ünïcode"
+    res = redactor.redact(text)
+    f = res.findings[0]
+    expected = text[:f.start] + "<SSN>" + text[f.end:]
+    assert res.redacted_text == expected
+
+
+def test_findings_never_overlap(redactor):
+    text = (
+        "ssn 123456789 routing 021000021 card 4111111111111111 "
+        "phone 5558675309 acct 123456789012"
+    )
+    fs = redactor.analyze(text)
+    for a, b in itertools.pairwise(fs):
+        assert a.end <= b.start

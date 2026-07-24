@@ -1,0 +1,12 @@
+# model snapshot (197 MB) — distributed out-of-band, never committed
+gliner-pii-base/
+
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/

@@ -1,0 +1,47 @@
+"""Region-agnostic recognizers."""
+from __future__ import annotations
+
+from ..base import Recognizer
+from .credentials import PasswordRecognizer, SecurityQaRecognizer
+from .dates import DateOfBirthRecognizer
+from .email import EmailRecognizer
+from .geo import GeoCoordinatesRecognizer
+from .identifiers import (
+    EmployeeIdRecognizer,
+    GuidRecognizer,
+    MembershipRewardRecognizer,
+    OnlineIdentifierRecognizer,
+    PartnerAccountRecognizer,
+    ReferenceIdRecognizer,
+)
+from .ip import Ipv4Recognizer, Ipv6Recognizer
+from .payment_card import (
+    AmexPanRecognizer,
+    CardExpirationRecognizer,
+    CardSecurityCodeRecognizer,
+    OtherPanRecognizer,
+    TrackDataRecognizer,
+)
+
+
+def build() -> list[Recognizer]:
+    return [
+        AmexPanRecognizer(),
+        OtherPanRecognizer(),
+        TrackDataRecognizer(),
+        CardExpirationRecognizer(),
+        CardSecurityCodeRecognizer(),
+        EmailRecognizer(),
+        Ipv4Recognizer(),
+        Ipv6Recognizer(),
+        PasswordRecognizer(),
+        SecurityQaRecognizer(),
+        GuidRecognizer(),
+        ReferenceIdRecognizer(),
+        OnlineIdentifierRecognizer(),
+        EmployeeIdRecognizer(),
+        MembershipRewardRecognizer(),
+        PartnerAccountRecognizer(),
+        GeoCoordinatesRecognizer(),
+        DateOfBirthRecognizer(),
+    ]

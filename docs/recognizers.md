@@ -1,0 +1,76 @@
+# Recognizer Reference
+
+How each v1 SDE is detected. **Pattern** recognizers emit findings above
+`pattern_threshold` (default 0.50); a context hit adds the boost (capped at
+1.0). *Context-required* recognizers emit nothing without a context word in
+the window. **ML** entities come from the GLiNER model with per-label
+thresholds (default `ml_threshold` 0.30, calibrated overrides noted).
+
+Scores are designed against the default threshold: a recognizer whose bare
+pattern is weak (e.g. a 9-digit number) has a base score *below* 0.50, so
+only context promotes it into a finding — but a lowered threshold surfaces
+the weak candidates for high-recall use.
+
+## Pattern recognizers
+
+| SDE | Element | Detection | Validator | Context words (sample) | Base / +boost |
+|-----|---------|-----------|-----------|------------------------|----------------|
+| SDE_01 | Amex PAN | 13–19 digit run, separators & lookalikes tolerated | 15 digits, IIN 34/37, Luhn | card, amex, pan | 0.90 / +0.10 |
+| SDE_03 | Other-network PAN | same candidate | Visa 13/16/19, MC 51–55 & 2221–2720, Discover, JCB; Luhn | card, visa, mastercard | 0.90 / +0.10 |
+| SDE_12 | Track data | `%B…^…^…` / `;…=…` shapes | embedded PAN Luhn | — | 0.95 |
+| SDE_35 | Card expiry | `MM/YY`, `MM/YYYY`, `MM-YY` | month 1–12, year 2000–2099 | exp, valid thru, card | 0.40 / +0.40 |
+| SDE_36 | CVV | 3–4 digits, **context required** | — | cvv, cvc, security code | 0.50 / +0.40 |
+| SDE_45 | Email | RFC-lite grammar; runs on std + de-obfuscated views | — | email, contact | 0.95 / +0.05 |
+| SDE_57 | IP address | strict dotted quad; ≥2-colon hex for v6 | octet range / `ipaddress` | ip, server, host; **negative:** version, release, build | 0.70–0.80 / +0.20–0.30 |
+| SDE_11 | SSN | 3-2-4 formatted; fully-spaced digits; bare 9 digits; "ending in NNNN" phrases | SSA allocation rules + fake list | ssn, social security | 0.75 / 0.55 / 0.35 +0.30 |
+| SDE_82 | NANP phone | separated, parenthesized, +1, bare 10-digit | area/exchange 2–9, no N11 area | phone, call, cell, fax | 0.70 / 0.35 +0.30 |
+| SDE_02 | Routing (ABA) | bare 9 digits | ABA prefix + weighted checksum | routing, aba, wire, ach | 0.40 / +0.50 |
+| SDE_02 | Bank account | 6–17 digits, **context required** | length after separator strip | account number, checking | 0.45 / +0.40 |
+| SDE_05 | Driver's license | common state shapes, **context required** | — | driver's license, dl# | 0.40–0.50 / +0.40 |
+| SDE_08 | Passport | 9 digits / letter+8, **context required** | — | passport | 0.40–0.50 / +0.45 |
+| SDE_06 | Green card | 3 letters+10 digits / A+8–9, **context required** | — | green card, uscis, a-number | 0.50–0.55 / +0.40 |
+| SDE_07 | National ID | generic id shape, **context required** | — | national id, identity card | 0.45 / +0.40 |
+| SDE_81 | Tax ID | `NN-NNNNNNN` EIN; `9NN-NN-NNNN` ITIN | EIN campus prefixes; ITIN group ranges | ein, tax id, itin | 0.60–0.70 / +0.25–0.30 |
+| SDE_10 | Geo coordinates | signed decimal pair, ≥3 decimals | lat ±90, lon ±180 | gps, coordinates | 0.80 / +0.20 |
+| SDE_40 | Date of birth | numeric + textual dates, **context required** | — | dob, born, birth date | 0.50 / +0.40 |
+| SDE_09 | Password / PIN | value after `password:` / `pin is` (self-contextual) | — | — | 0.90 |
+| SDE_04 | Security Q&A | value after `security question/answer:`; classic prompts | — | — | 0.80–0.85 |
+| SDE_84 | GUID | RFC-4122 shape | — | — | 0.90 |
+| SDE_84 | Merchant/token/PAR | generic id, **context required** | — | merchant id, token, par | 0.45 / +0.40 |
+| SDE_23 | Online identifier | 16–128 id chars, **context required** | — | cookie, session id, device id | 0.40 / +0.45 |
+| SDE_48 | Employee ID | ≤2 letters + 5–9 digits, **context required** | — | employee id, badge number | 0.45 / +0.40 |
+| SDE_62 | MR number | 9–18 digits, **context required** | — | membership rewards | 0.45 / +0.45 |
+| SDE_68 | Partner/FF number | ≤2 letters + 6–12 digits, **context required** | — | frequent flyer, loyalty | 0.45 / +0.40 |
+| SDE_80 | Street address | number + street-suffix grammar; City, ST ZIP; ZIP+4 | — | address, ship to, zip | 0.55–0.75 / +0.20 |
+
+## ML recognizers (GLiNER)
+
+| SDE | Model label | Threshold |
+|-----|-------------|-----------|
+| SDE_55 | person name | 0.30 |
+| SDE_80 | street address | 0.30 |
+| SDE_49 | organization name | **0.45** (calibrated: internal team mentions score ~0.37) |
+| SDE_25 | health information | 0.30 |
+| SDE_13 | biometric identifier | 0.30 |
+| SDE_66 | occupation | **0.40** (calibrated: "Customer" scores ~0.32) |
+| SDE_64 | mother's maiden name | 0.30 |
+| SDE_46 | emergency contact | 0.30 |
+| SDE_77 | social media profile | 0.30 |
+| SDE_85 | username | 0.30 |
+| SDE_83 | travel record locator | 0.30 |
+
+Threshold guidance from the model card: 0.2 = high recall, 0.3 = production
+default, 0.6 = high precision. The UINT8-quantized model shifts scores
+slightly vs fp32; the calibrated defaults above were tuned on the labeled
+corpora in `tests/fixtures/`. Override any of them via
+`RedactorConfig.per_label_thresholds`.
+
+## Normalization defenses (applied before all recognizers)
+
+- Unicode NFKC per char (fullwidth digits, ligatures)
+- Cyrillic/Greek homoglyph mapping (е→e, о→o, …)
+- Zero-width / bidi control stripping
+- Curly quotes, dash variants, middle-dot → ASCII
+- Email obfuscation view: `(at)`/`[at]`/` at ` → `@`, `(dot)`/` dot ` → `.`
+- Digit lookalikes inside digit entities: O→0, o→0, l→1, I→1 (validated by
+  checksum after mapping)
