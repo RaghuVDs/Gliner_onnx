@@ -145,7 +145,7 @@ class AmexPartialPanRecognizer(PatternRecognizer):
                     re.IGNORECASE,
                 ),
                 PatternDef(
-                    r"(?<![a-z])card(?![a-z])" + _PARTIAL_TAIL, 0.75, re.IGNORECASE
+                    r"(?<![a-z])card(?! type)(?![a-z])" + _PARTIAL_TAIL, 0.75, re.IGNORECASE
                 ),
             ],
             match_group=1,

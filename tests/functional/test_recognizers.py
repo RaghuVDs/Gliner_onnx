@@ -417,6 +417,7 @@ def test_amex_partial_pan():
     assert spans(r, "the code 10005 alone") == []
     assert spans(r, "cardholder ending in 1234") == []
     assert spans(r, "carded ending in 1234") == []
+    assert spans(r, "select a card type ending in 1234") == []
 
 
 def test_other_partial_pan():
