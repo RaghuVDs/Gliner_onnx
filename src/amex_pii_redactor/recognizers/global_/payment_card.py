@@ -117,3 +117,51 @@ class CardSecurityCodeRecognizer(PatternRecognizer):
             context_required=True,
             context_window=(32, 12),
         )
+
+
+_PARTIAL_TAIL = (
+    r"[^\n\d]{0,24}?"
+    r"(?:ending in|ends in|last (?:four|4|5)(?: digits)?)"
+    r"\s*[:\-]?\s*"
+    r"(\d{4,5})(?!\d)"
+)
+
+
+class AmexPartialPanRecognizer(PatternRecognizer):
+    """SDE_01: partial Amex PAN disclosures ("Amex ending in 10005").
+
+    A brandless "card ending in NNNN" also lands here: this is an
+    Amex-enterprise library and SDE_01/SDE_03 share risk treatment
+    (P1, PCI, PAN), so the default only affects the mask label.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "SDE_01",
+            [
+                PatternDef(
+                    r"(?:amex|american express)" + _PARTIAL_TAIL, 0.85, re.IGNORECASE
+                ),
+                PatternDef(
+                    r"(?<![a-z])card(?! type)" + _PARTIAL_TAIL, 0.75, re.IGNORECASE
+                ),
+            ],
+            match_group=1,
+        )
+
+
+class OtherPartialPanRecognizer(PatternRecognizer):
+    """SDE_03: partial other-network PAN disclosures ("Visa ending in 4242")."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "SDE_03",
+            [
+                PatternDef(
+                    r"(?:visa|master\s?card|discover|jcb)(?:\s+card)?" + _PARTIAL_TAIL,
+                    0.85,
+                    re.IGNORECASE,
+                ),
+            ],
+            match_group=1,
+        )

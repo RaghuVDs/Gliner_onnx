@@ -403,3 +403,25 @@ def test_dob_context_required():
     assert spans(r, "born March 4, 1985 in") == ["March 4, 1985"]
     assert spans(r, "date of birth 1985-03-04") == ["1985-03-04"]
     assert spans(r, "meeting on 03/04/2024") == []
+
+
+# ---------------- Partial PAN ----------------
+
+def test_amex_partial_pan():
+    from amex_pii_redactor.recognizers.global_ import AmexPartialPanRecognizer
+
+    r = AmexPartialPanRecognizer()
+    assert spans(r, "Amex card ending in 10005 was charged") == ["10005"]
+    assert spans(r, "american express ending in 1005") == ["1005"]
+    assert spans(r, "card ending in 4444") == ["4444"]  # brandless -> Amex default
+    assert spans(r, "the code 10005 alone") == []
+
+
+def test_other_partial_pan():
+    from amex_pii_redactor.recognizers.global_ import OtherPartialPanRecognizer
+
+    r = OtherPartialPanRecognizer()
+    assert spans(r, "Visa ending in 4242 declined") == ["4242"]
+    assert spans(r, "mastercard, last four: 4444") == ["4444"]
+    assert spans(r, "discover card ends in 1117") == ["1117"]
+    assert spans(r, "story ending in tears") == []

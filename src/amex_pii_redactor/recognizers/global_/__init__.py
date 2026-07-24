@@ -17,9 +17,11 @@ from .identifiers import (
 from .ip import Ipv4Recognizer, Ipv6Recognizer
 from .payment_card import (
     AmexPanRecognizer,
+    AmexPartialPanRecognizer,
     CardExpirationRecognizer,
     CardSecurityCodeRecognizer,
     OtherPanRecognizer,
+    OtherPartialPanRecognizer,
     TrackDataRecognizer,
 )
 
@@ -28,6 +30,8 @@ def build() -> list[Recognizer]:
     return [
         AmexPanRecognizer(),
         OtherPanRecognizer(),
+        AmexPartialPanRecognizer(),
+        OtherPartialPanRecognizer(),
         TrackDataRecognizer(),
         CardExpirationRecognizer(),
         CardSecurityCodeRecognizer(),
