@@ -415,6 +415,8 @@ def test_amex_partial_pan():
     assert spans(r, "american express ending in 1005") == ["1005"]
     assert spans(r, "card ending in 4444") == ["4444"]  # brandless -> Amex default
     assert spans(r, "the code 10005 alone") == []
+    assert spans(r, "cardholder ending in 1234") == []
+    assert spans(r, "carded ending in 1234") == []
 
 
 def test_other_partial_pan():
@@ -425,3 +427,5 @@ def test_other_partial_pan():
     assert spans(r, "mastercard, last four: 4444") == ["4444"]
     assert spans(r, "discover card ends in 1117") == ["1117"]
     assert spans(r, "story ending in tears") == []
+    assert spans(r, "discovery ending in 1234") == []
+    assert spans(r, "mastercarded ending in 1234") == []

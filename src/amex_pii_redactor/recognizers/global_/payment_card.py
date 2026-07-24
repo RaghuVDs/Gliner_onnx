@@ -140,10 +140,12 @@ class AmexPartialPanRecognizer(PatternRecognizer):
             "SDE_01",
             [
                 PatternDef(
-                    r"(?:amex|american express)" + _PARTIAL_TAIL, 0.85, re.IGNORECASE
+                    r"(?:amex|american express)(?![a-z])" + _PARTIAL_TAIL,
+                    0.85,
+                    re.IGNORECASE,
                 ),
                 PatternDef(
-                    r"(?<![a-z])card(?! type)" + _PARTIAL_TAIL, 0.75, re.IGNORECASE
+                    r"(?<![a-z])card(?![a-z])" + _PARTIAL_TAIL, 0.75, re.IGNORECASE
                 ),
             ],
             match_group=1,
@@ -158,7 +160,8 @@ class OtherPartialPanRecognizer(PatternRecognizer):
             "SDE_03",
             [
                 PatternDef(
-                    r"(?:visa|master\s?card|discover|jcb)(?:\s+card)?" + _PARTIAL_TAIL,
+                    r"(?:visa|master\s?card|discover|jcb)(?![a-z])(?:\s+card)?"
+                    + _PARTIAL_TAIL,
                     0.85,
                     re.IGNORECASE,
                 ),
