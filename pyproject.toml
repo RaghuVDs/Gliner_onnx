@@ -38,6 +38,9 @@ line-length = 100
 target-version = "py310"
 
 [tool.mypy]
+# 3.12 not 3.10: numpy>=2.5 ships PEP 695 stubs that mypy cannot parse at
+# --python-version 3.10. The real 3.10 floor is enforced by requires-python
+# and [tool.ruff] target-version = "py310".
 python_version = "3.12"
 ignore_missing_imports = true
 warn_unused_ignores = true
