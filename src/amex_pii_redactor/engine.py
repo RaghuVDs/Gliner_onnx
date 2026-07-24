@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # typing.Self needs 3.11+; annotations are lazy (PEP 563)
@@ -100,9 +101,9 @@ class Redactor:
 
     def redact_file(
         self,
-        path,
+        path: str | Path,
         *,
-        output_path=None,
+        output_path: str | Path | None = None,
         encoding: str = "utf-8",
         errors: str = "strict",
     ) -> RedactionResult:
