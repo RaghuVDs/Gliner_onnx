@@ -22,8 +22,12 @@ class StreetAddressRecognizer(PatternRecognizer):
             "SDE_80",
             [
                 # "221 Baker Street", "1600 Pennsylvania Ave NW, Suite 4"
+                # The leading lookbehind stops the house number from anchoring
+                # on the tail of an adjacent identifier: without it, "SSN
+                # 123-45-6789 and mailing 1600 Market St" starts an address at
+                # "6789", which then overlaps the SSN and loses the P1 contest.
                 PatternDef(
-                    r"\b\d{1,6}\s+"
+                    r"(?<![-\w])\d{1,6}\s+"
                     r"(?:[A-Za-z0-9'.\-]+\s+){0,4}?"
                     + _SUFFIX + r"\b\.?"
                     r"(?:\s+(?:N|S|E|W|NE|NW|SE|SW))?\b"

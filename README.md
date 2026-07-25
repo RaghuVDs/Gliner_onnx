@@ -44,7 +44,7 @@ cfg = RedactorConfig(
     enable_ml=False,            # pattern-only mode: no ONNX load at all
     ml_threshold=0.30,          # global ML confidence floor
     pattern_threshold=0.50,     # pattern findings below this are dropped
-    per_label_thresholds={"SDE_55": 0.45},          # per-SDE overrides
+    per_label_thresholds={"SDE_66": 0.55},          # per-SDE overrides (see below)
     enabled_sdes=frozenset({"SDE_11", "SDE_45"}),   # restrict detection scope
     mask_template="[{mask}]",                       # default "<{mask}>"
     mask_overrides={"SDE_11": "SOCIAL"},
@@ -54,6 +54,14 @@ cfg = RedactorConfig(
 with Redactor(cfg) as r:
     ...
 ```
+
+> **Raising an ML threshold can silently stop redacting an entity type.**
+> Measured person-name (`SDE_55`) confidences on the evaluation corpus run from
+> **0.333** to 0.677 — the weakest true positive clears the 0.30 default by only
+> 0.033. Setting `per_label_thresholds={"SDE_55": 0.45}` leaves full names in the
+> clear, and the CI gate is not sensitive enough to notice. Measure against your
+> own data before raising any per-label threshold, and prefer lowering
+> `ml_threshold` to raising it.
 
 ## Batch API
 

@@ -58,8 +58,15 @@ class Redactor:
 
     # ------------------------------------------------------------- single doc
 
-    def analyze(self, text: str) -> list[Finding]:
-        """All resolved findings for ``text`` (original-text offsets)."""
+    def detect(self, text: str) -> list[Finding]:
+        """Every finding *before* overlap resolution — may overlap and repeat.
+
+        Split out from :meth:`analyze` so the detection and resolution stages can
+        be exercised independently: resolution's safety property is stated over
+        exactly this list (see :func:`resolution.spans_fully_covered`), and the
+        differential harnesses compare detector output without resolution's
+        tie-breaking in the way.
+        """
         if not text:
             return []
         views = self._build_views(text)
@@ -73,8 +80,15 @@ class Redactor:
         if ml_future is not None:
             raw.extend(ml_future.result())
 
-        findings = self._to_findings(text, raw)
-        return resolve_overlaps(findings)
+        return self._to_findings(text, raw)
+
+    def analyze(self, text: str) -> list[Finding]:
+        """All resolved findings for ``text`` (original-text offsets).
+
+        The result is start-sorted and pairwise disjoint, and covers every
+        character any detector claimed.
+        """
+        return resolve_overlaps(self.detect(text))
 
     def redact(self, text: str) -> RedactionResult:
         """Redact ``text``, replacing every finding with its mask token."""

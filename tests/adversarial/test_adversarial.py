@@ -207,6 +207,46 @@ def test_very_long_single_token(redactor):
     assert "<SSN>" in out
 
 
+# ---------------- resolution must never unmask ----------------
+
+@pytest.mark.parametrize(
+    "text,must_not_survive",
+    [
+        # A P2 address overlapping a P1 SSN by a few characters. Pre-0.2 the
+        # whole address finding was dropped and 41 characters went out clear.
+        ("Verified SSN 123-45-6789 and mailing 1600 Market Street Suite 300",
+         "1600 Market Street"),
+        # A bare 3-digit run inside a GUID, near the words "security code".
+        (("Auth declined. CVV 419 mismatch, trace id "
+          "550e8400-e29b-41d4-a716-446655440000 for review."), "446655440000"),
+        # A bare 3-digit run inside a phone number, near "security code".
+        ("security code 419, call back 602-555-0143", "555-0143"),
+        # Two identifiers whose patterns can anchor on each other's digits.
+        ("card 4111111111111111 shipped to 742 Evergreen Terrace", "Evergreen"),
+        ("routing 021000021 for 1600 Pennsylvania Ave NW", "Pennsylvania"),
+    ],
+)
+def test_adjacent_entities_do_not_unmask_each_other(redactor, text, must_not_survive):
+    out = redactor.redact(text).redacted_text
+    assert must_not_survive not in out, out
+
+
+def test_every_dropped_finding_is_still_covered(redactor):
+    """The resolution contract, asserted end-to-end over a dense document."""
+    from amex_pii_redactor.resolution import spans_fully_covered
+
+    text = (
+        "SSN 123-45-6789 at 1600 Market Street Suite 300, cvv 419, "
+        "trace 550e8400-e29b-41d4-a716-446655440000, card 4111111111111111, "
+        "routing 021000021, phone 602-555-0143, email a@b.io, ip 10.1.2.3"
+    )
+    raw = redactor.detect(text)
+    resolved = redactor.analyze(text)
+    assert spans_fully_covered(raw, resolved)
+    for a, b in itertools.pairwise(resolved):
+        assert a.end <= b.start
+
+
 # ---------------- redaction output integrity ----------------
 
 def test_unredacted_text_is_byte_identical(redactor):

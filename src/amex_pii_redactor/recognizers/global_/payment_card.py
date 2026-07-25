@@ -138,10 +138,16 @@ class CardSecurityCodeRecognizer(PatternRecognizer):
         # Conservative only (O/o/l/I): a CVV is a contiguous 3-4 digit field
         # with no internal separators and no checksum, so no SEP_RUN and no
         # aggressive letters (would over-match near "code").
-        d, b = digit_class(False), digit_class_body(False)
+        #
+        # A CVV is always a standalone token, so it must be isolated from
+        # word characters AND hyphens on both sides. Without that it matches
+        # inside longer tokens that merely sit near the words "security code"
+        # -- "550" inside a GUID, "602" inside 602-555-0143 -- and then wins
+        # the overlap contest against them on risk.
+        d = digit_class(False)
         super().__init__(
             "SDE_36",
-            [PatternDef(rf"(?<![{b}.]){d}{{3,4}}(?!\.?[{b}])", 0.50)],
+            [PatternDef(rf"(?<![-\w.]){d}{{3,4}}(?![-\w])(?!\.\d)", 0.50)],
             context_words=(
                 "cvv", "cvc", "cvv2", "cvc2", "cid", "security code",
                 "card verification", "verification code", "card code",
