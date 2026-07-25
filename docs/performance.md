@@ -46,6 +46,39 @@ skipped silently. Proven by differential run: identical findings on all 342
 labeled and adversarial documents (5 of them ambient-only) with the prefilter
 forced off, and the same assertion runs in CI.
 
+### Mechanical shortcuts on the scan path
+
+Four changes that provably cannot alter a finding, each proven by a
+differential run against a reimplementation of the code it replaced
+(`tests/unit/test_scan_shortcuts.py`), over all four labeled corpora plus 38
+adversarial strings:
+
+| change | what it removes | prose | camelCase |
+|---|---|---:|---:|
+| shared PAN candidate pass | one of two identical `finditer` passes | 1.02x | 1.01x |
+| single-pattern dedup shortcut | the `seen` dict for 20 of 32 recognizers | 1.00x | 1.01x |
+| fused canonicalization table | a per-character list comprehension | 1.03x | 1.03x |
+| precomputed per-SDE policy | 3 mapping lookups per finding | 1.01x | 1.00x |
+| **all four** | | **1.06x** | **1.05x** |
+
+Individually most of these sit at or under the run-to-run noise on this box;
+they are worth having together and as a group, not as separate levers.
+Measured by interleaving the two variants run-by-run so machine drift cancels.
+
+Two of them rest on arguments worth stating:
+
+- **The dedup dict is not always removable.** A recognizer with one pattern and
+  one view can still emit the same *original* span twice, because an expanding
+  normalization folds two normalized spans onto one original one (`ﬁ` -> `fi`).
+  What makes the shortcut sound is that `finditer` yields ordered
+  non-overlapping spans and `to_original` is monotonic, so a repeat can only
+  ever be the immediately preceding emission — which `out[-1]` answers. Two
+  patterns or two views interleave arbitrarily and keep the dict.
+- **The enablement check in `_to_findings` was dead, not redundant.** A
+  disabled SDE never gets a detector: `build_recognizers` filters on exactly
+  that predicate and `GlinerOnnxModel` filters its label list on it, so no raw
+  finding can carry a disabled SDE id.
+
 ## Pattern + ML mode (default)
 
 | doc size | cold (ms) | p50 (ms) | p95 (ms) | p99 (ms) |

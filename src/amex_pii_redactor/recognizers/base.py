@@ -104,6 +104,36 @@ class ScanInput:
 
     views: Mapping[str, NormalizedText]
     ambient: AmbientContext = NO_AMBIENT
+    _passes: dict[tuple[str, int, str], list[re.Match[str]]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+    """Memo for patterns that more than one recognizer holds — see
+    :meth:`shared_pass`. One scan's worth of state, so a shared ``Redactor``
+    stays thread-safe: each call builds its own ``ScanInput``."""
+
+    def shared_pass(
+        self, pattern: Pattern[str], view_name: str, text: str
+    ) -> list[re.Match[str]]:
+        """The matches of ``pattern`` over ``text``, computed at most once.
+
+        Two recognizers can legitimately need the identical candidate pass and
+        differ only in what they do with it — the Amex and other-network PAN
+        recognizers share one 13-19 digit candidate grammar and split on the
+        IIN. Running it twice is pure waste, and the second pass is guaranteed
+        to yield exactly the first one's matches, so the result is shared.
+        Opt in with ``share_scan=True``; anything else keeps the lazy iterator,
+        because materializing a list is only free when it is reused.
+
+        Keyed by regex *source* and flags rather than by the compiled object:
+        equal source and flags is what makes the two passes provably identical,
+        and ``re``'s compile cache — which is what happens to hand both
+        recognizers one object today — is not a guarantee it can rely on.
+        """
+        key = (pattern.pattern, pattern.flags, view_name)
+        hit = self._passes.get(key)
+        if hit is None:
+            hit = self._passes[key] = list(pattern.finditer(text))
+        return hit
 
 
 class Recognizer:
@@ -141,6 +171,7 @@ class PatternRecognizer(Recognizer):
         views: tuple[str, ...] = (STD_VIEW,),
         match_group: int | str = 0,
         ocr_aggressive: bool = False,
+        share_scan: bool = False,
     ) -> None:
         if context_required and not context_words:
             raise ValueError(f"{sde_id}: context_required without context_words")
@@ -167,6 +198,14 @@ class PatternRecognizer(Recognizer):
         self.context_required = context_required
         self.views = views
         self.match_group = match_group
+        self.share_scan = share_scan
+        # One pattern over one view can still repeat an ORIGINAL span — an
+        # expanding normalization folds two normalized spans onto one original
+        # one ('fi' from a single ligature) — but only into the *immediately*
+        # preceding emission, because finditer's spans are ordered and
+        # non-overlapping and to_original is monotonic. Two patterns or two
+        # views interleave arbitrarily and need the dict.
+        self._interleaves = len(self.patterns) > 1 or len(views) > 1
 
     def validate(self, match: re.Match[str]) -> bool | float:
         return True
@@ -178,7 +217,9 @@ class PatternRecognizer(Recognizer):
             # scan is provably empty. One search replaces every pattern pass.
             return []
         out: list[RawFinding] = []
-        seen: dict[tuple[int, int], int] = {}  # orig span -> index into out
+        # orig span -> index into out; None when a repeat can only ever be the
+        # previous emission, which `out[-1]` answers without the bookkeeping.
+        seen: dict[tuple[int, int], int] | None = {} if self._interleaves else None
         before, after = self.context_window
         ambient = scan.ambient if self._context_re is not None else NO_AMBIENT
         for view_name in self.views:
@@ -186,7 +227,12 @@ class PatternRecognizer(Recognizer):
             if view is None:
                 continue
             for pat_def, pat in zip(self.patterns, self._compiled):
-                for m in pat.finditer(view.text):
+                matches = (
+                    scan.shared_pass(pat, view_name, view.text)
+                    if self.share_scan
+                    else pat.finditer(view.text)
+                )
+                for m in matches:
                     s, e = m.span(self.match_group)
                     if s == e:
                         continue
@@ -208,12 +254,18 @@ class PatternRecognizer(Recognizer):
                     elif self.context_required:
                         continue
                     key = (o_start, o_end)
-                    prev = seen.get(key)
+                    if seen is not None:
+                        prev = seen.get(key)
+                    elif out and (out[-1].start, out[-1].end) == key:
+                        prev = len(out) - 1
+                    else:
+                        prev = None
                     if prev is not None:
                         if score > out[prev].score:
                             out[prev] = RawFinding(self.sde_id, o_start, o_end, score, source)
                         continue
-                    seen[key] = len(out)
+                    if seen is not None:
+                        seen[key] = len(out)
                     out.append(RawFinding(self.sde_id, o_start, o_end, score, source))
         return out
 

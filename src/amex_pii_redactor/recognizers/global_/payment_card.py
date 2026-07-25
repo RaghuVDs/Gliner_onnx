@@ -42,6 +42,13 @@ class AmexPanRecognizer(PatternRecognizer):
 
     OCR-aggressive: the Luhn checksum + 34/37 IIN gate rejects false positives
     that the B/S/G/Z/q substitutions might otherwise invite.
+
+    ``share_scan``: this and :class:`OtherPanRecognizer` are one candidate
+    grammar split by IIN, so they hold the identical compiled pattern (``re``
+    caches it) and used to run it twice over every document. They stay two
+    recognizers because they carry different SDE ids, scores and validators —
+    and because ``build_recognizers`` filters on ``sde_id``, so a config that
+    enables only one must still get only one. Only the pass is shared.
     """
 
     def __init__(self) -> None:
@@ -51,6 +58,7 @@ class AmexPanRecognizer(PatternRecognizer):
             context_words=_CARD_CONTEXT,
             context_boost=0.10,
             ocr_aggressive=True,
+            share_scan=True,
         )
 
     def validate(self, match: re.Match[str]) -> bool | float:
@@ -62,6 +70,8 @@ class OtherPanRecognizer(PatternRecognizer):
     """SDE_03: Visa / Mastercard / Discover / JCB account number.
 
     OCR-aggressive: gated by Luhn + IIN range.
+
+    Shares its candidate pass with :class:`AmexPanRecognizer`; see there.
     """
 
     def __init__(self) -> None:
@@ -71,6 +81,7 @@ class OtherPanRecognizer(PatternRecognizer):
             context_words=_CARD_CONTEXT,
             context_boost=0.10,
             ocr_aggressive=True,
+            share_scan=True,
         )
 
     def validate(self, match: re.Match[str]) -> bool | float:

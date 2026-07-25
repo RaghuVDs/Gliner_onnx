@@ -11,6 +11,7 @@ if TYPE_CHECKING:  # typing.Self needs 3.11+; annotations are lazy (PEP 563)
 
     from .parallel import LazyPool
 
+from .catalog.registry import SDE_REGISTRY
 from .config import RedactorConfig
 from .masking import build_redacted
 from .normalize import NormalizedText, deobfuscate, normalize
@@ -37,6 +38,7 @@ class Redactor:
         self._needs_deobf = self.config.deobfuscate and any(
             DEOBF_VIEW in r.views for r in self._recognizers
         )
+        self._policy = self._sde_policy()
         self._ml = None            # lazy GlinerOnnxModel
         self._ml_executor: ThreadPoolExecutor | None = None
         self._pool: LazyPool | None = None  # lazy process pool (batch API)
@@ -150,25 +152,43 @@ class Redactor:
             views[DEOBF_VIEW] = deobfuscate(std)
         return views
 
-    def _to_findings(self, text: str, raw: Sequence[RawFinding]) -> list[Finding]:
+    def _sde_policy(self) -> dict[str, tuple[float, float, str]]:
+        """Per-SDE ``(pattern threshold, ML threshold, mask)``, resolved once.
+
+        These are constants of the config, and the old code recomputed all
+        three — two mapping lookups and a registry lookup — for every finding.
+        A 200 KB document produces thousands, so this is a real term.
+
+        There is deliberately no enablement check downstream: a disabled SDE
+        never gets a detector. ``build_recognizers`` filters on exactly this
+        predicate and ``GlinerOnnxModel`` filters its label list on it, so no
+        raw finding can carry a disabled SDE id, and re-asking per finding only
+        buys a registry lookup. ``test_engine_pattern_only`` pins the claim.
+        """
         cfg = self.config
+        return {
+            sde_id: (
+                cfg.per_label_thresholds.get(sde_id, cfg.pattern_threshold),
+                cfg.per_label_thresholds.get(sde_id, cfg.ml_threshold),
+                cfg.mask_for(sde_id),
+            )
+            for sde_id in SDE_REGISTRY
+        }
+
+    def _to_findings(self, text: str, raw: Sequence[RawFinding]) -> list[Finding]:
+        policy = self._policy
         out: list[Finding] = []
         for r in raw:
-            threshold = cfg.per_label_thresholds.get(r.sde_id)
-            if threshold is None:
-                threshold = (
-                    cfg.ml_threshold
-                    if r.source is DetectionSource.ML
-                    else cfg.pattern_threshold
-                )
+            pattern_threshold, ml_threshold, mask = policy[r.sde_id]
+            threshold = (
+                ml_threshold if r.source is DetectionSource.ML else pattern_threshold
+            )
             if r.score < threshold:
-                continue
-            if not cfg.is_enabled(r.sde_id):
                 continue
             out.append(
                 Finding(
                     sde_id=r.sde_id,
-                    mask=cfg.mask_for(r.sde_id),
+                    mask=mask,
                     start=r.start,
                     end=r.end,
                     score=min(1.0, r.score),
