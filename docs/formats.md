@@ -233,6 +233,34 @@ written as `&lt;SSN&gt;` and the output still parses.
 Fidelity is semantic: ElementTree does not preserve the XML declaration,
 comments, or whitespace outside the root.
 
+### `html`
+
+**Byte-exact**, because nothing is re-serialized. `html.parser` is a tolerant
+parser over irrecoverably sloppy markup, so re-emitting a parsed tree would
+"fix" unclosed tags, reorder attributes and renormalize entity spellings across
+the whole file — three redactions become a full-file diff. Instead each unit
+records its exact span in the source and the output is the original text with
+those spans replaced. `result.findings` therefore carries real document
+offsets.
+
+**Masks are escaped**, per unit, for where they land. A raw `<SSN>` in a text
+node is a tag, and everything up to the next `>` disappears into it. In an
+attribute a raw mask can close the quote. Only the mask is escaped — escaping
+the whole output would rewrite characters the adapter promised to keep.
+
+`<script>` and `<style>` are skipped by default (`html_skip_tags`): their
+content is code, a minified bundle is nothing but false positives, and a mask
+spliced into a JavaScript string literal breaks the page.
+
+Comments **are** scanned. A developer note holding a real SSN ships to every
+browser, and being invisible on the page is exactly why nobody looks.
+
+Field names come from `<label>`, `<th>`, `name=`, `aria-label=`, `placeholder=`
+and `id=`. A `<label>` names the **next form control only** and is then
+forgotten: left standing it would label every remaining input on the page with
+the first label on it. A `<th>` names its own column for every `<td>` beneath
+it.
+
 ## Optional extras
 
 ```
