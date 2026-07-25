@@ -69,6 +69,57 @@ releases the GIL during `Run`). Practical guidance:
 - Restricting `enabled_sdes` to fewer ML labels shrinks the prompt, which
   slightly enlarges the text window per run.
 
+### Two model levers, measured: one dead, one unsafe
+
+Both were expected to be large wins. Neither is available, and the reasons are
+worth recording so they are not re-litigated.
+
+**Narrowing `max_width` is not worth it.** The span head scores every span up to
+12 words wide while gold entities are at most 3, and profiling under the old
+batched path attributed ~50% of inference to span-head ops. The width turns out
+to be reachable: it is a single `Constant` node,
+`/core/span_rep_layer/span_rep_layer/Constant_17`, holding `[12]` — 48 *other*
+Constants carry 12 as well, but those are the transformer's twelve attention
+heads and must not be touched. Patching that one node and re-running:
+
+| `max_width` | 12 | 8 | 6 | 4 | 3 | 2 |
+|---|---:|---:|---:|---:|---:|---:|
+| ms/window | 230.8 | 214.5 | 202.8 | 200.1 | 199.8 | 182.4 |
+| speedup | 1.00x | 1.08x | **1.14x** | 1.15x | 1.16x | 1.27x |
+
+Even width 2 — which would make the model unable to see a three-word name — buys
+1.27x. The earlier 50% attribution was measured when batching padded the span
+tensor to the widest window in the batch; **one window per `session.run` already
+collected that win**, and what remains does not justify a second model artifact,
+a build step, and a numerical delta (logits moved up to 0.04 under the patch).
+Rejected.
+
+**Shrinking the window is faster and finds more — and leaks.** Cost per word is
+flat to ~160 words and then climbs steeply:
+
+| words | 100 | 140 | 180 | 220 | 260 | 300 | 340 | 380 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| us/word | 1083 | 1237 | 1192 | 1201 | 1221 | 1528 | 1771 | 1834 |
+
+`max_chunk_tokens = 464` permits windows up to ~380 words — the worst point on
+that curve. Charging the 24-word overlap to the words a window advances, the
+optimum is 180-260 words. On a 30 KB document, capping at 220 words gives
+**1.37x** and nets **+76 findings**.
+
+It also leaves **152 characters of real PII in the clear**: eight instances of
+one person name and four of another that the larger window redacts, each of them
+redacted correctly elsewhere in the very same document. The cause is not the
+chunker — every span still lies wholly inside some window, and that property is
+now property-tested. It is the model: a span's score depends on the window it
+was cut into, and person-name scores here run 0.333 to 0.677 against a 0.30
+threshold, so re-cutting the text moves borderline names across it in both
+directions. A net recall gain that drops a real name is not an improvement.
+
+`max_chunk_words` therefore ships as a measured, documented, **off-by-default**
+knob. Settling it needs the multi-window evaluation corpus: no labeled document
+today exceeds 242 characters, so every one is a single window and this entire
+effect is invisible to the gates.
+
 ### Latency vs `cores` on the target workload
 
 End-to-end `redact()`, warm session, this machine (24 logical cores):

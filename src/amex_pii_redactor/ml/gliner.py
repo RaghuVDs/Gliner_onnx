@@ -73,7 +73,12 @@ class GlinerOnnxModel:
         counts = self._tokenizer.count_tokens_per_word([w.text for w in words])
         windows = [
             (s, e)
-            for s, e in chunk_words(counts, self._budget, self.config.chunk_overlap_words)
+            for s, e in chunk_words(
+                counts,
+                self._budget,
+                self.config.chunk_overlap_words,
+                self.config.max_chunk_words,
+            )
             # a single word larger than the whole budget is an unsplittable
             # blob (base64 etc.) — the model cannot span it; skip
             if sum(counts[s:e]) <= self._budget

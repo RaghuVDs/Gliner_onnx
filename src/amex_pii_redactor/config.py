@@ -61,6 +61,30 @@ class RedactorConfig:
     mask_overrides: Mapping[str, str] = field(default_factory=dict)
     per_label_thresholds: Mapping[str, float] = field(default_factory=dict)
     max_chunk_tokens: int = 464
+    """Hard token cap per model window; the 512-token encoder limit clamps it."""
+    max_chunk_words: int | None = None
+    """Soft word cap per model window. ``None`` lets the token budget bind.
+
+    Cost per word is flat to ~160 words and climbs steeply after, so a smaller
+    window is measurably faster *and* finds more entities — 220 words on a 30 KB
+    document is 1.37x faster and nets +76 findings. A token budget cannot
+    express that, because words-per-token swings widely between prose and column
+    data.
+
+    **It is not the default, and the reason is a leak.** Changing the window
+    size changes which windows a span is scored in, and a person-name score near
+    the 0.30 threshold can cross it either way. Measured at 220 words on that
+    same document: 1231 more characters redacted, but **152 characters that the
+    larger window redacted were left in the clear** — eight instances of one
+    person name and four of another, each redacted correctly elsewhere in the
+    same text. A net recall gain that leaks a real name is not an improvement.
+
+    The instability is in the model, not the chunker: a span's score depends on
+    the window it was cut into. Resolving it needs the multi-window evaluation
+    corpus, which today's fixtures cannot provide — no labeled document exceeds
+    242 characters, so every one is a single window and this effect is invisible
+    to the gates. Until then this knob exists, is measured, and is off.
+    """
     chunk_overlap_words: int = 24
     deobfuscate: bool = True
     model_cache_dir: str | None = None
@@ -104,6 +128,15 @@ class RedactorConfig:
             raise ConfigError(f"saturation must be >= 1, got {self.saturation}")
         if self.max_chunk_tokens < 32:
             raise ConfigError(f"max_chunk_tokens must be >= 32, got {self.max_chunk_tokens}")
+        if (
+            self.max_chunk_words is not None
+            and self.max_chunk_words < self.chunk_overlap_words * 2
+        ):
+            raise ConfigError(
+                f"max_chunk_words must be at least twice chunk_overlap_words "
+                f"({self.chunk_overlap_words * 2}), got {self.max_chunk_words}; "
+                f"below that the window barely advances and chunking never ends"
+            )
         if self.chunk_overlap_words < 12:
             raise ConfigError(
                 f"chunk_overlap_words must be >= 12 (model max span width), "
