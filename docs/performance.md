@@ -519,6 +519,51 @@ same name came back as `SDE_55` uncached and `SDE_85` cached.
 A net gain in findings that drops a real name is not an improvement — the same
 verdict, for the same reason, as the window-size knob. Rejected.
 
+### Why this keeps happening, and what does not fix it
+
+Three separate optimizations have now been rejected for the same reason:
+batched inference (padding changed a neighbour's logits by 1.57), the
+`max_chunk_words` knob (152 characters of names left in the clear), and the
+per-cell cache (444 characters). All three are re-cuts: they change which
+window a span lands in, and the model's score for a span depends on the context
+it was cut with.
+
+Both obvious remedies were measured, and neither works.
+
+**More overlap helps but does not close it.** Scoring every span in two windows
+instead of one, so no span depends on a single cut:
+
+| window / overlap | ms | spans | spans lost vs default | chars lost |
+|---|---:|---:|---:|---:|
+| default (token-bound, 24) | 2748 | 616 | – | – |
+| 220 / 24 | 1948 | 692 | 12 | 152 |
+| 220 / 110 | 3463 | 730 | 4 | 36 |
+| 180 / 90 | 3213 | 743 | 3 | 18 |
+
+Half-window overlap cuts the loss by 8x and costs 1.17x — but it is still a
+loss, and it buys instability down rather than away.
+
+**A wider threshold margin makes it worse.** If the problem were only that
+person-name scores sit at 0.31–0.41 against a 0.30 threshold, moving the
+threshold down would give the borderline cases room:
+
+| `ml_threshold` | 0.30 | 0.25 | 0.20 | 0.15 | 0.10 |
+|---|---:|---:|---:|---:|---:|
+| chars lost by re-cutting | 152 | 92 | 201 | 275 | 404 |
+
+It gets *worse* below 0.25. There is no gap in the score distribution to hide
+in — lowering the threshold only recruits more borderline spans to be unstable.
+
+**The conclusion is structural, not a tuning failure.** A span's score is a
+function of its window, so any optimization that re-cuts the document changes
+which borderline entities are found, in both directions, and "both directions"
+includes leaving a real name in the clear. That rules out cell-level caching,
+dynamic window sizing and window packing — permanently, for this model.
+
+What remains available is work that does not re-cut anything: a cheaper model,
+and caching keyed on whole documents scanned identically. The latter is what
+shipped.
+
 The pattern arm has a second, independent objection: `adapters/driver.py` packs
 a batch into one string precisely so that neighbouring cells act as each other's
 context, and cells of one record are one newline apart. A per-cell cache
