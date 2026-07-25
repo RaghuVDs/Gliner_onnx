@@ -90,6 +90,22 @@ class RedactorConfig:
     model_cache_dir: str | None = None
     saturation: int | None = None
     """Concurrent-inference ceiling; ``None`` uses the measured default."""
+    result_cache: int = 0
+    """Entries retained by the opt-in result cache. ``0`` disables it.
+
+    Caches whole ``analyze``/``redact`` calls against the text, the ambient
+    context and this config — the three things that decide the answer — so a
+    hit is the same answer the scan would have produced. Worth setting when the
+    same values are scanned repeatedly through the **per-call** API: a
+    dataframe column of cities, a queue that replays messages, a pipeline that
+    re-reads yesterday's rows.
+
+    Off by default for two reasons. It changes the memory profile of a
+    long-running process, which the caller should ask for rather than discover;
+    and on the packed ``redact_file`` path it is pure overhead, because two
+    batches are never byte-identical. See :mod:`amex_pii_redactor.cache` for
+    what is deliberately *not* cached and the measurement that decided it.
+    """
 
     # Removed settings, kept as rejecting sentinels so a stale call site fails
     # loudly instead of being silently ignored.
@@ -126,6 +142,10 @@ class RedactorConfig:
             raise ConfigError(f"cores must be >= 1, got {self.cores}")
         if self.saturation is not None and self.saturation < 1:
             raise ConfigError(f"saturation must be >= 1, got {self.saturation}")
+        if self.result_cache < 0:
+            raise ConfigError(
+                f"result_cache must be >= 0 (0 disables it), got {self.result_cache}"
+            )
         if self.max_chunk_tokens < 32:
             raise ConfigError(f"max_chunk_tokens must be >= 32, got {self.max_chunk_tokens}")
         if (

@@ -12,11 +12,22 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 MODEL_DIR = Path(os.environ.get("AMEX_PII_MODEL_DIR", REPO_ROOT / "gliner-pii-base"))
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
+#: Every labeled corpus, not only the four the F1 floors are stated over.
+#: A differential test asks "did this change any answer anywhere", which is a
+#: broader question than "did the gated numbers move" — the four frozen corpora
+#: cover 11 SDEs between them, while these ten reach every recognizer and the
+#: multi-window and tabular shapes the frozen four have none of.
 CORPORA = (
     "corpus_structured.jsonl",
     "corpus_messy.jsonl",
     "corpus_ocr.jsonl",
     "corpus_ml.jsonl",
+    "corpus_coverage.jsonl",
+    "corpus_tabular.jsonl",
+    "corpus_negatives.jsonl",
+    "corpus_ocr_hard.jsonl",
+    "corpus_multiwindow.jsonl",
+    "corpus_ml_coverage.jsonl",
 )
 
 #: Shapes a labeled corpus does not contain: empty and whitespace input,

@@ -410,6 +410,162 @@ equivalence is pinned by `tests/integration/test_ml_windows.py`: concurrent
 results are bit-identical to serial ones, and repeated runs are bit-identical
 to each other (results merge in window order, never in completion order).
 
+## Caching: one shipped, four deleted
+
+Caching was expected to be the largest remaining lever, on the reasoning that a
+500k-row CSV has only a few thousand distinct values per column and every
+repeat pays a full scan. That reasoning is sound, and one cache does ship on the
+strength of it. The other four proposals did not survive their own
+measurements, and the measurements are recorded here so they are not
+re-litigated.
+
+Reproduce every number below with:
+
+```
+python tests/benchmarks/cache_bench.py         # pattern path
+python tests/benchmarks/cache_bench.py --ml    # with the model
+```
+
+### The result cache (`RedactorConfig.result_cache`, off by default)
+
+Whole `analyze`/`redact` calls, keyed on `blake2b(config_fingerprint, text,
+ambient bounds and blobs)`. Those three things are exactly what decides the
+answer, so a hit is provably the scan's own result — that is asserted, not
+asserted-ish: `tests/integration/test_result_cache.py` runs all ten labeled
+corpora plus the adversarial set with the cache on and off and requires
+identical `(sde_id, start, end, score, source)`.
+
+| workload | cache off | cache on | | hit rate | peak |
+|---|---:|---:|---|---:|---:|
+| tabular, 400 000 cells (89 354 distinct) | 11.12 s | **4.17 s** | **2.67x** | 77.7% | 25.1 MB |
+| prose, 8 × 200 KB, all distinct | 0.528 s | 0.528 s | 1.00x | 0.0% | 1.8 MB |
+| worst case, 400 000 distinct cells | 15.22 s | 14.87 s | 1.02x | 0.0% | 1.3 MB |
+| reprocess, same 8 documents twice | 1.053 s | **0.538 s** | **1.96x** | 50.0% | 1.8 MB |
+
+With the model on — which is the production configuration, and where a scanned
+cell costs ~21 ms rather than ~39 us:
+
+| workload | cache off | cache on | | hit rate |
+|---|---:|---:|---|---:|
+| tabular, 1 200 cells (356 distinct) | 23.89 s | **8.11 s** | **2.94x** | 70.3% |
+| prose, 2 × 40 KB, all distinct | 11.496 s | 11.506 s | 1.00x | 0.0% |
+| worst case, 1 200 distinct cells | 25.496 s | 25.497 s | 1.00x | 0.0% |
+| reprocess, same 2 documents twice | 22.04 s | **11.49 s** | **1.92x** | 50.0% |
+
+The worst case is exactly 1.00x here without the bail-out firing at all (1 200
+lookups is inside the 8 192 probe): against 21 ms of inference the key is free.
+The bail-out exists for the pattern path, where the ratio is 500x tighter.
+
+**The prose row is the honest one.** Every call is distinct, so every lookup is
+a miss and the key is pure overhead — 200 KB of blake2b against a 66 ms scan,
+which is why it does not show. The cache cannot win on prose and does not
+pretend to; it is off by default partly for that reason.
+
+**The key includes the ambient context**, because the same `021000021` is a
+routing number under a column called `routing_number` and a quantity under one
+called `qty`. Serving the first answer for the second is a false redaction and
+the reverse is a leak.
+
+**The fingerprint is derived from `dataclasses.fields`, not hand-listed.** A
+hand-written list of "the settings that matter" is one merge away from missing
+a new threshold, and the failure mode is a stale finding served under a config
+that would have rejected it. Fields that provably cannot change a finding
+(`cores`, `model_cache_dir`) are folded in anyway: over-invalidating costs a
+miss, under-invalidating costs a wrong answer. `test_cache.py` fails if a field
+is added without an entry in its alternatives table.
+
+**It switches itself off when it is losing.** On the all-distinct worst case a
+lookup costs 4.5 us against a 38.9 us scan, so break-even is an 11.6% hit rate;
+below that the cache is a tax. After 8 192 lookups the hit rate is compared
+against a 15% floor once, and a cache under it drops its entries and stops —
+which is what turns the worst case from **0.90x and 59 MB retained** into
+break-even and 1.3 MB. (The 1.02x above is run-to-run noise, not a speedup: the
+only honest reading is that the penalty is gone.) The `enabled` flag is checked
+*before* the key is built, because hashing the text would otherwise be the
+entire remaining cost of a cache that has stopped doing anything. Disabling can
+only cost time and never changes an answer, which is what makes deciding it
+automatically acceptable. `clear_cache()` re-arms it.
+
+**Where it is not wired: the packed adapter path.** `redact_file` batches cells
+into one string on purpose, and nothing there is per-call, so the cache would
+never hit; `test_the_packed_adapter_path_is_unchanged_by_the_cache` asserts
+both the byte-identical output and the zero hits. The win above is available to
+callers who scan values one at a time — a dataframe column, a message queue, a
+re-run over yesterday's rows.
+
+### Deleted: the per-cell finding cache
+
+This was the headline proposal and the largest number on offer: key each *cell*
+of a batch, so the thousandth `settled` costs nothing. On 300 rows of realistic
+column data it deduplicates 72.7% of units and runs **2.73x** faster.
+
+It also changes the answers, and one direction of the change is a leak:
+
+```
+units whose findings changed          286 / 2400   (11.9%)
+findings                              480 -> 553
+chars the full scan redacted and the cache left in the clear     444
+chars redacted only under the cache (over-redaction)            1411
+```
+
+The cause is the one already recorded above for `max_chunk_words`. Removing
+duplicate cells re-cuts the model's windows, a span's score depends on the
+window it lands in, and person-name scores here run 0.31 to 0.41 against a 0.30
+threshold. Borderline names move across it in both directions — some names the
+uncached scan redacts are left in the clear, and unrelated cells (an `amount`
+of `811.35`) acquire findings they should not have. The label moved too: the
+same name came back as `SDE_55` uncached and `SDE_85` cached.
+
+A net gain in findings that drops a real name is not an improvement — the same
+verdict, for the same reason, as the window-size knob. Rejected.
+
+The pattern arm has a second, independent objection: `adapters/driver.py` packs
+a batch into one string precisely so that neighbouring cells act as each other's
+context, and cells of one record are one newline apart. A per-cell cache
+discards those neighbours by construction.
+
+### Deleted: the per-word token memo, and the encode-the-prompt-once change
+
+Both were sized against the wrong denominator. Inference is not most of the ML
+path, it is essentially all of it:
+
+| 66 KB tabular document, 28 windows | time | share of ML |
+|---|---:|---:|
+| `count_tokens_per_word`, whole document | 15.9 ms | 0.11% |
+| `build_batch_inputs`, all 28 windows | 29.1 ms | 0.20% |
+| — of which re-encoding the label prompt | 1.1 ms | **0.007%** |
+| `session.run` | 523 ms/window | **99.7%** |
+
+A perfect per-word memo saves 15.9 ms of a 14.7 s document. The prompt figure
+is the more instructive error: the prompt really is ~7% of each window's
+*tokens*, but those tokens still have to pass through the encoder, so encoding
+them once saves the tokenization and none of the inference. 1.1 ms. Neither
+change is worth a cache, a bound, and an eviction test.
+
+### Deleted: the prefilter negative cache
+
+The proposal was to compute a trigger-absent verdict once per recognizer rather
+than once per pattern. It already is: `PatternRecognizer.analyze` calls
+`_any_trigger` once, at the top, and returns immediately — that is what the
+context prefilter above did. The remaining cost is 20.5 ms per 200 KB across
+all twelve `context_required` recognizers, and it is not shareable: all twelve
+hold *different* context-word sets, so each asks a different question. Only one
+pair of recognizers anywhere shares a set. There is nothing to cache.
+
+### Also measured: ML windows never repeat
+
+A window-level cache would be exactly semantics-preserving — `_run_window` is
+pure, so identical words give identical logits — and it is worthless. A window
+is ~380 words, and two are identical only if 47 consecutive rows are:
+
+```
+tabular, 800 rows : 28 windows, 28 distinct -> 0.0% repeat
+prose,   200 KB   : 77 windows, 77 distinct -> 0.0% repeat
+```
+
+Whole-document repetition is real, but the document is the right level for it,
+which is what `result_cache` does.
+
 ## Batch scaling (pattern-only, 100 × 20 KB docs)
 
 | cores | wall time | throughput |
