@@ -1,0 +1,279 @@
+# File formats
+
+`Redactor.redact_file(path, output_path=..., format=None, options=...)` reads a
+file of any supported format, writes the redacted version, and returns a
+`FileRedactionResult` carrying a `FindingsReport`. One traversal produces both,
+so the redacted file and the audit of it cannot disagree.
+
+```python
+from amex_pii_redactor import Redactor, RedactOptions
+
+with Redactor() as r:
+    result = r.redact_file("customers.csv", output_path="customers.redacted.csv")
+    print(result.report.summary())
+```
+
+## Dispatch table
+
+| format | extensions | fidelity | streaming | extra |
+|---|---|---|---|---|
+| `text` | `.txt` `.text` `.log` `.md` | byte-exact | no | — |
+| `csv` | `.csv` | semantic | yes | — |
+| `tsv` | `.tsv` `.tab` | semantic | yes | — |
+| `json` | `.json` | semantic | no | — |
+| `jsonl` | `.jsonl` `.ndjson` | semantic (unchanged lines byte-exact) | yes | — |
+| `xml` | `.xml` | semantic | no | — |
+| `html` | `.html` `.htm` `.xhtml` | byte-exact | no | — |
+| `yaml` | `.yaml` `.yml` | — | — | `yaml` |
+| `xlsx` | `.xlsx` `.xlsm` | — | — | `xlsx` |
+| `xls` | `.xls` | — | — | `xls` |
+| `parquet` | `.parquet` | — | — | `arrow` |
+| `orc` | `.orc` | — | — | `arrow` |
+| `avro` | `.avro` | — | — | `avro` |
+
+The last six are declared but not implemented here. They are declared anyway so
+that handing over a `.parquet` says *"install the arrow extra"* rather than
+*"unknown format"*.
+
+**Fidelity is a promise, and each adapter's tests check the one it makes.**
+
+- **byte-exact** — every character the engine did not claim is written back
+  unchanged, line endings included, unless a newline policy says otherwise.
+- **semantic** — the same records, fields and values come back, but quoting,
+  whitespace and key order belong to the writer.
+
+### Order of dispatch
+
+Explicit `format=` -> extension -> magic bytes -> textual sniff -> entry points.
+
+**If the extension and the magic bytes disagree, that is an error.** An `.xlsx`
+renamed to `.csv` parses perfectly well as CSV: every zip byte becomes a "row",
+no row looks like PII, the run finishes green with zero findings, and an
+unredacted spreadsheet ships. Nothing downstream can detect that, so
+`FormatMismatchError` is raised and `trust_extension=True` is the only way past
+it.
+
+For the same reason a **non-empty file that produces zero findings warns**
+(`ZeroFindingsWarning`). Usually it means the file was clean. Occasionally it
+means the parse produced nothing, and nothing else in the run would say so.
+
+CSV is never sniffed from content: "has commas" is true of most prose, and
+guessing CSV silently changes which parts of a document get scanned.
+
+Third-party adapters register an `AdapterSpec` under the
+`amex_pii_redactor.adapters` entry-point group.
+
+## Encoding
+
+Order: explicit `encoding=` -> byte-order mark -> strict UTF-8 ->
+`charset-normalizer` (the `charset` extra) -> **fail**.
+
+What is deliberately absent is a fallback to latin-1 or to `errors="replace"`.
+Both always "succeed" — latin-1 maps all 256 bytes and `replace` swallows the
+rest — and both produce mojibake. Mojibake breaks every regex, so the run
+completes, reports nothing, and leaves the file unredacted. There is no signal
+anywhere that this happened. A `DecodeError` naming the file and the encodings
+tried is the only outcome that cannot be mistaken for a clean run.
+
+`encoding=` is the caller's decision and wins outright, `errors=` included: a
+caller who asks for `errors="replace"` has accepted the consequence.
+
+A byte-order mark is treated as a declaration rather than a hint. If a file
+starts with a UTF-32 BOM and its body is not UTF-32, it is damaged, and no
+other guess is credible.
+
+Detection reads only the first 64 KB. That choice is provisional by
+construction: a bad byte at row 900,000 still raises. Output is written to a
+temporary file and `os.replace`d into position, so a failure that late discards
+the whole partial output rather than leaving a half-redacted file behind.
+
+## Line endings
+
+Input needs no special handling: `\r` is not one of the separators any
+recognizer tolerates between digit groups, so a line ending can never be
+absorbed into a match.
+
+Output is a policy — `preserve` (default), `lf`, `crlf`, `cr` — applied as
+bytes are written, so a streaming adapter never materializes its output.
+`preserve` is the only policy compatible with a byte-exact fidelity claim.
+
+## How a file becomes engine input
+
+An adapter yields batches of `TextUnit`s and receives their outcomes back
+before reading more input, so a 1M-row file never has more than one batch
+resident. Each batch is concatenated into **one** string and scanned in a
+single `analyze` call.
+
+That is not only about speed. Measured on 20,000 cells with a
+`routing_number` column (`scripts/bench_pack.py 4000 5`):
+
+```
+per-cell redact()   0.594 s   (29.7 us/cell)   findings:    0
+packed batch        0.201 s   (10.0 us/cell)   findings: 4000
+```
+
+Per-cell scanning does not just cost 3x more, it finds **nothing**: a lone cell
+has no column header anywhere near it, so every context-required recognizer
+stays silent. Packing is what lets `AmbientContext` attach the header to all
+4,000 values at once — see "Ambient context" in `docs/recognizers.md`.
+
+Three rules keep the concatenation from changing an answer:
+
+- A finding the engine reports across a unit boundary is **clipped to each
+  unit, never dropped** — the same rule overlap resolution follows. Trimming
+  can only over-redact; dropping can only leak.
+- Records are separated by a run longer than the widest **forward** context
+  window, so a row is never labelled by the row below it.
+- Backward context may reach into the preceding record — exactly as it would if
+  the same bytes were scanned as plain text — so each batch is prefixed with 64
+  characters of the previous one. `batch_chars` is therefore a pure memory
+  knob, and a test asserts byte-identical output across batch sizes.
+
+## The findings report
+
+`result.report` records, per unit: its address (`row 42, column ssn`), the SDEs
+found, spans, scores and sources; plus per-SDE and per-column totals and the
+`CoreBudget.describe()` header.
+
+**Matched values are salted SHA-256 digests by default, not plaintext.** A
+report listing every SSN in the input is a higher-severity asset than the file
+that was just redacted: it is small, quotable, and nothing about it looks
+sensitive. The digest still supports counting distinct values, correlating one
+value across columns, and comparing two runs.
+
+The salt is generated fresh per report and is **not** recorded. An SSN has only
+10^9 possible values, so a published salt makes the digest a formality. Pass
+`ReportOptions(salt=...)` only when digests must be comparable across runs, and
+treat that salt as a secret.
+
+Plaintext requires `ReportOptions(include_plaintext_values=True)` — the
+parameter is named for what it does so nobody enables it by accident — and the
+report then sets `contains_plaintext` so a consumer can gate on it.
+
+Per-unit records are capped (`max_units`, default 100,000) so that a 1M-row
+file with a finding in every row cannot turn a bounded-memory run into an
+unbounded one. Totals stay complete when records are truncated.
+
+## Per-format notes
+
+### `text`
+
+The whole document is one unit. Unlike a CSV cell, a sentence gets its meaning
+from the sentences around it, and splitting prose into chunks would cut context
+and ML windows at arbitrary points. Prose is also the one format where every
+finding has a real document offset, so `result.findings` carries them and
+`document_findings` is true.
+
+### `csv` / `tsv`
+
+Streaming, one group per row, one unit per non-empty cell. The header row
+supplies each column's `fieldctx`, which is what makes row 500,000 redact the
+same as row 1.
+
+The header row is **scanned like any other row**. Header detection is a guess
+(`csv.Sniffer`, overridable with `csv_has_header`), and the safe direction of a
+wrong guess is "redact a header" rather than "write row 1 through untouched".
+
+The dialect is sniffed from the first 8 KB and used for reading *and* writing,
+so a semicolon-delimited file leaves semicolon-delimited. The line terminator
+comes from the file rather than from `csv`'s `\r\n` default — a semantic claim
+does not extend to rewriting every line of an LF file. `csv_delimiter`
+overrides the sniff; TSV never sniffs, because the delimiter is in the name.
+
+Quoting is normalized: a field that arrived needlessly quoted comes back bare.
+Byte-exactness would mean re-implementing the parser to track raw spans, and a
+CSV's meaning is its records, not its quoting.
+
+### `json` / `jsonl`
+
+**Keys are never scanned.** A key names the data, it is not the data — turning
+`{"ssn": "..."}` into `{"<SSN>": "..."}` would destroy the schema and keep the
+secret. Keys do something better: the key path becomes the value's `fieldctx`,
+so `customer.billing.routingNumber` is recognisable in an export where nothing
+near the value says what it is. Array indices are dropped from the context blob
+and collapse to `[]` in the report, so 10,000 records report as one column.
+
+Numbers, booleans and nulls are left alone. Retyping a number into a string
+would change the document's schema, and a JSON number cannot hold a leading
+zero, so an ABA stored as one is already lossy. Exports quote what matters.
+
+JSON is materialized: `json` has no streaming parser, and a half-parsed
+document cannot be re-serialized. Indent width is inferred from the input, so a
+pretty file stays pretty. Nesting is capped (`limits.max_depth`), and a
+document too deep for the C scanner becomes a `MalformedDocumentError` rather
+than a bare `RecursionError`.
+
+JSON Lines *is* streamed, one line per record. A line with no findings is
+written back **byte for byte**, so a handful of redactions does not become a
+whole-file diff, and each line keeps its own ending.
+
+### `xml`
+
+Text nodes (including the tails of mixed content) and attribute values are
+scanned; **tag names never are**. The ancestor chain is the value's `fieldctx`,
+so `<customer><bank><routingNumber>` is what makes the digits inside
+recognisable. Namespace URIs are stripped from the chain — a URI is not a field
+name, and leaving one in would hand the matcher a URL to re-scan per candidate.
+`xml_scan_attributes=False` turns attributes off.
+
+**Any DOCTYPE in the prolog is refused.** `xml.etree.ElementTree` expands
+internal entities inside the C parser, and it is not close: four nested levels
+turn 400 bytes into 30,000 characters, nine turn it into three billion. The
+expansion happens before a single byte reaches this library, so no size cap
+helps. External entities are already refused by ElementTree, so internal
+declarations are the whole exposure, and they can only live inside a DOCTYPE,
+which can only appear in the prolog — refusing that closes the construct
+completely. It over-refuses a document with harmless entity declarations, and
+it says so when it does. A literal `<!DOCTYPE` inside a text node is *not*
+affected, because only the prolog is scanned.
+
+Masks are escaped by `ElementTree`'s own serializer, so a `<SSN>` mask is
+written as `&lt;SSN&gt;` and the output still parses.
+
+Fidelity is semantic: ElementTree does not preserve the XML declaration,
+comments, or whitespace outside the root.
+
+### `html`
+
+**Byte-exact**, because nothing is re-serialized. `html.parser` is a tolerant
+parser over irrecoverably sloppy markup, so re-emitting a parsed tree would
+"fix" unclosed tags, reorder attributes and renormalize entity spellings across
+the whole file — three redactions become a full-file diff. Instead each unit
+records its exact span in the source and the output is the original text with
+those spans replaced. `result.findings` therefore carries real document
+offsets.
+
+**Masks are escaped**, per unit, for where they land. A raw `<SSN>` in a text
+node is a tag, and everything up to the next `>` disappears into it. In an
+attribute a raw mask can close the quote. Only the mask is escaped — escaping
+the whole output would rewrite characters the adapter promised to keep.
+
+`<script>` and `<style>` are skipped by default (`html_skip_tags`): their
+content is code, a minified bundle is nothing but false positives, and a mask
+spliced into a JavaScript string literal breaks the page.
+
+Comments **are** scanned. A developer note holding a real SSN ships to every
+browser, and being invisible on the page is exactly why nobody looks.
+
+Field names come from `<label>`, `<th>`, `name=`, `aria-label=`, `placeholder=`
+and `id=`. A `<label>` names the **next form control only** and is then
+forgotten: left standing it would label every remaining input on the page with
+the first label on it. A `<th>` names its own column for every `<td>` beneath
+it.
+
+## Optional extras
+
+```
+pip install 'amex-pii-redactor[formats]'   # everything below
+pip install 'amex-pii-redactor[yaml]'      # PyYAML
+pip install 'amex-pii-redactor[xlsx]'      # openpyxl
+pip install 'amex-pii-redactor[xls]'       # xlrd
+pip install 'amex-pii-redactor[arrow]'     # pyarrow: parquet, orc
+pip install 'amex-pii-redactor[avro]'      # fastavro
+pip install 'amex-pii-redactor[charset]'   # charset-normalizer
+```
+
+The runtime dependency set stays exactly `onnxruntime`, `tokenizers`, `numpy`.
+Every optional module is imported inside the function that uses it, and
+`tests/unit/test_runtime_dependencies.py` parses every source file to prove
+none of them is imported at module scope.

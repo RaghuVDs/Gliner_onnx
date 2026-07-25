@@ -16,3 +16,44 @@ class ModelNotFoundError(RedactorError):
 
 class InputTooLargeError(RedactorError):
     """Input text exceeds the configured hard size limit."""
+
+
+class FormatError(RedactorError):
+    """Base class for every file-format adapter failure."""
+
+
+class UnknownFormatError(FormatError):
+    """No adapter claims this extension, media type or content."""
+
+
+class FormatMismatchError(FormatError):
+    """The extension and the content disagree about what this file is.
+
+    Raised rather than guessed: reading an `.xlsx` as CSV yields garbage rows,
+    zero findings and a green run — a silent whole-file leak.
+    """
+
+
+class DecodeError(FormatError):
+    """The bytes could not be decoded losslessly by any candidate encoding.
+
+    Never downgraded to a lossy decode. Mojibake breaks every regex and
+    produces a clean-looking zero-finding run, so the file *looks* redacted
+    and is not.
+    """
+
+
+class MissingExtraError(FormatError):
+    """This format needs an optional dependency that is not installed."""
+
+
+class MalformedDocumentError(FormatError):
+    """The document is not well-formed for its declared format."""
+
+
+class UnsafeDocumentError(FormatError):
+    """The document uses a construct we refuse to process.
+
+    DTDs, entity declarations and unbounded nesting are refused rather than
+    parsed: an expansion bomb turns a 1 KB input into gigabytes of text.
+    """

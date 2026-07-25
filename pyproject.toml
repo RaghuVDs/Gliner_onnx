@@ -16,6 +16,24 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Format adapters that need more than the standard library. Every one of these
+# is imported inside the function that uses it, never at module import time, so
+# `import amex_pii_redactor` works with none of them installed — and
+# tests/unit/test_runtime_dependencies.py asserts exactly that.
+yaml = ["PyYAML>=6"]
+xlsx = ["openpyxl>=3.1"]
+xls = ["xlrd>=2.0"]
+arrow = ["pyarrow>=14"]          # parquet and orc
+avro = ["fastavro>=1.9"]
+charset = ["charset-normalizer>=3"]  # encoding detection past strict UTF-8
+formats = [
+    "PyYAML>=6",
+    "openpyxl>=3.1",
+    "xlrd>=2.0",
+    "pyarrow>=14",
+    "fastavro>=1.9",
+    "charset-normalizer>=3",
+]
 dev = [
     "pytest>=8",
     "pytest-cov",

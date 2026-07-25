@@ -42,7 +42,7 @@ CPython's `re` holds the GIL, so threading it buys nothing.
 | `masking.py` | `MaskPolicy` render modes + single-pass segment-join builder |
 | `engine.py` | `Redactor` facade orchestrating all of the above |
 | `parallel.py` | Lazy spawn-context process pool for large batches |
-| `adapters/` | Future file-format seam (`PlainTextAdapter` in v1) |
+| `adapters/` | File formats: dispatch, decode, the unit model, the findings report (`docs/formats.md`) |
 
 ## Offset mapping (correctness-critical)
 
