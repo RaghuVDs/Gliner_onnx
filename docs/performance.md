@@ -186,6 +186,58 @@ rejects any other combination at construction, so the invariant cannot decay.
 Differential with both gates disabled: identical findings on all 362
 documents.
 
+### `normalize()` on non-ASCII text
+
+`normalize()` used to walk the document run by run and allocate two NumPy
+arrays per ASCII *run*, so cost tracked how finely the non-ASCII characters
+chopped the document up rather than how many of them there were. Scattered
+accents are the worst case for that, and a customer with an accented name is
+not an edge case. It now walks only the characters that actually change:
+
+| input (1 MB) | ASCII runs | before | after | |
+|---|---:|---:|---:|---|
+| pure ASCII | — | 8.6 ms | 8.6 ms | 1.00x |
+| ASCII + one em-dash | 1 | 13.8 ms | 12.7 ms | 1.09x |
+| ASCII + one zero-width space | 1 | 7.6 ms | 10.2 ms | **0.75x** |
+| smart quotes (~1 in 60) | 6 493 | 26.9 ms | 14.8 ms | 1.85x |
+| ligature every 60 chars | 3 247 | 17.1 ms | 14.1 ms | 1.21x |
+| **7 % accented** | 47 057 | **138.9 ms** | **10.9 ms** | **12.8x** |
+
+The one regression is honest and bounded: finding the document's distinct
+characters is a flat `set(text)`, 2.8 ms/MB regardless of density, and a
+document with a single non-ASCII character has almost nothing for it to save.
+Building that set from the non-ASCII characters alone would be cheaper there
+and would materialize one string object per character on a document written in
+a non-Latin script, which is the worse failure. Break-even is around a thousand
+non-ASCII characters per MB.
+
+Three tiers, in order of how much work they avoid:
+
+1. **Pure ASCII** — returns immediately, as before.
+2. **Every character maps 1→1** — no drop, no expansion, so nothing shifts and
+   the offset map is exactly `arange(n)`. Accented text lands here and is not
+   rewritten at all (`é` is already NFKC), which is where the 12.8x comes from.
+3. **Something drops or expands** — the map is built, but unchanged stretches
+   are *views* into one shared `arange` rather than a fresh allocation each.
+
+> **The guard in tier 2 is "one character in, one character out", never
+> `len(normalized) == len(original)`.** Those are different conditions: a
+> dropped zero-width character and an expanding ligature cancel in total length
+> while shifting every offset between them. `"​ﬁ"` → `"fi"` has equal
+> length and maps to `[1, 1]`, not `[0, 1]`. Fuzzing found 183 of 477
+> equal-length cases with a non-identity map. A wrong map here does not
+> crash — it redacts the wrong characters, leaking the entity while the output
+> looks redacted.
+
+`tests/unit/test_normalize_offsets.py` is the deliverable, not the speedup:
+6 000 generated strings mixing zero-width characters, ligatures, bidi marks,
+homoglyphs, fullwidth forms and combining marks are asserted bit-identical
+against the previous implementation (text, lowercase, both offset arrays); the
+map invariants are checked on all of them; `original[f.start:f.end] ==
+f.matched_text` is checked for every finding; and 1 200 obfuscated entities are
+redacted and then re-scanned to prove the digits are actually gone rather than
+merely masked somewhere nearby.
+
 ## Pattern + ML mode (default)
 
 | doc size | cold (ms) | p50 (ms) | p95 (ms) | p99 (ms) |

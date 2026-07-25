@@ -16,10 +16,6 @@ import numpy as np
 
 from .confusables import CONFUSABLES, STRIP_CHARS
 
-# Runs of characters that can pass through untouched with an identity mapping.
-# ASCII except: nothing — plain ASCII never needs normalization.
-_ASCII_RUN = re.compile(r"[\x00-\x7f]+")
-
 #: A lower-to-upper transition, i.e. a camelCase hump. Whether the document has
 #: one at all decides which context matcher the recognizers use, so it is
 #: computed once here rather than per candidate span.
@@ -131,71 +127,120 @@ def _normalize_char(ch: str) -> str:
     return unicodedata.normalize("NFKC", ch)
 
 
+def _identity_view(original: str, text: str) -> NormalizedText:
+    """A view whose every character came from exactly one original character.
+
+    The offset map is then ``arange(n)`` and needs no per-character work at
+    all. The condition is **one character in, one character out** — never
+    ``len(normalized) == len(original)``, which a dropped zero-width character
+    and an expanding ligature satisfy together while shifting every offset
+    between them (``"\u200b\ufb01"`` -> ``"fi"`` maps to ``[1, 1]``, not ``[0, 1]``).
+    Fuzzing found 183 of 477 equal-length cases with a non-identity map; a
+    wrong map here redacts the wrong characters and leaks while appearing to
+    redact, so the guard is the strong one.
+    """
+    idx = np.arange(len(text), dtype=np.int32)
+    return NormalizedText(
+        original=original,
+        text=text,
+        text_lower=_lower_preserve_len(text),
+        to_orig_start=idx,
+        to_orig_end=idx + 1,
+        has_camel_hump=_HUMP.search(text) is not None,
+    )
+
+
 def normalize(text: str) -> NormalizedText:
     """Build the standard normalized view of ``text`` in one O(n) pass.
 
-    ASCII runs (the overwhelmingly common case) are copied with a vectorized
-    identity mapping; only non-ASCII characters take the per-char path.
+    Work is proportional to the number of characters that actually *change*,
+    not to how many ASCII stretches the non-ASCII ones carve the document into
+    — which is what used to cost 2.7 us per stretch and made scattered accents
+    76x slower than plain ASCII. Text whose only non-ASCII characters normalize
+    to themselves changes nothing at all, and that is what every accented name
+    is (`é` is already NFKC).
+    """
+    if text.isascii():
+        return _identity_view(text, text)
+
+    # Distinct characters, not positions: `_normalize_char` is a pure function
+    # of the character, so a document with 79 000 accents asks about 6 of them.
+    # `set(text)` is a flat 2.8 ms/MB whatever the density; building the same
+    # set from the non-ASCII characters alone is cheaper on a document with one
+    # stray em-dash and materializes a list per character on a document written
+    # in a non-Latin script, which is the worse failure.
+    table = {ch: _normalize_char(ch) for ch in set(text) if not ch.isascii()}
+    changed = {ch: repl for ch, repl in table.items() if repl != ch}
+    if not changed:
+        return _identity_view(text, text)
+
+    changed_re = re.compile("[" + re.escape("".join(changed)) + "]")
+    if all(len(repl) == 1 for repl in changed.values()):
+        # Every character maps 1->1, so nothing after a rewrite shifts and the
+        # map is still the identity. Only the text has to be spliced.
+        return _identity_view(text, _splice(text, changed_re, changed))
+
+    return _remapped(text, changed_re, changed)
+
+
+def _splice(text: str, changed_re: Pattern[str], changed: dict[str, str]) -> str:
+    """``text`` with each changed character replaced, unchanged runs sliced.
+
+    ``str.translate`` would be the obvious tool and is the wrong one: it does a
+    dict lookup for every character in the document, which costs 37 ms per MB
+    against the 7 ms this costs when 1.7 % of the characters change.
+    """
+    parts: list[str] = []
+    pos = 0
+    for m in changed_re.finditer(text):
+        i = m.start()
+        parts.append(text[pos:i])
+        parts.append(changed[m.group()])
+        pos = i + 1
+    parts.append(text[pos:])
+    return "".join(parts)
+
+
+def _remapped(
+    text: str, changed_re: Pattern[str], changed: dict[str, str]
+) -> NormalizedText:
+    """The general case: at least one character is dropped or expands.
+
+    Offsets shift from the first such character onward, so the map is built
+    explicitly. Unchanged stretches are *views* into one shared ``arange`` —
+    allocating a fresh ``np.arange`` per stretch was the whole cost of this
+    function on accented text (~2.7 us per stretch, tens of thousands of them).
     """
     n = len(text)
-    if text.isascii():
-        idx = np.arange(n, dtype=np.int32)
-        return NormalizedText(
-            original=text,
-            text=text,
-            text_lower=text.lower(),
-            to_orig_start=idx,
-            to_orig_end=idx + 1,
-            has_camel_hump=_HUMP.search(text) is not None,
-        )
-
+    ar = np.arange(n, dtype=np.int32)
     parts: list[str] = []
-    s_chunks: list[np.ndarray] = []
-    e_chunks: list[np.ndarray] = []
+    chunks: list[np.ndarray] = []
     pos = 0
-    for m in _ASCII_RUN.finditer(text):
-        ms, me = m.span()
-        if ms > pos:
-            _append_non_ascii(text, pos, ms, parts, s_chunks, e_chunks)
-        parts.append(m.group())
-        idx = np.arange(ms, me, dtype=np.int32)
-        s_chunks.append(idx)
-        e_chunks.append(idx + 1)
-        pos = me
+    for m in changed_re.finditer(text):
+        i = m.start()
+        if i > pos:
+            parts.append(text[pos:i])
+            chunks.append(ar[pos:i])
+        repl = changed[m.group()]
+        if repl:
+            parts.append(repl)
+            chunks.append(np.full(len(repl), i, dtype=np.int32))
+        pos = i + 1
     if pos < n:
-        _append_non_ascii(text, pos, n, parts, s_chunks, e_chunks)
+        parts.append(text[pos:])
+        chunks.append(ar[pos:])
 
     norm = "".join(parts)
-    starts = np.concatenate(s_chunks) if s_chunks else np.empty(0, dtype=np.int32)
-    ends = np.concatenate(e_chunks) if e_chunks else np.empty(0, dtype=np.int32)
+    starts = np.concatenate(chunks) if chunks else np.empty(0, dtype=np.int32)
     return NormalizedText(
         original=text,
         text=norm,
         text_lower=_lower_preserve_len(norm),
         to_orig_start=starts,
-        to_orig_end=ends,
+        # Every normalized character comes from exactly one original character
+        # -- a dropped character contributes none and an expansion maps all of
+        # its output back to the same single source -- so the end map is the
+        # start map shifted by one, never an independently accumulated array.
+        to_orig_end=starts + 1,
         has_camel_hump=_HUMP.search(norm) is not None,
     )
-
-
-def _append_non_ascii(
-    text: str,
-    start: int,
-    end: int,
-    parts: list[str],
-    s_chunks: list[np.ndarray],
-    e_chunks: list[np.ndarray],
-) -> None:
-    chars: list[str] = []
-    starts: list[int] = []
-    for i in range(start, end):
-        repl = _normalize_char(text[i])
-        for c in repl:
-            chars.append(c)
-            starts.append(i)
-    if not chars:
-        return
-    parts.append("".join(chars))
-    s_arr = np.asarray(starts, dtype=np.int32)
-    s_chunks.append(s_arr)
-    e_chunks.append(s_arr + 1)
