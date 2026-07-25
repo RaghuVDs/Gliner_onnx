@@ -11,6 +11,48 @@ pattern is weak (e.g. a 9-digit number) has a base score *below* 0.50, so
 only context promotes it into a finding — but a lowered threshold surfaces
 the weak candidates for high-recall use.
 
+## How context words are matched
+
+A context term in the table below is not matched literally. One entry covers
+every way the same field is spelled once data leaves prose, because a context
+miss on a *context-required* recognizer is a **silent non-detection** rather
+than a visible error — nothing in the output says the value was skipped.
+
+`routing number` matches all of:
+
+```
+routing number   routing  number   routing_number   routing-number
+routing.number   Routing Number    ROUTING_NUMBER   routingNumber
+```
+
+Two rules produce that:
+
+- **Separator flexibility.** Each phrase is split into words and rejoined with
+  a bounded run (0–3) of ` `, `\t`, `_`, `-`, `.`. The bound is what keeps the
+  alternation linear-time. It also repairs hyphenated catalog entries: `e-mail`
+  could not previously match `email`, the commoner spelling.
+- **camelCase awareness.** `accountNumber` is a single word to `\b`, so a
+  one-word term like `routing` cannot reach the `routing` inside
+  `routingNumber`. A second compiled pattern treats a lower-to-upper hump as a
+  word boundary.
+
+Both directions are tested, because widening a context term widens what a
+context-required recognizer will fire on:
+
+| text | `routing` matches? | why |
+|---|---|---|
+| `routingNumber` | yes | hump is a boundary |
+| `customerRoutingId` | yes | hump on both sides |
+| `routingnumber` | **no** | nothing marks where the word ends |
+| `ROUTINGNUMBER` | **no** | an all-caps run has no hump |
+| `BANKRUPTCY` (term `bank`) | **no** | same rule; splitting would be invented |
+| `rerouting` | **no** | no boundary before the term |
+
+The camel-aware pattern needs a case-insensitive search over cased text, which
+costs about twice a plain lowercase search. It is selected per *document* from
+`NormalizedText.has_camel_hump`, computed in one scan during normalization, so
+prose pays ~2% and only field-name-dense data pays the rest.
+
 ## Pattern recognizers
 
 | SDE | Element | Detection | Validator | Context words (sample) | Base / +boost |

@@ -20,6 +20,11 @@ from .confusables import CONFUSABLES, STRIP_CHARS
 # ASCII except: nothing — plain ASCII never needs normalization.
 _ASCII_RUN = re.compile(r"[\x00-\x7f]+")
 
+#: A lower-to-upper transition, i.e. a camelCase hump. Whether the document has
+#: one at all decides which context matcher the recognizers use, so it is
+#: computed once here rather than per candidate span.
+_HUMP = re.compile(r"[a-z0-9][A-Z]")
+
 
 @dataclass(frozen=True, slots=True)
 class NormalizedText:
@@ -35,6 +40,14 @@ class NormalizedText:
     text_lower: str
     to_orig_start: np.ndarray
     to_orig_end: np.ndarray
+    has_camel_hump: bool = False
+    """Whether ``text`` contains any lowercase-to-uppercase transition.
+
+    Field names arrive as `accountNumber` far more often than as
+    `account number`, and matching those costs a case-insensitive search that
+    plain prose should not pay for. One scan here answers it for the whole
+    document; see :class:`recognizers.context.ContextMatcher`.
+    """
 
     def to_original(self, start: int, end: int) -> tuple[int, int]:
         """Map a half-open span in normalized space to original offsets."""
@@ -85,6 +98,7 @@ class NormalizedText:
             text_lower=_lower_preserve_len(text),
             to_orig_start=starts,
             to_orig_end=ends,
+            has_camel_hump=_HUMP.search(text) is not None,
         )
 
 
@@ -123,6 +137,7 @@ def normalize(text: str) -> NormalizedText:
             text_lower=text.lower(),
             to_orig_start=idx,
             to_orig_end=idx + 1,
+            has_camel_hump=_HUMP.search(text) is not None,
         )
 
     parts: list[str] = []
@@ -150,6 +165,7 @@ def normalize(text: str) -> NormalizedText:
         text_lower=_lower_preserve_len(norm),
         to_orig_start=starts,
         to_orig_end=ends,
+        has_camel_hump=_HUMP.search(norm) is not None,
     )
 
 
