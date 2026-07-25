@@ -693,3 +693,182 @@ property-tested; validators genuinely gate the OCR-tolerant patterns; risk
 hierarchy in resolution is the right model (it just needs trimming); the
 adapters/regions seams are in the right places; and fixed per-call overhead is
 already negligible. None of the findings above require an architectural change.
+
+---
+
+# Part F — Honest per-SDE accuracy (2026-07-25)
+
+Item 3 of the roadmap above is done: the corpora now carry gold data for all
+35 detectable SDEs, documents that span seven model windows, OCR corruption
+allowed to land on the documented failure mode, and documents whose correct
+output is unchanged text. Findings B1–B4 are closed as *evaluation* gaps, and
+this section is what the honest instrument reports.
+
+Nothing in the detectors was changed to produce these numbers. Several are
+poor. That is the point — F.1 is the accuracy backlog, and every entry is now
+something CI watches instead of something a 1.000 concealed.
+
+## How to reproduce
+
+```bash
+V=~/.venvs/gliner_onnx/bin/python
+$V scripts/gen_fixtures.py                                   # 2.6 s, deterministic
+$V tests/benchmarks/f1_harness.py --ml --cores 8 --json f1.json
+$V -m pytest -q -m "slow or model"                           # 37 passing
+```
+
+`--cores 8` matters: windows run one per `session.run`, concurrently, so the
+multi-window corpus scores in roughly a fifth of the time it takes at the
+default `cores=2`.
+
+## What the corpora are now
+
+| corpus | docs | entities | SDEs | max doc | measures |
+|---|---|---|---|---|---|
+| structured | 168 | 440 | 11 | 242 ch | frozen regression lock |
+| messy | 54 | 199 | 11 | 240 ch | frozen regression lock |
+| ocr | 70 | 70 | 6 | 51 ch | frozen lock, entity edges protected |
+| ml | 12 | 20 | 2 | 85 ch | frozen regression lock |
+| **coverage** | 568 | 612 | **25** | 95 ch | every pattern-detectable SDE |
+| **tabular** | 64 | 691 | 5 | 776 ch | CSV / JSON / fixed-width field spellings |
+| **negatives** | 86 | **0** | – | 80 ch | correct output is unchanged text |
+| **ocr_hard** | 90 | 90 | 6 | 49 ch | OCR with entity edges unprotected |
+| **ml_coverage** | 114 | 114 | 11 | 87 ch | the ten ML-only SDEs |
+| **multiwindow** | 10 | 280 | 8 | **17 050 ch** | ~2 400 words, 7 windows, seams |
+
+Gold coverage went from **11 of 35** detectable SDEs to **35 of 35**, and
+`test_every_detectable_sde_has_gold_data` now fails if it drops.
+
+## F.1 The bad list — SDEs that score badly
+
+Ordered by how much they should worry someone. Exact-span unless marked;
+95% Wilson intervals are in the harness output.
+
+| SDE | corpus | metric | value | gold | what is happening |
+|---|---|---|---|---|---|
+| SDE_02 bank account | tabular | **recall 0.185** | 46 tp | 249 | a column header only reaches the rows inside its character window: row 1 redacts, rows 2..n do not. Finding C4, quantified |
+| SDE_07 national ID | coverage | **precision 0.273** | 18 tp, 48 fp | 18 | `[A-Za-z0-9][A-Za-z0-9-]{5,19}` matches ordinary words, and one context term anywhere nearby promotes all of them |
+| SDE_46 emergency contact | ml_coverage | **recall 0.000** | 0 tp | 9 | the model never emits `emergency contact` above 0.30 on any of the nine documents |
+| SDE_02 routing | ocr_hard | **recall 0.400** | 6 tp | 15 | first/last-digit-strict no-glue rule: an ABA number whose edge digit was OCR'd as a letter is unrecoverable |
+| SDE_55 person name | ml_coverage | **precision 0.480** | 12 tp, 13 fp | 18 | recall is 0.667 too; the `Name: X` form layout of finding C3 is most of the misses |
+| SDE_84 reference id | coverage | **precision 0.596** | 31 tp, 21 fp | 31 | same cause as SDE_07, and the only detector that fires on the negatives corpus |
+| SDE_85 username | ml_coverage | **precision 0.600** | 9 tp, 6 fp | 9 | labels person names as usernames |
+| SDE_01 Amex PAN | ocr_hard | **recall 0.667** | 10 tp | 15 | no-glue rule |
+| SDE_04 security Q&A | coverage | **recall 0.714** | 15 tp | 21 | the question arm needs `question` immediately followed by `:`, so `secret question on the profile is:` misses; the answer arm over-captures to the next `.`/`;` |
+| SDE_09 password/PIN | coverage | **exact 0.714 / overlap 1.000** | 15 tp | 21 | pure span error: `\S{3,64}` swallows a trailing comma, and the PIN arm absorbs a following ` o` because `o` is a digit lookalike |
+| SDE_66 occupation | multiwindow | **precision 0.000** | 0 tp, 61 fp | 0 | 61 findings on ordinary role nouns in 10 documents: `team lead` 27, `compliance reviewer` 15, `merchant` 10, `agent` 9 |
+| SDE_83 travel locator | ml_coverage | **recall 0.556** | 5 tp | 9 | six-character record locators sit below threshold |
+| SDE_64 mother's maiden name | ml_coverage | **recall 0.667** | 6 tp | 9 | a bare surname without the phrase adjacent |
+| SDE_03 other PAN | ocr_hard | **recall 0.760** | 19 tp | 25 | no-glue rule |
+| SDE_55 person name | multiwindow | **recall 0.773** | 116 tp | 150 | the same name at 15 positions per document; 34 instances missed |
+| SDE_77 social media | ml_coverage | **P 0.778 / R 0.778** | 7 tp | 9 | handles versus profile URLs |
+| SDE_82 phone | multiwindow | **recall 0.800** | 16 tp | 20 | four separated-format numbers missed in long prose |
+| SDE_25 health info | ml_coverage | **precision 0.800** | 12 tp, 3 fp | 12 | over-extends the condition phrase |
+| SDE_49 organization | multiwindow | **precision 0.833** | 20 tp, 4 fp | 20 | all four FPs are the word `Autopay` |
+| SDE_80 street address | multiwindow | **precision 0.833** | 20 tp, 4 fp | 20 | all four FPs are dotted phone numbers (`721.608.6041`) read as addresses |
+| SDE_35 card expiry | coverage | **P/R 0.962** | 25 tp | 26 | in `cvv 731, exp 12/2031` the CVV recognizer claims `2031` and wins the overlap contest, trimming the expiry to `12/` |
+
+The two most deserving of the next piece of work are **SDE_02 in tabular data**
+(a 500-row export leaks 499 rows) and **SDE_07 / SDE_84 precision** (over-
+redaction of ordinary prose whenever a generic context word appears).
+
+## F.2 Corpus totals
+
+| corpus | mode | P | R | F1 | tp | fp | fn | gold |
+|---|---|---|---|---|---|---|---|---|
+| structured | exact | 1.000 | 1.000 | 1.000 | 440 | 0 | 0 | 440 |
+| messy | exact | 1.000 | 1.000 | 1.000 | 199 | 0 | 0 | 199 |
+| ocr | exact | 0.986 | 0.986 | 0.986 | 69 | 1 | 1 | 70 |
+| ml | overlap | 1.000 | 0.950 | 0.974 | 19 | 0 | 1 | 20 |
+| coverage | exact | 0.882 | 0.979 | 0.928 | 599 | 80 | 13 | 612 |
+| coverage | overlap | 0.891 | 0.989 | 0.937 | 605 | 74 | 7 | 612 |
+| tabular | exact | 0.994 | 0.703 | 0.824 | 486 | 3 | 205 | 691 |
+| negatives | exact | – | – | – | 0 | **2** | 0 | 0 |
+| ocr_hard | exact | 1.000 | 0.778 | 0.875 | 70 | 0 | 20 | 90 |
+| ml_coverage | overlap | 0.754 | 0.781 | 0.767 | 89 | 29 | 25 | 114 |
+| multiwindow | overlap | 0.773 | 0.864 | 0.816 | 242 | 71 | 38 | 280 |
+
+The first four rows are unchanged from the pre-existing gates, deliberately.
+The generator reseeds before building anything new, and
+`test_generator_reproduces_every_corpus_byte_for_byte` fails if that stops
+being true.
+
+The two findings on the negatives corpus are both `SDE_84`, on the words
+`mid-afternoon` and `unusually` in *"Ticket queue depth was 411 at open and 911
+by mid-afternoon"* — the merchant-id context term `mid` matches inside
+`mid-afternoon`, which promotes every 8-plus-character word nearby.
+
+## F.3 Chunking is not the recall problem (B3 answered)
+
+B3 predicted that multi-window documents would expose a chunking defect. They
+do not; the 24-word overlap works. Scoring the 280 gold entities by where they
+sit relative to the real window boundaries:
+
+| placement | tp | gold | recall |
+|---|---|---|---|
+| straddling a window seam | 13 | 13 | **1.000** |
+| inside the 24-word overlap zone | 8 | 10 | 0.800 |
+| first few words of the document | 8 | 10 | 0.800 |
+| last few words of the document | 8 | 10 | 0.800 |
+| interior, far from any boundary | 205 | 237 | 0.865 |
+
+Every entity cut by a seam was recovered. The ~13% miss rate is flat across
+placements, so it belongs to the label and the threshold, not to the chunker:
+`SDE_55` scores 0.917 on 12-word documents and 0.773 on 2 400-word ones with
+the same values. **Length costs recall; window boundaries do not.**
+
+False positives are the opposite — they scale with length. 71 FPs across ten
+documents, 61 of them `SDE_66` on words like `team lead`. `ml/labels.py` says
+that 0.40 threshold was "calibrated on the labeled ML corpus", which contained
+no `SDE_66` entity at all (finding B5). It now has nine, and 61
+counter-examples.
+
+## F.4 OCR: the honest cost of the no-glue rule (B4 answered)
+
+Same generator and the same corruption rates; the only difference is whether
+the first and last character of an entity are protected.
+
+| corpus | P | R | F1 | SDE_02 | SDE_01 | SDE_03 |
+|---|---|---|---|---|---|---|
+| ocr (edges protected) | 0.986 | 0.986 | 0.986 | 1.000 | 1.000 | 1.000 |
+| ocr_hard (edges free) | 1.000 | **0.778** | 0.875 | **0.400** | **0.667** | 0.760 |
+
+Precision does not move — the checksums hold. Recall drops 21 points, exactly
+where the recognizer docstrings say it will. `corpus_ocr.jsonl` is kept as-is so
+the two stay comparable.
+
+## F.5 What the reporting does now
+
+`tests/benchmarks/f1_harness.py` prints, per SDE and per total:
+
+- precision and recall with a **95% Wilson interval**. The ML gate's headline
+  0.974 rests on 20 spans and its recall interval is [0.76, 0.99]; a 20-point
+  drop there is indistinguishable from noise, while the same drop on
+  `SDE_55`'s 150 multi-window instances is not.
+- a **gold-coverage roll call** naming any detectable SDE with zero gold
+  entities anywhere under `tests/fixtures/`, plus the ones below 20 gold where
+  the intervals will be wide (today SDE_13/25/46/64/66/77/83/85 at 9–12).
+- `--json PATH`, timestamp-free so two identical runs diff clean.
+
+One result from building this is worth stating on its own, because it says
+something about gate design rather than about a detector. Applying finding C1's
+`per_label_thresholds={"SDE_55": 0.45}` halves person-name recall on the
+ML-only corpus — 0.667 to 0.333 — and the corpus **total F1 goes up**, 0.767 to
+0.776, because discarding the weak spans improves precision. A leak that every
+aggregate gate *rewards* is invisible to any threshold on a total, however
+well-chosen. `test_person_name_recall_floor` is the per-SDE floor that catches
+it, and the same argument applies to every other label with a tuned threshold.
+
+## F.6 What is still not measured
+
+- **Regions other than US.** Only `regions=("us",)` ships, so this is scope
+  rather than a gap, but the corpora hard-code US shapes.
+- **`AmbientContext`.** The tabular corpus is scored as plain text, which is why
+  SDE_02 reads 0.185. An adapter supplying column bounds should move that number
+  a long way; nothing here exercises that path.
+- **Track data under OCR.** SDE_12 is in the coverage corpus but neither OCR one.
+- **Adversarial ML input.** The ML corpora are realistic, not hostile: no
+  prompt-shaped text and no adversarial unicode in the ML documents.
+- **Sample size on the ML-only SDEs.** Nine gold entities each is enough to see
+  a zero and not much more. Widening those is the cheapest next improvement to
+  the instrument itself.

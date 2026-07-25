@@ -5,7 +5,8 @@ Sensitive Data Element (SDE) catalog. Hybrid detection engine:
 
 - **Validated pattern recognizers** — regex candidates hardened by checksums
   (Luhn, ABA), allocation rules (SSN), and Presidio-style context-word
-  scoring. These carry the near-100% F1 guarantee.
+  scoring. Measured per-SDE accuracy is in [Accuracy](#accuracy) below; it is
+  not uniform, and the weak SDEs are named.
 - **GLiNER ONNX model** (`knowledgator/gliner-pii-base-v1.0`, UINT8) — zero-shot
   span detection for entities patterns cannot express (person names, street
   addresses, health information, …), implemented directly on
@@ -112,18 +113,22 @@ policy.
 
 There is no way to turn the model off. Ten detectable SDEs — person names
 among them — have **no pattern detector at all**, so a pattern-only run
-silently under-redacts: measured overall F1 falls from 0.974 to 0.571 with the
-model disabled. `enable_ml`, `workers`, and `intra_op_threads` were removed in
-0.2 and now raise `ConfigError` naming their replacement, because a
-silently-ignored setting is worse than a crash.
+silently under-redacts. Measured 2026-07-25 on the ML-only corpus, recall falls
+from **0.781 to 0.079** with the model disabled (9 of 114 gold entities, and
+all nine are the street addresses the regex arm also covers); on the
+2 400-word documents it falls from 0.864 to 0.393. `enable_ml`, `workers`, and
+`intra_op_threads` were removed in 0.2 and now raise `ConfigError` naming their
+replacement, because a silently-ignored setting is worse than a crash.
 
 > **Raising an ML threshold can silently stop redacting an entity type.**
-> Measured person-name (`SDE_55`) confidences on the evaluation corpus run from
-> **0.333** to 0.677 — the weakest true positive clears the 0.30 default by only
-> 0.033. Setting `per_label_thresholds={"SDE_55": 0.45}` leaves full names in the
-> clear, and the CI gate is not sensitive enough to notice. Measure against your
-> own data before raising any per-label threshold, and prefer lowering
-> `ml_threshold` to raising it.
+> Measured person-name (`SDE_55`) confidences run from **0.333** to 0.677 — the
+> weakest true positive clears the 0.30 default by only 0.033. Setting
+> `per_label_thresholds={"SDE_55": 0.45}` halves person-name recall (0.667 →
+> 0.333) while the corpus *total* F1 **rises** (0.767 → 0.776), because dropping
+> the weak spans improves precision. No aggregate gate can see that; the
+> per-SDE floor `test_person_name_recall_floor` is what catches it. Measure
+> against your own data before raising any per-label threshold, and prefer
+> lowering `ml_threshold` to raising it.
 
 ## Batch API
 
@@ -147,19 +152,61 @@ finding always beats an overlapping P3 finding.
 See `docs/sde_catalog.md` for the full table and `docs/recognizers.md` for
 per-recognizer patterns, context words, and validators.
 
+## Accuracy
+
+There is no single accuracy number for this library, and the one that used to
+be quoted — "F1 = 1.000" — measured 11 of the 35 detectable SDEs on documents
+no longer than 242 characters. The corpora now carry gold data for **all 35**,
+across documents up to 2 400 words, plus documents whose correct output is
+unchanged text. Measured 2026-07-25:
+
+| corpus | what it measures | P | R | F1 |
+|---|---|---|---|---|
+| `coverage` | all 25 pattern-detectable SDEs, in prose | 0.882 | 0.979 | 0.928 |
+| `tabular` | CSV / JSON / fixed-width field spellings | 0.994 | 0.703 | 0.824 |
+| `ocr_hard` | OCR corruption on entity edges | 1.000 | 0.778 | 0.875 |
+| `ml_coverage` | the ten ML-only SDEs | 0.754 | 0.781 | 0.767 |
+| `multiwindow` | 2 400-word documents, 7 model windows | 0.773 | 0.864 | 0.816 |
+| `negatives` | 86 documents that must yield **0** findings | 2 findings | – | – |
+
+Known weak spots, so they are not a surprise in production:
+
+- **`SDE_02` in multi-row tabular data: recall 0.185.** A column header only
+  reaches the rows within its character window, so row 1 is redacted and the
+  rest are not. Supply an `AmbientContext` (or a format adapter) for bulk data.
+- **`SDE_07` precision 0.273 and `SDE_84` precision 0.596.** Both use
+  near-unrestricted alphanumeric patterns; once their context word appears,
+  ordinary words nearby are redacted too.
+- **`SDE_46` (emergency contact) recall 0.000**, and `SDE_83` 0.556 / `SDE_64`
+  0.667 — the model rarely emits these labels above threshold.
+- **`SDE_66` (occupation) fires on role nouns** — 61 false positives across ten
+  long documents on words like `team lead` and `agent`.
+- **OCR'd leading/trailing digits are a documented recall gap**: `SDE_02` falls
+  to 0.400 and `SDE_01` to 0.667 when the corruption is allowed to hit an
+  entity's first or last character.
+
+The full per-SDE table, with 95% Wilson intervals and the placement analysis
+that shows chunking is *not* the recall problem, is in
+`docs/accuracy-and-latency-review.md` Part F.
+
 ## Testing
 
 ```
-pytest                     # fast suite (no model needed)
+pytest                     # full suite; adds the model tests when one is present
 pytest -m model            # + real-ONNX integration tests
-pytest -m "slow or model"  # + pathological-input latency ceilings
-python tests/benchmarks/f1_harness.py --ml   # per-SDE P/R/F1 report
+pytest -m "slow or model"  # + latency ceilings and the corpus-scale gates
+python tests/benchmarks/f1_harness.py --ml --cores 8   # per-SDE P/R/F1 + Wilson CIs
+python tests/benchmarks/f1_harness.py --ml --json f1.json   # machine-readable
 python tests/benchmarks/latency.py --ml --batch
-python scripts/gen_fixtures.py               # regenerate labeled corpora
+python scripts/gen_fixtures.py               # regenerate labeled corpora (seeded)
 ```
 
-CI gates: structured-corpus exact-span F1 ≥ 0.99 (currently 1.000), messy
-corpus ≥ 0.97 (currently 1.000), ML corpus overlap-F1 ≥ 0.70.
+CI gates are floors set at the measured value minus a margin, each documented
+in `tests/benchmarks/test_f1_floor.py` with the date it was measured. Four of
+them are frozen regression locks on the original corpora (structured and messy
+exact-F1 1.000, OCR 0.986, ML overlap 0.974); the rest are the numbers in the
+table above. One gate has no threshold at all: every detectable SDE must have
+at least one gold entity somewhere, so coverage cannot silently rot.
 
 ## Documentation
 
