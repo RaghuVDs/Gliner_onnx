@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from re import Pattern
@@ -37,13 +38,74 @@ class PatternDef:
         return re.compile(self.regex, self.flags)
 
 
+@dataclass(frozen=True, slots=True)
+class AmbientContext:
+    """Context that belongs to a *region* of the text rather than a window.
+
+    A CSV column header sits one line above the first cell and thousands of
+    characters above the last, so a distance-based context window can only ever
+    reach a few rows of it. The column name applies to every cell equally, and
+    the format adapter is the only layer that knows so. It supplies that name
+    here, attached to the original-coordinate range the column's cells occupy,
+    and every candidate inside the range sees it regardless of distance.
+
+    ``bounds`` are half-open ORIGINAL-text ranges, sorted and non-overlapping;
+    ``texts`` are the matching context blobs, cased as the schema wrote them
+    so that `accountNumber` still reads as two words. Original coordinates deliberately:
+    the de-obfuscation view is derived from the standard one and its findings
+    are already mapped back before this is consulted, so no view needs its own
+    copy and no new offset arithmetic enters the codebase.
+    """
+
+    bounds: tuple[tuple[int, int], ...] = ()
+    texts: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if len(self.bounds) != len(self.texts):
+            raise ValueError(
+                f"AmbientContext has {len(self.bounds)} bounds and "
+                f"{len(self.texts)} texts; they must be parallel"
+            )
+        prev_end = 0
+        for start, end in self.bounds:
+            if start < prev_end or end < start:
+                raise ValueError(
+                    f"AmbientContext bounds must be sorted and non-overlapping, "
+                    f"got {self.bounds}"
+                )
+            prev_end = end
+
+    def __bool__(self) -> bool:
+        return bool(self.bounds)
+
+    def for_span(self, start: int, end: int) -> str | None:
+        """The context blob covering ``[start, end)``, if one contains it."""
+        if not self.bounds:
+            return None
+        i = max(0, bisect_right(self.bounds, (start, end)) - 1)
+        lo, hi = self.bounds[i]
+        return self.texts[i] if lo <= start and end <= hi else None
+
+
+#: Shared empty instance — plain text has no ambient context.
+NO_AMBIENT = AmbientContext()
+
+
+@dataclass(frozen=True, slots=True)
+class ScanInput:
+    """Everything a recognizer scans: the views, plus any ambient context."""
+
+    views: Mapping[str, NormalizedText]
+    ambient: AmbientContext = NO_AMBIENT
+
+
 class Recognizer:
     """Anything that can scan normalized views and emit raw findings."""
 
     sde_id: str
     views: tuple[str, ...] = (STD_VIEW,)
 
-    def analyze(self, views: Mapping[str, NormalizedText]) -> list[RawFinding]:
+    def analyze(self, scan: ScanInput) -> list[RawFinding]:
         raise NotImplementedError
 
 
@@ -102,12 +164,13 @@ class PatternRecognizer(Recognizer):
     def validate(self, match: re.Match[str]) -> bool | float:
         return True
 
-    def analyze(self, views: Mapping[str, NormalizedText]) -> list[RawFinding]:
+    def analyze(self, scan: ScanInput) -> list[RawFinding]:
         out: list[RawFinding] = []
         seen: dict[tuple[int, int], int] = {}  # orig span -> index into out
         before, after = self.context_window
+        ambient = scan.ambient if self._context_re is not None else NO_AMBIENT
         for view_name in self.views:
-            view = views.get(view_name)
+            view = scan.views.get(view_name)
             if view is None:
                 continue
             for pat_def, pat in zip(self.patterns, self._compiled):
@@ -124,12 +187,14 @@ class PatternRecognizer(Recognizer):
                         continue
                     score = pat_def.base_score if verdict is True else float(verdict)
                     source = DetectionSource.PATTERN
-                    if has_context(view, s, e, self._context_re, before, after):
+                    o_start, o_end = view.to_original(s, e)
+                    if has_context(view, s, e, self._context_re, before, after) or (
+                        ambient and self._ambient_hit(ambient, o_start, o_end)
+                    ):
                         score = min(1.0, score + self.context_boost)
                         source = DetectionSource.PATTERN_CONTEXT
                     elif self.context_required:
                         continue
-                    o_start, o_end = view.to_original(s, e)
                     key = (o_start, o_end)
                     prev = seen.get(key)
                     if prev is not None:
@@ -139,3 +204,21 @@ class PatternRecognizer(Recognizer):
                     seen[key] = len(out)
                     out.append(RawFinding(self.sde_id, o_start, o_end, score, source))
         return out
+
+    def _ambient_hit(self, ambient: AmbientContext, start: int, end: int) -> bool:
+        """Whether the region containing this candidate names a context word.
+
+        Only the positive channel consults ambient context. A field name that
+        does *not* mention a context word already suppresses a weak candidate by
+        leaving it below threshold; treating an unrecognized name as an active
+        suppressor would mean a column called `notes` could veto a PAN that its
+        own checksum confirmed.
+        """
+        blob = ambient.for_span(start, end)
+        if blob is None:
+            return False
+        assert self._context_re is not None  # guarded by the caller
+        # The camel-aware pattern, unconditionally: a blob is a field name or
+        # two, so the IGNORECASE cost is nothing, and `accountNumber` is exactly
+        # the shape schemas produce.
+        return self._context_re.camel.search(blob) is not None

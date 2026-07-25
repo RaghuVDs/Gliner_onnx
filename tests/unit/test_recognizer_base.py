@@ -11,6 +11,7 @@ from amex_pii_redactor.recognizers.base import (
     STD_VIEW,
     PatternDef,
     PatternRecognizer,
+    ScanInput,
 )
 from amex_pii_redactor.recognizers.context import compile_context, has_context
 from amex_pii_redactor.result import DetectionSource
@@ -18,7 +19,7 @@ from amex_pii_redactor.result import DetectionSource
 
 def _views(text: str):
     n = normalize(text)
-    return {STD_VIEW: n, DEOBF_VIEW: deobfuscate(n)}
+    return ScanInput({STD_VIEW: n, DEOBF_VIEW: deobfuscate(n)})
 
 
 def _rec(**kw):

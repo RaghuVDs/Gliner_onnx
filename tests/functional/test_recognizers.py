@@ -4,7 +4,12 @@ from __future__ import annotations
 import pytest
 
 from amex_pii_redactor.normalize import deobfuscate, normalize
-from amex_pii_redactor.recognizers.base import DEOBF_VIEW, STD_VIEW, Recognizer
+from amex_pii_redactor.recognizers.base import (
+        DEOBF_VIEW,
+        STD_VIEW,
+        Recognizer,
+        ScanInput,
+    )
 from amex_pii_redactor.recognizers.global_ import (
     AmexPanRecognizer,
     CardExpirationRecognizer,
@@ -36,7 +41,7 @@ from amex_pii_redactor.regions.us import (
 
 def run(rec: Recognizer, text: str):
     n = normalize(text)
-    views = {STD_VIEW: n, DEOBF_VIEW: deobfuscate(n)}
+    views = ScanInput({STD_VIEW: n, DEOBF_VIEW: deobfuscate(n)})
     return rec.analyze(views)
 
 

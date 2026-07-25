@@ -35,6 +35,7 @@ CPython's `re` holds the GIL, so threading it buys nothing.
 | `cores.py` | `CoreBudget` — resolves `cores` into every parallel stage |
 | `normalize/` | `NormalizedText` with exact char-offset mapping; confusables; de-obfuscation view |
 | `recognizers/` | `PatternRecognizer` core, validators, context enhancement, global recognizers |
+| `recognizers/base.py` | `ScanInput` (views + `AmbientContext`) — what a recognizer scans |
 | `regions/us/` | US-specific recognizers (SSN, NANP phone, ABA, DL, passport, tax, address) |
 | `ml/` | GLiNER ONNX pipeline: splitter, tokenizer, prompt tensors, chunking, decode |
 | `resolution.py` | Risk-hierarchy overlap resolution (sort + sweep, O(n log n)) |

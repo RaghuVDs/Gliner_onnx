@@ -53,6 +53,32 @@ costs about twice a plain lowercase search. It is selected per *document* from
 `NormalizedText.has_camel_hump`, computed in one scan during normalization, so
 prose pays ~2% and only field-name-dense data pays the rest.
 
+### Ambient context (structured input)
+
+Widening how a context word is *spelled* does not help when it is simply too
+far away. A CSV column header sits one line above the first cell and thousands
+of characters above the last, so a distance-based window redacts the top of a
+file and leaves the bottom in the clear — the worst shape of failure, because
+the output looks redacted.
+
+`Redactor.analyze`/`redact` therefore take an optional `AmbientContext`:
+half-open **original-coordinate** ranges paired with the context blob that owns
+them. Every candidate inside a range sees that blob regardless of distance, so
+a `routing_number` column boosts row 1 and row 500 identically. Format adapters
+are the intended producer — they are the only layer that knows which bytes
+belong to which column, key path, or form label. Plain text passes nothing and
+behaves exactly as before.
+
+Two deliberate limits:
+
+- **A span straddling two regions belongs to neither.** Guessing an owner would
+  attach one column's name to another's values.
+- **Ambient is a positive channel only.** A column named `notes` says nothing
+  about whether its contents are a card number — the Luhn check does. Letting
+  an unrecognized column name suppress a finding would turn every unmapped
+  field into a redaction hole. A field name that mentions no context word
+  already suppresses weak candidates by leaving them below threshold.
+
 ## Pattern recognizers
 
 | SDE | Element | Detection | Validator | Context words (sample) | Base / +boost |

@@ -15,7 +15,7 @@ from .config import RedactorConfig
 from .masking import build_redacted
 from .normalize import NormalizedText, deobfuscate, normalize
 from .recognizers import DEOBF_VIEW, STD_VIEW, build_recognizers
-from .recognizers.base import RawFinding
+from .recognizers.base import NO_AMBIENT, AmbientContext, RawFinding, ScanInput
 from .resolution import resolve_overlaps
 from .result import DetectionSource, Finding, RedactionResult
 
@@ -63,7 +63,9 @@ class Redactor:
 
     # ------------------------------------------------------------- single doc
 
-    def detect(self, text: str) -> list[Finding]:
+    def detect(
+        self, text: str, *, ambient: AmbientContext | None = None
+    ) -> list[Finding]:
         """Every finding *before* overlap resolution — may overlap and repeat.
 
         Split out from :meth:`analyze` so the detection and resolution stages can
@@ -75,29 +77,34 @@ class Redactor:
         if not text:
             return []
         views = self._build_views(text)
+        scan = ScanInput(views, ambient or NO_AMBIENT)
         ml_future = None
         if self.config.ml_enabled:
             ml_future = self._ml_pool().submit(self._ml_model().predict, views[STD_VIEW])
 
         raw: list[RawFinding] = []
         for rec in self._recognizers:
-            raw.extend(rec.analyze(views))
+            raw.extend(rec.analyze(scan))
         if ml_future is not None:
             raw.extend(ml_future.result())
 
         return self._to_findings(text, raw)
 
-    def analyze(self, text: str) -> list[Finding]:
+    def analyze(
+        self, text: str, *, ambient: AmbientContext | None = None
+    ) -> list[Finding]:
         """All resolved findings for ``text`` (original-text offsets).
 
         The result is start-sorted and pairwise disjoint, and covers every
         character any detector claimed.
         """
-        return resolve_overlaps(self.detect(text))
+        return resolve_overlaps(self.detect(text, ambient=ambient))
 
-    def redact(self, text: str) -> RedactionResult:
+    def redact(
+        self, text: str, *, ambient: AmbientContext | None = None
+    ) -> RedactionResult:
         """Redact ``text``, replacing every finding with its mask token."""
-        findings = self.analyze(text)
+        findings = self.analyze(text, ambient=ambient)
         redacted = build_redacted(text, findings, self.config.mask_policy)
         return RedactionResult(
             redacted_text=redacted,
