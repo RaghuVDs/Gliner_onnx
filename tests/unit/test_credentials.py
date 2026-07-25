@@ -1,0 +1,146 @@
+"""Credential spans must end where the value ends.
+
+These recognizers are self-contextual — the keyword is part of the match — so
+the only question is where the value stops. Getting that wrong is
+over-redaction rather than a leak, but it corrupts the surrounding text and
+mislabels the audit trail, and in one case it swallowed a whole clause.
+"""
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from amex_pii_redactor import RedactorConfig
+from amex_pii_redactor.engine import Redactor
+
+
+@pytest.fixture(scope="module")
+def redactor():
+    with Redactor(RedactorConfig.pattern_only()) as r:
+        yield r
+
+
+def only_span(redactor, text: str, sde_id: str) -> str:
+    findings = [f for f in redactor.analyze(text) if f.sde_id == sde_id]
+    assert len(findings) == 1, [
+        (f.sde_id, text[f.start:f.end]) for f in redactor.analyze(text)
+    ]
+    return text[findings[0].start:findings[0].end]
+
+
+# ------------------------------------------------------------- SDE_09 values
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("passcode = m1dnight_Harbor!, valid for a day", "m1dnight_Harbor!"),
+        ("password: Copper#Kettle9, rotated today", "Copper#Kettle9"),
+        ("password is Ph0enix!Summer26; rotated today", "Ph0enix!Summer26"),
+        ("pwd = Tr0ub4dor&3.", "Tr0ub4dor&3"),
+        ("passphrase is correct-horse-battery, per policy", "correct-horse-battery"),
+    ],
+)
+def test_sentence_punctuation_is_not_part_of_the_password(redactor, text, expected):
+    assert only_span(redactor, text, "SDE_09") == expected
+
+
+@pytest.mark.parametrize(
+    "password",
+    ["Tr0ub4dor&3", "m1dnight_Harbor!", "Copper#Kettle9", "a!b", "x@y#z*", "p!"],
+)
+def test_punctuation_that_really_ends_a_password_is_kept(redactor, password):
+    """`!` and `#` end real passwords; `,` `;` `:` `.` end sentences."""
+    text = f"password: {password}"
+    if len(password) < 3:
+        assert not [f for f in redactor.analyze(text) if f.sde_id == "SDE_09"]
+        return
+    assert only_span(redactor, text, "SDE_09") == password
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("pin is 4333 on the file copy", "4333"),
+        ("pin is 442282 on file", "442282"),
+        ("pin code: 520133 only", "520133"),
+        ("pin is 4333", "4333"),
+        ("pin number = 12 34 56", "12 34 56"),
+    ],
+)
+def test_pin_stops_at_a_word_boundary(redactor, text, expected):
+    """The OCR digit tolerance reads O/o/I/l as digits, so `4333 on` ran into
+    the next word and captured `4333 o`."""
+    assert only_span(redactor, text, "SDE_09") == expected
+
+
+def test_ocr_corrupted_pin_is_still_recovered(redactor):
+    """The tolerance the word-boundary guard must not undo."""
+    assert only_span(redactor, "pin is 4O33", "SDE_09") == "4O33"
+
+
+# ------------------------------------------------------------- SDE_04 values
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Secret answer was Rosewood Elementary, matching our file", "Rosewood Elementary"),
+        ("security answer is Bakersfield, matching our file", "Bakersfield"),
+        ("challenge answer: Kirkwood Avenue, as recorded", "Kirkwood Avenue"),
+        ("security answer is Fenway Park.", "Fenway Park"),
+        ("secret answer = a blue Corolla", "a blue Corolla"),
+    ],
+)
+def test_the_answer_ends_at_the_clause(redactor, text, expected):
+    """`Bakersfield, matching what we hold on file` was one finding."""
+    assert only_span(redactor, text, "SDE_04") == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("security question: What was your first pet?", "What was your first pet"),
+        ("The secret question on the profile is: In which city were you born?",
+         "In which city were you born"),
+        ("challenge question for the account is: Name of your first school?",
+         "Name of your first school"),
+    ],
+)
+def test_the_question_label_need_not_touch_the_colon(redactor, text, expected):
+    """`secret question on the profile is:` matched nothing at all before."""
+    assert only_span(redactor, text, "SDE_04") == expected
+
+
+def test_an_answer_containing_a_comma_is_truncated_not_missed(redactor):
+    """The documented cost of ending answers at a comma.
+
+    Truncation is over-detection of the first part and under-detection of the
+    second; the alternative was swallowing the rest of the sentence. Stated so
+    the trade is explicit.
+    """
+    assert only_span(
+        redactor, "security answer is Springfield, Illinois", "SDE_04"
+    ) == "Springfield"
+
+
+# ------------------------------------------------------------------- ReDoS
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("secret question" + " " * 5_000, "label then whitespace"),
+        ("secret question" + "a" * 50_000, "label then a long word"),
+        ("secret answer was " + "x" * 50_000, "answer then a huge token"),
+        ("passcode = " + "\\" * 50_000, "password then non-space junk"),
+        ("pin is " + "0 " * 25_000, "pin then a digit/space run"),
+        ("secret question " + ": " * 10_000, "repeated colons"),
+    ],
+)
+def test_bounded_runs_cannot_backtrack_catastrophically(redactor, text, name):
+    """Both patterns gained a bounded intervening run; bound them in a test too."""
+    t0 = time.perf_counter()
+    redactor.analyze(text)
+    assert time.perf_counter() - t0 < 2.0, name
