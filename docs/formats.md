@@ -207,6 +207,32 @@ JSON Lines *is* streamed, one line per record. A line with no findings is
 written back **byte for byte**, so a handful of redactions does not become a
 whole-file diff, and each line keeps its own ending.
 
+### `xml`
+
+Text nodes (including the tails of mixed content) and attribute values are
+scanned; **tag names never are**. The ancestor chain is the value's `fieldctx`,
+so `<customer><bank><routingNumber>` is what makes the digits inside
+recognisable. Namespace URIs are stripped from the chain — a URI is not a field
+name, and leaving one in would hand the matcher a URL to re-scan per candidate.
+`xml_scan_attributes=False` turns attributes off.
+
+**Any DOCTYPE in the prolog is refused.** `xml.etree.ElementTree` expands
+internal entities inside the C parser, and it is not close: four nested levels
+turn 400 bytes into 30,000 characters, nine turn it into three billion. The
+expansion happens before a single byte reaches this library, so no size cap
+helps. External entities are already refused by ElementTree, so internal
+declarations are the whole exposure, and they can only live inside a DOCTYPE,
+which can only appear in the prolog — refusing that closes the construct
+completely. It over-refuses a document with harmless entity declarations, and
+it says so when it does. A literal `<!DOCTYPE` inside a text node is *not*
+affected, because only the prolog is scanned.
+
+Masks are escaped by `ElementTree`'s own serializer, so a `<SSN>` mask is
+written as `&lt;SSN&gt;` and the output still parses.
+
+Fidelity is semantic: ElementTree does not preserve the XML declaration,
+comments, or whitespace outside the root.
+
 ## Optional extras
 
 ```
