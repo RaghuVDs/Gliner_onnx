@@ -1,0 +1,114 @@
+{"text": "Cardmember Hana Sato called about a duplicate charge on the June statement.", "entities": [{"sde_id": "SDE_55", "start": 11, "end": 20}]}
+{"text": "Please have Tomas Bergstrom call the fraud team back before Friday.", "entities": [{"sde_id": "SDE_55", "start": 12, "end": 27}]}
+{"text": "Name: Tomas Bergstrom", "entities": [{"sde_id": "SDE_55", "start": 6, "end": 21}]}
+{"text": "The authorized user on the account is Elena Duarte, added last spring.", "entities": [{"sde_id": "SDE_55", "start": 38, "end": 50}]}
+{"text": "Elena Duarte disputed the annual fee and asked for a supervisor.", "entities": [{"sde_id": "SDE_55", "start": 0, "end": 12}]}
+{"text": "Escalation accepted on behalf of Colin O'Rourke by the servicing desk.", "entities": [{"sde_id": "SDE_55", "start": 33, "end": 47}]}
+{"text": "Cardmember Ngozi Adeyemi called about a duplicate charge on the June statement.", "entities": [{"sde_id": "SDE_55", "start": 11, "end": 24}]}
+{"text": "Please have Priya Raghunathan call the fraud team back before Friday.", "entities": [{"sde_id": "SDE_55", "start": 12, "end": 29}]}
+{"text": "Name: Ngozi Adeyemi", "entities": [{"sde_id": "SDE_55", "start": 6, "end": 19}]}
+{"text": "The authorized user on the account is Marcus Whitfield, added last spring.", "entities": [{"sde_id": "SDE_55", "start": 38, "end": 54}]}
+{"text": "Hana Sato disputed the annual fee and asked for a supervisor.", "entities": [{"sde_id": "SDE_55", "start": 0, "end": 9}]}
+{"text": "Escalation accepted on behalf of Hana Sato by the servicing desk.", "entities": [{"sde_id": "SDE_55", "start": 33, "end": 42}]}
+{"text": "Cardmember Priya Raghunathan called about a duplicate charge on the June statement.", "entities": [{"sde_id": "SDE_55", "start": 11, "end": 28}]}
+{"text": "Please have Tomas Bergstrom call the fraud team back before Friday.", "entities": [{"sde_id": "SDE_55", "start": 12, "end": 27}]}
+{"text": "Name: Rafael Mendez-Ortiz", "entities": [{"sde_id": "SDE_55", "start": 6, "end": 25}]}
+{"text": "The authorized user on the account is Colin O'Rourke, added last spring.", "entities": [{"sde_id": "SDE_55", "start": 38, "end": 52}]}
+{"text": "Marcus Whitfield disputed the annual fee and asked for a supervisor.", "entities": [{"sde_id": "SDE_55", "start": 0, "end": 16}]}
+{"text": "Escalation accepted on behalf of Tomas Bergstrom by the servicing desk.", "entities": [{"sde_id": "SDE_55", "start": 33, "end": 48}]}
+{"text": "The member relocated to 8424 Pinecrest Terrace Apt 4B and asked for the card to follow.", "entities": [{"sde_id": "SDE_80", "start": 24, "end": 53}]}
+{"text": "Delivery was attempted at 6130 Baker Lane Suite 300 but nobody was home.", "entities": [{"sde_id": "SDE_80", "start": 26, "end": 51}]}
+{"text": "Correspondence should go to 3616 Hollis Terrace Suite 300 from now on.", "entities": [{"sde_id": "SDE_80", "start": 28, "end": 57}]}
+{"text": "The member relocated to 8393 Water Street and asked for the card to follow.", "entities": [{"sde_id": "SDE_80", "start": 24, "end": 41}]}
+{"text": "Delivery was attempted at 7822 Sycamore Boulevard Suite 300 but nobody was home.", "entities": [{"sde_id": "SDE_80", "start": 26, "end": 59}]}
+{"text": "Correspondence should go to 1376 Evergreen Road from now on.", "entities": [{"sde_id": "SDE_80", "start": 28, "end": 47}]}
+{"text": "The member relocated to 1686 Larchmont Terrace Apt 4B and asked for the card to follow.", "entities": [{"sde_id": "SDE_80", "start": 24, "end": 53}]}
+{"text": "Delivery was attempted at 8573 Baker Road but nobody was home.", "entities": [{"sde_id": "SDE_80", "start": 26, "end": 41}]}
+{"text": "Correspondence should go to 2217 Water Terrace from now on.", "entities": [{"sde_id": "SDE_80", "start": 28, "end": 46}]}
+{"text": "The member is employed by Halcyon Dental Group and paid twice a month.", "entities": [{"sde_id": "SDE_49", "start": 26, "end": 46}]}
+{"text": "Employer on the application is listed as Bramble & Vine Catering.", "entities": [{"sde_id": "SDE_49", "start": 41, "end": 64}]}
+{"text": "Invoices are issued in the name of Fairmount Tool Works for tax purposes.", "entities": [{"sde_id": "SDE_49", "start": 35, "end": 55}]}
+{"text": "She has worked at Northwind Logistics since 2019.", "entities": [{"sde_id": "SDE_49", "start": 18, "end": 37}]}
+{"text": "The member is employed by Halcyon Dental Group and paid twice a month.", "entities": [{"sde_id": "SDE_49", "start": 26, "end": 46}]}
+{"text": "Employer on the application is listed as Bramble & Vine Catering.", "entities": [{"sde_id": "SDE_49", "start": 41, "end": 64}]}
+{"text": "Invoices are issued in the name of Meridian Freight Partners for tax purposes.", "entities": [{"sde_id": "SDE_49", "start": 35, "end": 60}]}
+{"text": "She has worked at Fairmount Tool Works since 2019.", "entities": [{"sde_id": "SDE_49", "start": 18, "end": 38}]}
+{"text": "The member is employed by Bramble & Vine Catering and paid twice a month.", "entities": [{"sde_id": "SDE_49", "start": 26, "end": 49}]}
+{"text": "Employer on the application is listed as Cobalt Ridge Analytics.", "entities": [{"sde_id": "SDE_49", "start": 41, "end": 63}]}
+{"text": "Invoices are issued in the name of Northwind Logistics for tax purposes.", "entities": [{"sde_id": "SDE_49", "start": 35, "end": 54}]}
+{"text": "She has worked at Meridian Freight Partners since 2019.", "entities": [{"sde_id": "SDE_49", "start": 18, "end": 43}]}
+{"text": "The member explained the delay was caused by an anxiety disorder and a long recovery.", "entities": [{"sde_id": "SDE_25", "start": 45, "end": 64}]}
+{"text": "Hardship request cites a herniated disc as the reason for the missed payment.", "entities": [{"sde_id": "SDE_25", "start": 23, "end": 39}]}
+{"text": "Medical documentation confirms an anxiety disorder, per the attached letter.", "entities": [{"sde_id": "SDE_25", "start": 31, "end": 50}]}
+{"text": "He is being treated for a torn rotator cuff and asked about the payment holiday.", "entities": [{"sde_id": "SDE_25", "start": 24, "end": 43}]}
+{"text": "The member explained the delay was caused by type 2 diabetes and a long recovery.", "entities": [{"sde_id": "SDE_25", "start": 45, "end": 60}]}
+{"text": "Hardship request cites chronic kidney disease as the reason for the missed payment.", "entities": [{"sde_id": "SDE_25", "start": 23, "end": 45}]}
+{"text": "Medical documentation confirms an anxiety disorder, per the attached letter.", "entities": [{"sde_id": "SDE_25", "start": 31, "end": 50}]}
+{"text": "He is being treated for chronic kidney disease and asked about the payment holiday.", "entities": [{"sde_id": "SDE_25", "start": 24, "end": 46}]}
+{"text": "The member explained the delay was caused by a torn rotator cuff and a long recovery.", "entities": [{"sde_id": "SDE_25", "start": 45, "end": 64}]}
+{"text": "Hardship request cites stage 2 breast cancer as the reason for the missed payment.", "entities": [{"sde_id": "SDE_25", "start": 23, "end": 44}]}
+{"text": "Medical documentation confirms an anxiety disorder, per the attached letter.", "entities": [{"sde_id": "SDE_25", "start": 31, "end": 50}]}
+{"text": "He is being treated for an anxiety disorder and asked about the payment holiday.", "entities": [{"sde_id": "SDE_25", "start": 24, "end": 43}]}
+{"text": "The member enrolled a fingerprint for phone authentication last month.", "entities": [{"sde_id": "SDE_13", "start": 22, "end": 33}]}
+{"text": "Authentication failed because the stored retina scan no longer matched.", "entities": [{"sde_id": "SDE_13", "start": 41, "end": 52}]}
+{"text": "We removed the voiceprint from the profile at the member's request.", "entities": [{"sde_id": "SDE_13", "start": 15, "end": 25}]}
+{"text": "The member enrolled a retina scan for phone authentication last month.", "entities": [{"sde_id": "SDE_13", "start": 22, "end": 33}]}
+{"text": "Authentication failed because the stored retina scan no longer matched.", "entities": [{"sde_id": "SDE_13", "start": 41, "end": 52}]}
+{"text": "We removed the palm vein scan from the profile at the member's request.", "entities": [{"sde_id": "SDE_13", "start": 15, "end": 29}]}
+{"text": "The member enrolled a fingerprint for phone authentication last month.", "entities": [{"sde_id": "SDE_13", "start": 22, "end": 33}]}
+{"text": "Authentication failed because the stored fingerprint no longer matched.", "entities": [{"sde_id": "SDE_13", "start": 41, "end": 52}]}
+{"text": "We removed the retina scan from the profile at the member's request.", "entities": [{"sde_id": "SDE_13", "start": 15, "end": 26}]}
+{"text": "She works as a veterinary technician and travels most weeks of the month.", "entities": [{"sde_id": "SDE_66", "start": 15, "end": 36}]}
+{"text": "Occupation on the application is airline pilot.", "entities": [{"sde_id": "SDE_66", "start": 33, "end": 46}]}
+{"text": "He described himself as a registered nurse when we asked about income stability.", "entities": [{"sde_id": "SDE_66", "start": 26, "end": 42}]}
+{"text": "She works as a high school teacher and travels most weeks of the month.", "entities": [{"sde_id": "SDE_66", "start": 15, "end": 34}]}
+{"text": "Occupation on the application is airline pilot.", "entities": [{"sde_id": "SDE_66", "start": 33, "end": 46}]}
+{"text": "He described himself as a high school teacher when we asked about income stability.", "entities": [{"sde_id": "SDE_66", "start": 26, "end": 45}]}
+{"text": "She works as a registered nurse and travels most weeks of the month.", "entities": [{"sde_id": "SDE_66", "start": 15, "end": 31}]}
+{"text": "Occupation on the application is airline pilot.", "entities": [{"sde_id": "SDE_66", "start": 33, "end": 46}]}
+{"text": "He described himself as a registered nurse when we asked about income stability.", "entities": [{"sde_id": "SDE_66", "start": 26, "end": 42}]}
+{"text": "She gave her mother's maiden name as Abernathy to pass verification.", "entities": [{"sde_id": "SDE_64", "start": 37, "end": 46}]}
+{"text": "The maiden name on the profile reads Kowalczyk rather than the married name.", "entities": [{"sde_id": "SDE_64", "start": 37, "end": 46}]}
+{"text": "Verification used the mother's maiden name, Delgado, and it matched.", "entities": [{"sde_id": "SDE_64", "start": 44, "end": 51}]}
+{"text": "She gave her mother's maiden name as Fitzgerald to pass verification.", "entities": [{"sde_id": "SDE_64", "start": 37, "end": 47}]}
+{"text": "The maiden name on the profile reads Delgado rather than the married name.", "entities": [{"sde_id": "SDE_64", "start": 37, "end": 44}]}
+{"text": "Verification used the mother's maiden name, Nakamura, and it matched.", "entities": [{"sde_id": "SDE_64", "start": 44, "end": 52}]}
+{"text": "She gave her mother's maiden name as Kowalczyk to pass verification.", "entities": [{"sde_id": "SDE_64", "start": 37, "end": 46}]}
+{"text": "The maiden name on the profile reads Nakamura rather than the married name.", "entities": [{"sde_id": "SDE_64", "start": 37, "end": 45}]}
+{"text": "Verification used the mother's maiden name, Oyelaran, and it matched.", "entities": [{"sde_id": "SDE_64", "start": 44, "end": 52}]}
+{"text": "Emergency contact is Aunt Miriam Hollis, reachable in the evenings.", "entities": [{"sde_id": "SDE_46", "start": 21, "end": 39}]}
+{"text": "In an emergency we should call Aunt Miriam Hollis first.", "entities": [{"sde_id": "SDE_46", "start": 31, "end": 49}]}
+{"text": "The file lists Daniel Ruiz as the person to notify.", "entities": [{"sde_id": "SDE_46", "start": 15, "end": 26}]}
+{"text": "Emergency contact is his neighbour Arthur Penrose, reachable in the evenings.", "entities": [{"sde_id": "SDE_46", "start": 21, "end": 49}]}
+{"text": "In an emergency we should call her brother Kwame Boateng first.", "entities": [{"sde_id": "SDE_46", "start": 31, "end": 56}]}
+{"text": "The file lists Aunt Miriam Hollis as the person to notify.", "entities": [{"sde_id": "SDE_46", "start": 15, "end": 33}]}
+{"text": "Emergency contact is Aunt Miriam Hollis, reachable in the evenings.", "entities": [{"sde_id": "SDE_46", "start": 21, "end": 39}]}
+{"text": "In an emergency we should call her brother Kwame Boateng first.", "entities": [{"sde_id": "SDE_46", "start": 31, "end": 56}]}
+{"text": "The file lists his neighbour Arthur Penrose as the person to notify.", "entities": [{"sde_id": "SDE_46", "start": 15, "end": 43}]}
+{"text": "The merchant advertises the promotion on @bergstrom_t every Thursday.", "entities": [{"sde_id": "SDE_77", "start": 41, "end": 53}]}
+{"text": "Her social profile is @m.rivera_az and the photo matches the ID.", "entities": [{"sde_id": "SDE_77", "start": 22, "end": 34}]}
+{"text": "We found the same complaint posted at @m.rivera_az last week.", "entities": [{"sde_id": "SDE_77", "start": 38, "end": 50}]}
+{"text": "The merchant advertises the promotion on @bergstrom_t every Thursday.", "entities": [{"sde_id": "SDE_77", "start": 41, "end": 53}]}
+{"text": "Her social profile is @bergstrom_t and the photo matches the ID.", "entities": [{"sde_id": "SDE_77", "start": 22, "end": 34}]}
+{"text": "We found the same complaint posted at instagram.com/hollis.builds last week.", "entities": [{"sde_id": "SDE_77", "start": 38, "end": 65}]}
+{"text": "The merchant advertises the promotion on twitter.com/nwlogistics every Thursday.", "entities": [{"sde_id": "SDE_77", "start": 41, "end": 64}]}
+{"text": "Her social profile is @bergstrom_t and the photo matches the ID.", "entities": [{"sde_id": "SDE_77", "start": 22, "end": 34}]}
+{"text": "We found the same complaint posted at linkedin.com/in/elenaduarte last week.", "entities": [{"sde_id": "SDE_77", "start": 38, "end": 65}]}
+{"text": "The member logs in as duarte.e on the servicing portal.", "entities": [{"sde_id": "SDE_85", "start": 22, "end": 30}]}
+{"text": "Username nadeyemi2 was locked after five failed attempts.", "entities": [{"sde_id": "SDE_85", "start": 9, "end": 18}]}
+{"text": "We reset the account for duarte.e and sent the confirmation.", "entities": [{"sde_id": "SDE_85", "start": 25, "end": 33}]}
+{"text": "The member logs in as t.bergstrom on the servicing portal.", "entities": [{"sde_id": "SDE_85", "start": 22, "end": 33}]}
+{"text": "Username nadeyemi2 was locked after five failed attempts.", "entities": [{"sde_id": "SDE_85", "start": 9, "end": 18}]}
+{"text": "We reset the account for mrivera88 and sent the confirmation.", "entities": [{"sde_id": "SDE_85", "start": 25, "end": 34}]}
+{"text": "The member logs in as nadeyemi2 on the servicing portal.", "entities": [{"sde_id": "SDE_85", "start": 22, "end": 31}]}
+{"text": "Username hollis_builds was locked after five failed attempts.", "entities": [{"sde_id": "SDE_85", "start": 9, "end": 22}]}
+{"text": "We reset the account for nadeyemi2 and sent the confirmation.", "entities": [{"sde_id": "SDE_85", "start": 25, "end": 34}]}
+{"text": "The record locator XR7QP2 covers both legs of the itinerary.", "entities": [{"sde_id": "SDE_83", "start": 19, "end": 25}]}
+{"text": "Booking reference MN3VD7 was cancelled and rebooked the same day.", "entities": [{"sde_id": "SDE_83", "start": 18, "end": 24}]}
+{"text": "Ticket record XR7QP2 shows the fare difference charged to the card.", "entities": [{"sde_id": "SDE_83", "start": 14, "end": 20}]}
+{"text": "The record locator MN3VD7 covers both legs of the itinerary.", "entities": [{"sde_id": "SDE_83", "start": 19, "end": 25}]}
+{"text": "Booking reference XR7QP2 was cancelled and rebooked the same day.", "entities": [{"sde_id": "SDE_83", "start": 18, "end": 24}]}
+{"text": "Ticket record K2LPX9 shows the fare difference charged to the card.", "entities": [{"sde_id": "SDE_83", "start": 14, "end": 20}]}
+{"text": "The record locator QZ8T1B covers both legs of the itinerary.", "entities": [{"sde_id": "SDE_83", "start": 19, "end": 25}]}
+{"text": "Booking reference MN3VD7 was cancelled and rebooked the same day.", "entities": [{"sde_id": "SDE_83", "start": 18, "end": 24}]}
+{"text": "Ticket record XR7QP2 shows the fare difference charged to the card.", "entities": [{"sde_id": "SDE_83", "start": 14, "end": 20}]}
