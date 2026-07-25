@@ -209,7 +209,16 @@ unchanged text. Measured 2026-07-25:
 
 Known weak spots, so they are not a surprise in production:
 
-- **The ML-only SDEs are the weak half.** `SDE_46` (emergency contact) recall
+- **The ML-only F1 of 0.767 is mostly label confusion, not leakage.** The
+  labels overlap by construction — an emergency contact *is* a person name —
+  and the model routinely finds the right span under a neighbouring label,
+  which label-exact scoring counts as two errors while the text is correctly
+  redacted. Measured by whether the value actually left the text, **0.904** of
+  gold values are removed. `SDE_46` is the extreme case: label-exact recall
+  0.000, and eight of nine values redacted. Both numbers are gated, because
+  they answer different questions — the first is the audit trail, the second is
+  the leak.
+- **The ML-only SDEs are still the weak half.** `SDE_46` (emergency contact) recall
   **0.000**, `SDE_83` 0.556, `SDE_64` 0.667: the model rarely emits these
   labels above threshold. `SDE_66` (occupation) fires on role nouns —
   61 false positives on words like `team lead` and `agent`.

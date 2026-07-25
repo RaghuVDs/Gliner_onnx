@@ -154,12 +154,18 @@ def test_bare_at_is_not_rewritten_in_prose(text):
     "text,expected",
     [
         ("jane at example dot org", "jane@example.org"),
-        ("j at example.com", "j@example.com"),
         ("j at example (dot) com", "j@example.com"),
         ("escalate at tier2 dot support dot amex dot com", "escalate@tier2.support.amex.com"),
     ],
 )
 def test_bare_at_is_rewritten_where_an_address_is_plausible(text, expected):
+    """Plausible means corroborated: the document spells a dot out somewhere.
+
+    `j at example.com` -- a bare " at " with a literal dot and no other sign of
+    obfuscation -- is deliberately *not* here. It is the same shape as
+    `posted at instagram.com`, and treating it as an address redacted ordinary
+    prose. See `test_deobf_gating.test_the_cost_of_the_corroboration_gate`.
+    """
     assert expected in deobfuscate(normalize(text)).text
 
 

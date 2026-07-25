@@ -42,6 +42,20 @@ _HOST = r"[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}(?![\w@-])"
 #: the second one, not the first.
 _LATER_AT = r"[\w.+-]+ +at +"
 
+#: A dot that was written out rather than typed -- ``" dot "`` or ``(dot)`` /
+#: ``[.]`` between word characters. This is the corroboration the bare-" at "
+#: rule demands, and it is a pattern rather than a literal because `(dot)` and
+#: ` dot ` are the same intent expressed two ways, while a bare `(` is not.
+_DOT_OBFUSCATED = re.compile(
+    r"(?<=\w)(?: +dot +|\s*[(\[{]\s*(?:dot|\.)\s*[)\]}]\s*)(?=\w)", re.IGNORECASE
+)
+
+#: Bare " at " with a plausible address on both sides. Named so `_applicable`
+#: can single it out for the corroboration check.
+_BARE_AT = re.compile(
+    rf"(?<=\w) +at +(?!{_LATER_AT})(?={_HOST})", re.IGNORECASE
+)
+
 #: ``(pattern, replacement, required literals)``. At least one of the literals
 #: occurs in every match of that pattern, so a document containing none of them
 #: cannot be rewritten by that rule and the whole pass over it is skipped.
@@ -63,21 +77,53 @@ _DEOBF_RULES: tuple[tuple[Pattern[str], str, tuple[str, ...]], ...] = (
         "@",
         _BRACKETS,
     ),
-    # bare " at ", only where an address is plausible on both sides
-    (
-        re.compile(rf"(?<=\w) +at +(?!{_LATER_AT})(?={_HOST})", re.IGNORECASE),
-        "@",
-        (" at ",),
-    ),
+    # Bare " at ", only where an address is plausible on both sides -- AND only
+    # in a document that also spells out " dot " somewhere.
+    #
+    # Without that second condition the rule cannot tell an obfuscated address
+    # from a sentence: `john at example.com` and `posted at instagram.com` are
+    # the same shape, and so are `shipped at fedex.com` and
+    # `the meeting is at noon.example`. All three of those prose cases were
+    # being redacted as email addresses. Someone hiding an address from a
+    # scraper hides the dot too; someone writing a sentence does not, so the
+    # spelled-out dot is the only signal that separates them.
+    #
+    # The cost is `john at example.com` with a literal dot and no other
+    # obfuscation, which is now missed. That form is genuinely ambiguous --
+    # nothing distinguishes it from prose -- and the `@` and ` dot ` variants
+    # both still work.
+    (_BARE_AT, "@", (" at ",)),
 )
 
 
 def _applicable(norm: NormalizedText) -> Iterator[tuple[Pattern[str], str]]:
     """The rules whose required literal is present, in declaration order."""
     low = norm.text_lower
+    corroborated: bool | None = None
     for pattern, repl, literals in _DEOBF_RULES:
-        if any(lit in low for lit in literals):
-            yield pattern, repl
+        # The literal precheck is a pure optimization: a rule whose literal is
+        # absent could not have matched anyway.
+        if not any(lit in low for lit in literals):
+            continue
+        # The corroboration check is not. It deliberately declines to rewrite a
+        # bare " at " in a document that shows no other sign of obfuscation,
+        # because there is nothing to distinguish that from a preposition.
+        if pattern is _BARE_AT:
+            if corroborated is None:
+                corroborated = has_dot_obfuscation(norm.text)
+            if not corroborated:
+                continue
+        yield pattern, repl
+
+
+def has_dot_obfuscation(text: str) -> bool:
+    """Whether ``text`` spells a dot out rather than typing one.
+
+    The corroboration the bare-" at " rule requires. Someone hiding an address
+    from a scraper hides the dot too; someone writing "posted at example.com"
+    does not.
+    """
+    return _DOT_OBFUSCATED.search(text) is not None
 
 
 def deobfuscate(norm: NormalizedText) -> NormalizedText:

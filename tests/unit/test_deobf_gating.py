@@ -40,9 +40,9 @@ def test_a_document_with_no_trigger_runs_no_rule():
     "text,expected",
     [
         ("plain text", 0),
-        ("call me at noon", 1),          # " at " only
+        ("call me at noon", 0),          # " at " with nothing corroborating it
         ("a dot b", 1),                  # " dot " only
-        ("a at b dot c", 2),             # both bare rules
+        ("a at b dot c", 2),             # " dot " corroborates the bare " at "
         ("bob[at]corp", 2),              # both bracketed rules
         ("bob[at]corp at x dot y", 4),   # everything
     ],
@@ -58,8 +58,8 @@ def test_the_precheck_is_case_insensitive_like_the_rules():
 
 def test_multiple_spaces_still_contain_the_literal():
     """The rules spell the separator ' '+, so ' at ' is always a substring."""
-    assert _rules("jane  at  example.com")
-    assert deobfuscate(normalize("jane  at  example.com")).text == "jane@example.com"
+    assert _rules("jane  at  example  dot  com")
+    assert deobfuscate(normalize("jane  at  example  dot  com")).text == "jane@example.com"
 
 
 @pytest.mark.parametrize("bracket", ["(", "[", "{"])
@@ -116,8 +116,63 @@ def test_omitting_the_view_does_not_lose_the_obfuscated_address():
 
 
 def _all_rules(view):
-    """The pre-gating behaviour: every rule, every document."""
-    return [(pattern, repl) for pattern, repl, _ in _deobf._DEOBF_RULES]
+    """The pre-gating behaviour: every rule, every document.
+
+    The corroboration check on the bare " at " rule stays applied, because it
+    is a semantic rule and not an optimization — a document with no other sign
+    of obfuscation is *meant* to come out different. Only the literal precheck,
+    which is the pure optimization, is bypassed here.
+    """
+    return [
+        (pattern, repl)
+        for pattern, repl, _ in _deobf._DEOBF_RULES
+        if pattern is not _deobf._BARE_AT or _deobf.has_dot_obfuscation(view.text)
+    ]
+
+
+PROSE_THAT_LOOKS_LIKE_AN_ADDRESS = [
+    "Profile posted at instagram.com/hollis.builds last year",
+    "Documents were posted at linkedin.com yesterday",
+    "The meeting is at noon.example of a sentence",
+    "Order shipped at fedex.com tracking",
+    "Escalated at tier2.support.amex.com per the runbook",
+]
+
+
+@pytest.mark.parametrize("text", PROSE_THAT_LOOKS_LIKE_AN_ADDRESS)
+def test_uncorroborated_bare_at_is_prose_not_an_address(text):
+    """A bare " at " before a dotted host is the shape of an ordinary sentence.
+
+    Every one of these was redacted as an email address. Nothing distinguishes
+    `posted at instagram.com` from `john at example.com`, so the rule now asks
+    the document for corroborating obfuscation and declines without it.
+    """
+    assert "@" not in deobfuscate(normalize(text)).text
+    with Redactor(RedactorConfig.pattern_only()) as r:
+        assert r.redact(text).redacted_text == text
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("j at example dot com", "j@example.com"),
+        ("j at example (dot) com", "j@example.com"),
+        ("j at example [.] com", "j@example.com"),
+        ("jane  at  example  dot  org", "jane@example.org"),
+    ],
+)
+def test_corroborated_bare_at_still_rewrites(text, expected):
+    """A spelled-out or bracketed dot anywhere is enough to corroborate."""
+    assert deobfuscate(normalize(text)).text == expected
+
+
+def test_the_cost_of_the_corroboration_gate():
+    """Documented gap: a bare " at " with a literal dot and nothing else.
+
+    Genuinely ambiguous -- it is the same shape as the prose above -- so it is
+    declined. The `@` and ` dot ` spellings both still work.
+    """
+    assert deobfuscate(normalize("john at example.com")).text == "john at example.com"
 
 
 def test_gating_is_semantics_preserving(differential_texts, monkeypatch):
