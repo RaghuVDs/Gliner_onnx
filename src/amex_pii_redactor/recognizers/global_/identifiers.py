@@ -119,3 +119,34 @@ class PartnerAccountRecognizer(PatternRecognizer):
             context_required=True,
             context_window=(48, 12),
         )
+
+
+class TravelRecordLocatorRecognizer(PatternRecognizer):
+    """SDE_83: airline PNR / record locator / ticket reference.
+
+    Six alphanumeric characters is far too weak a shape to stand alone, so this
+    is context-required and additionally demands **both** a letter and a digit.
+    Every locator in the corpus mixes them (`XR7QP2`, `MN3VD7`, `K2LPX9`), while
+    a six-letter run is just a word in caps and six digits is just a number.
+
+    Exists because the model does not reliably emit this label: measured before
+    this recognizer, only 6 of 9 locators were redacted at all.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "SDE_83",
+            [PatternDef(r"(?<![A-Za-z0-9])[A-Z0-9]{6}(?![A-Za-z0-9])", 0.45)],
+            context_words=(
+                "record locator", "booking reference", "booking ref",
+                "ticket record", "ticket number", "reservation code",
+                "confirmation code", "confirmation number", "pnr", "itinerary",
+            ),
+            context_boost=0.45,
+            context_required=True,
+            context_window=(48, 12),
+        )
+
+    def validate(self, match) -> bool:
+        value = match.group(0)
+        return any(c.isdigit() for c in value) and any(c.isalpha() for c in value)

@@ -2,7 +2,11 @@
 from __future__ import annotations
 
 from ..base import Recognizer
-from .credentials import PasswordRecognizer, SecurityQaRecognizer
+from .credentials import (
+    MaidenNameRecognizer,
+    PasswordRecognizer,
+    SecurityQaRecognizer,
+)
 from .dates import DateOfBirthRecognizer
 from .email import EmailRecognizer
 from .geo import GeoCoordinatesRecognizer
@@ -13,6 +17,7 @@ from .identifiers import (
     OnlineIdentifierRecognizer,
     PartnerAccountRecognizer,
     ReferenceIdRecognizer,
+    TravelRecordLocatorRecognizer,
 )
 from .ip import Ipv4Recognizer, Ipv6Recognizer
 from .payment_card import (
@@ -28,6 +33,8 @@ from .payment_card import (
 
 def build() -> list[Recognizer]:
     return [
+        MaidenNameRecognizer(),
+        TravelRecordLocatorRecognizer(),
         AmexPanRecognizer(),
         OtherPanRecognizer(),
         AmexPartialPanRecognizer(),

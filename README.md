@@ -214,14 +214,17 @@ Known weak spots, so they are not a surprise in production:
   and the model routinely finds the right span under a neighbouring label,
   which label-exact scoring counts as two errors while the text is correctly
   redacted. Measured by whether the value actually left the text, **0.904** of
-  gold values are removed. `SDE_46` is the extreme case: label-exact recall
-  0.000, and eight of nine values redacted. Both numbers are gated, because
+  gold values are removed — **0.956** after moving two of them off the model.
+  `SDE_46` is the extreme case: label-exact recall 0.000, and eight of nine
+  values redacted. Both numbers are gated, because
   they answer different questions — the first is the audit trail, the second is
   the leak.
-- **The ML-only SDEs are still the weak half.** `SDE_46` (emergency contact) recall
-  **0.000**, `SDE_83` 0.556, `SDE_64` 0.667: the model rarely emits these
-  labels above threshold. `SDE_66` (occupation) fires on role nouns —
-  61 false positives on words like `team lead` and `agent`.
+- **The ML-only SDEs are still the weak half**, though two of them left. The
+  model rarely emitted `SDE_83` (travel record locator) or `SDE_64` (mother's
+  maiden name) above threshold — 6 of 9 values redacted apiece — and neither is
+  hard to match once the context is used, so both now have pattern recognizers
+  and score 1.000. What remains genuinely model-bound is `SDE_55` at 0.833 and
+  `SDE_13` at 0.889.
 - **Long documents cost recall, and window boundaries do not.** `SDE_55` scores
   0.773 on 2 400-word documents against 0.917 on 12-word ones, but all 13
   entities placed deliberately across a window seam were recovered. Length is

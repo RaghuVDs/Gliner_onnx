@@ -101,3 +101,40 @@ class SecurityQaRecognizer(PatternRecognizer):
             ),
             match_group=1,
         )
+
+
+class MaidenNameRecognizer(PatternRecognizer):
+    """SDE_64: mother's maiden name, the classic verification secret.
+
+    Self-contextual like the recognizers above: the phrase is part of the
+    match. `SecurityQaRecognizer` already carries "mother's maiden name" as an
+    inline prompt, but only where a colon or `is`/`was` follows it, and real
+    case notes write "gave her mother's maiden name as Abernathy", "the maiden
+    name on the profile reads Kowalczyk", "maiden name, Delgado, and it
+    matched". A bounded run of intervening words plus an explicit connector
+    covers those without letting the phrase reach an unrelated capitalised
+    word: "the maiden name field in Salesforce was empty" does not match,
+    because `in` is not a connector and `empty` is not capitalised.
+
+    Exists because the model does not reliably emit this label: measured before
+    this recognizer, only 6 of 9 maiden names were redacted at all.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "SDE_64",
+            [
+                PatternDef(
+                    r"(?:mother'?s\s+)?maiden\s+name\b"
+                    r"[^\n]{0,25}?(?:\bas\b|\bis\b|\bwas\b|\breads\b|[:=,])\s+"
+                    # (?-i:) because the pattern is IGNORECASE, which would
+                    # otherwise let [A-Z] match a lowercase word: "the maiden
+                    # name field in Salesforce was empty" captured `empty`.
+                    r"((?-i:[A-Z])[A-Za-z'\u2019-]{1,30})",
+                    0.85,
+                    _I,
+                ),
+            ],
+            anchors=("maiden name",),
+            match_group=1,
+        )
