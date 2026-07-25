@@ -98,7 +98,7 @@ class Redactor:
     def redact(self, text: str) -> RedactionResult:
         """Redact ``text``, replacing every finding with its mask token."""
         findings = self.analyze(text)
-        redacted = build_redacted(text, findings, self.config.mask_template)
+        redacted = build_redacted(text, findings, self.config.mask_policy)
         return RedactionResult(
             redacted_text=redacted,
             findings=tuple(findings),

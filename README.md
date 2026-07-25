@@ -36,7 +36,7 @@ the **original** text even when detection ran on a normalized view.
 ## Configuration
 
 ```python
-from amex_pii_redactor import Redactor, RedactorConfig
+from amex_pii_redactor import MaskMode, MaskPolicy, Redactor, RedactorConfig
 
 cfg = RedactorConfig(
     model_dir="/path/to/gliner-pii-base",   # or env AMEX_PII_MODEL_DIR
@@ -46,7 +46,7 @@ cfg = RedactorConfig(
     pattern_threshold=0.50,     # pattern findings below this are dropped
     per_label_thresholds={"SDE_66": 0.55},          # per-SDE overrides (see below)
     enabled_sdes=frozenset({"SDE_11", "SDE_45"}),   # restrict detection scope
-    mask_template="[{mask}]",                       # default "<{mask}>"
+    mask=MaskPolicy(mode=MaskMode.FILL),            # mask style (see below)
     mask_overrides={"SDE_11": "SOCIAL"},            # rename the SDE token itself
     regions=("us",),            # v1 ships the US region
     model_cache_dir="~/.cache/amex_pii_redactor",   # copy model off slow mounts
@@ -80,6 +80,33 @@ budget = cfg.core_budget()
 print(budget.describe())
 # cores=8/23 (detected 24) ml_threads=1 ml_concurrency=8 pool_workers=1 saturation=8
 ```
+
+### Mask styles
+
+`Finding.mask` always stays the semantic SDE token (`SSN`) so the audit trail
+keeps its meaning; the policy decides only how that token is *rendered*.
+
+| mode | config | `SSN 123-45-6789` becomes |
+|---|---|---|
+| `placeholder` (default) | `MaskPolicy()` | `SSN <SSN>` |
+| `fixed` | `MaskPolicy(mode=MaskMode.FIXED, literal="****")` | `SSN ****` |
+| `fill` | `MaskPolicy(mode=MaskMode.FILL, fill_char="*")` | `SSN ***********` |
+| `callable` | `MaskPolicy(mode=MaskMode.CALLABLE, func="mypkg.masks:render")` | whatever you return |
+
+`per_sde={"SDE_11": MaskPolicy(mode=MaskMode.FILL)}` mixes styles in one
+document. `mask_template="[{mask}]"` remains a shorthand for a placeholder
+policy.
+
+> `fill` is **format-preserving, not privacy-maximising.** It keeps column
+> alignment in fixed-width and tabular data, but an 11-character fill is
+> recognisably an SSN and a 16-character fill a card number — the shape of the
+> secret survives even though its value does not. `fill_max` caps the width.
+
+> `func` is an import string (`"module:qualname"`), not a live callable:
+> `RedactorConfig` is pickled into process-pool workers, and a lambda or
+> closure would fail at spawn time rather than at configuration time. The
+> return value is rejected if it is not a string or if it echoes the matched
+> text back into the output.
 
 ### ML detection is always on
 

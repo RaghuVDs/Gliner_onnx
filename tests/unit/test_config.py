@@ -7,6 +7,7 @@ import pytest
 
 from amex_pii_redactor import ConfigError, RedactorConfig
 from amex_pii_redactor.cores import CoreBudget, detect_cpus
+from amex_pii_redactor.masking import DEFAULT_MASK_POLICY, MaskMode, MaskPolicy
 
 
 def test_defaults_valid():
@@ -30,6 +31,12 @@ def test_pattern_only_config_is_picklable():
     clone = pickle.loads(pickle.dumps(cfg))
     assert clone == cfg
     assert clone.ml_enabled is False
+
+
+def test_mask_policy_config_is_picklable():
+    cfg = RedactorConfig(mask=MaskPolicy(mode=MaskMode.FILL, fill_char="#"))
+    clone = pickle.loads(pickle.dumps(cfg))
+    assert clone.mask_policy == cfg.mask_policy
 
 
 @pytest.mark.parametrize(
@@ -105,6 +112,22 @@ def test_pattern_only_factory_disables_ml_and_keeps_other_kwargs():
 def test_pattern_only_cannot_be_re_enabled_through_the_sentinel():
     with pytest.raises(ConfigError):
         RedactorConfig.pattern_only(enable_ml=True)
+
+
+def test_mask_policy_defaults_to_the_shared_placeholder_policy():
+    assert RedactorConfig().mask_policy is DEFAULT_MASK_POLICY
+
+
+def test_mask_policy_follows_a_custom_template():
+    cfg = RedactorConfig(mask_template="[[{mask}]]")
+    assert cfg.mask_policy.mode is MaskMode.PLACEHOLDER
+    assert cfg.mask_policy.template == "[[{mask}]]"
+
+
+def test_explicit_mask_wins_over_template():
+    policy = MaskPolicy(mode=MaskMode.FIXED, literal="XXX")
+    cfg = RedactorConfig(mask=policy, mask_template="[[{mask}]]")
+    assert cfg.mask_policy is policy
 
 
 def test_core_budget_reflects_cores_and_latency_mode():

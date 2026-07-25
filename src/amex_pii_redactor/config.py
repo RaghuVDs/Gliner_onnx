@@ -9,6 +9,7 @@ from pathlib import Path
 from .catalog.registry import SDE_REGISTRY
 from .cores import CoreBudget
 from .errors import ConfigError
+from .masking import DEFAULT_MASK_POLICY, MaskPolicy
 
 _DEFAULT_MODEL_DIR = str(Path(__file__).resolve().parents[2] / "gliner-pii-base")
 
@@ -53,6 +54,9 @@ class RedactorConfig:
     pattern_threshold: float = 0.50
     regions: tuple[str, ...] = ("us",)
     enabled_sdes: frozenset[str] | None = None
+    mask: MaskPolicy | None = None
+    """Rendering policy. ``None`` builds a placeholder policy from
+    ``mask_template``/``mask_overrides``."""
     mask_template: str = "<{mask}>"
     mask_overrides: Mapping[str, str] = field(default_factory=dict)
     per_label_thresholds: Mapping[str, float] = field(default_factory=dict)
@@ -140,6 +144,19 @@ class RedactorConfig:
     @property
     def ml_enabled(self) -> bool:
         return not self._pattern_only
+
+    @property
+    def mask_policy(self) -> MaskPolicy:
+        """The effective mask policy.
+
+        ``mask`` wins; otherwise a placeholder policy is built from
+        ``mask_template`` so pre-0.2 configs render identically.
+        """
+        if self.mask is not None:
+            return self.mask
+        if self.mask_template == DEFAULT_MASK_POLICY.template:
+            return DEFAULT_MASK_POLICY
+        return MaskPolicy(template=self.mask_template)
 
     def core_budget(self) -> CoreBudget:
         """Resolve ``cores`` against this machine's real limits."""

@@ -12,6 +12,7 @@ from .catalog import SDE, AxpClass, Category, Risk, SdeClass, all_sdes, detectab
 from .config import RedactorConfig
 from .cores import CoreBudget, CoreBudgetClamped
 from .errors import ConfigError, InputTooLargeError, ModelNotFoundError, RedactorError
+from .masking import MaskMode, MaskPolicy
 from .result import DetectionSource, Finding, RedactionResult
 
 __version__ = "0.2.0"
@@ -26,6 +27,8 @@ __all__ = [
     "DetectionSource",
     "Finding",
     "InputTooLargeError",
+    "MaskMode",
+    "MaskPolicy",
     "ModelNotFoundError",
     "RedactionResult",
     "Redactor",
