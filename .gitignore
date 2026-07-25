@@ -13,3 +13,9 @@ build/
 
 .superpowers/
 .env
+.venv-win/
+
+# machine-specific editor config (points at a local interpreter)
+.vscode/
+# generated redaction outputs
+sample_data/*.redacted.*
