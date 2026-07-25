@@ -184,6 +184,29 @@ Quoting is normalized: a field that arrived needlessly quoted comes back bare.
 Byte-exactness would mean re-implementing the parser to track raw spans, and a
 CSV's meaning is its records, not its quoting.
 
+### `json` / `jsonl`
+
+**Keys are never scanned.** A key names the data, it is not the data — turning
+`{"ssn": "..."}` into `{"<SSN>": "..."}` would destroy the schema and keep the
+secret. Keys do something better: the key path becomes the value's `fieldctx`,
+so `customer.billing.routingNumber` is recognisable in an export where nothing
+near the value says what it is. Array indices are dropped from the context blob
+and collapse to `[]` in the report, so 10,000 records report as one column.
+
+Numbers, booleans and nulls are left alone. Retyping a number into a string
+would change the document's schema, and a JSON number cannot hold a leading
+zero, so an ABA stored as one is already lossy. Exports quote what matters.
+
+JSON is materialized: `json` has no streaming parser, and a half-parsed
+document cannot be re-serialized. Indent width is inferred from the input, so a
+pretty file stays pretty. Nesting is capped (`limits.max_depth`), and a
+document too deep for the C scanner becomes a `MalformedDocumentError` rather
+than a bare `RecursionError`.
+
+JSON Lines *is* streamed, one line per record. A line with no findings is
+written back **byte for byte**, so a handful of redactions does not become a
+whole-file diff, and each line keeps its own ending.
+
 ## Optional extras
 
 ```
