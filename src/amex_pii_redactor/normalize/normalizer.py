@@ -61,14 +61,21 @@ class NormalizedText:
         Each rule replaces every regex match with a literal string; every
         emitted character maps back to the ORIGINAL span covered by the whole
         match. Used for the de-obfuscation view (``(at)`` -> ``@``).
+
+        Returns ``self`` when no rule matched anything. Callers use identity to
+        decide whether the derived view is worth scanning at all, and the
+        alternative — an equal-but-distinct copy — costs a second full pass
+        over the document for every recognizer that reads both views.
         """
         text = self.text
         starts = self.to_orig_start
         ends = self.to_orig_end
+        changed = False
         for pat, repl in rules:
             matches = list(pat.finditer(text))
             if not matches:
                 continue
+            changed = True
             parts: list[str] = []
             s_chunks: list[np.ndarray] = []
             e_chunks: list[np.ndarray] = []
@@ -92,6 +99,8 @@ class NormalizedText:
             text = "".join(parts)
             starts = np.concatenate(s_chunks) if s_chunks else np.empty(0, dtype=np.int32)
             ends = np.concatenate(e_chunks) if e_chunks else np.empty(0, dtype=np.int32)
+        if not changed:
+            return self
         return NormalizedText(
             original=self.original,
             text=text,

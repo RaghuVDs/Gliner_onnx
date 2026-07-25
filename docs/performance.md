@@ -129,6 +129,37 @@ anchored pattern produces must literally contain one of its anchors, which is
 what makes the probe a necessary condition rather than a correlation with
 today's corpus.
 
+### The bare " at " de-obfuscation rule
+
+`" at "` is ordinary English, and rewriting every one of them to `@` was both
+the largest wasted term in view construction and a source of wrong spans:
+
+```
+in : reach me at john dot smith at example dot com
+old: reach <EMAIL_ADDRESS> at example dot com     <- domain left in the clear
+new: reach me at <EMAIL_ADDRESS>
+
+in : contact me at john.smith@example.com
+old: contact <EMAIL_ADDRESS><EMAIL_ADDRESS>       <- a second @ spliced in
+new: contact me at <EMAIL_ADDRESS>
+```
+
+The bare form now fires only where an address is plausible: a word before it,
+a host with an alphabetic TLD after it, and no *later* `" at "` competing for
+the same address. The bracketed forms (`(at)`, `[dot]`) stay loose — prose
+does not contain them, so they cost nothing in precision.
+
+Rule order became load-bearing: the dot rules run first, so `example dot com`
+is already `example.com` when the at-rule looks for a host to its right.
+
+On 200 KB of servicing prose this removes 649 spurious rewrites per document,
+which is what lets the view be dropped entirely (below): `deobfuscate` falls
+from 19.4 ms to 9.9 ms, and the whole path from 121 ms to 105 ms.
+
+Differential over 355 documents — all four labeled corpora, the adversarial
+set and 14 de-obfuscation cases — changed exactly the two shown above, both
+from wrong to right. No corpus document changed.
+
 ## Pattern + ML mode (default)
 
 | doc size | cold (ms) | p50 (ms) | p95 (ms) | p99 (ms) |
