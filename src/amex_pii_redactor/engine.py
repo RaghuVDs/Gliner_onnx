@@ -13,6 +13,7 @@ if TYPE_CHECKING:  # typing.Self needs 3.11+; annotations are lazy (PEP 563)
     from .adapters.options import RedactOptions
     from .parallel import LazyPool
 
+from .cache import CacheStats, FindingCache, config_fingerprint, make_key
 from .catalog.registry import SDE_REGISTRY
 from .config import RedactorConfig
 from .cores import CoreBudget
@@ -46,11 +47,19 @@ class Redactor:
         self._ml = None            # lazy GlinerOnnxModel
         self._ml_executor: ThreadPoolExecutor | None = None
         self._pool: LazyPool | None = None  # lazy process pool (batch API)
+        # Fingerprinted once: the config is frozen, and re-digesting every
+        # field on every call would cost more than the lookup it guards.
+        self._fingerprint = config_fingerprint(self.config)
+        self._cache = (
+            FindingCache(self.config.result_cache) if self.config.result_cache else None
+        )
 
     # ------------------------------------------------------------- lifecycle
 
     def close(self) -> None:
-        """Release the ML session, thread executor, and process pool."""
+        """Release the ML session, thread executor, process pool and cache."""
+        if self._cache is not None:
+            self._cache.clear()
         if self._ml_executor is not None:
             self._ml_executor.shutdown(wait=True)
             self._ml_executor = None
@@ -103,8 +112,25 @@ class Redactor:
 
         The result is start-sorted and pairwise disjoint, and covers every
         character any detector claimed.
+
+        Served from :attr:`cache_stats`' cache when ``result_cache`` is set and
+        the same text has been analyzed under the same ambient context and
+        config. A fresh list is returned every time, so a caller that sorts or
+        trims the result cannot corrupt the next hit.
         """
-        return resolve_overlaps(self.detect(text, ambient=ambient))
+        cache = self._cache
+        # `enabled` is checked before the key is built, not after: once the
+        # cache has switched itself off, hashing the text would be the entire
+        # remaining cost of a cache that is no longer doing anything.
+        if cache is None or not cache.enabled:
+            return resolve_overlaps(self.detect(text, ambient=ambient))
+        key = make_key(text, ambient or NO_AMBIENT, self._fingerprint)
+        hit = cache.get(key)
+        if hit is not None:
+            return list(hit)
+        findings = resolve_overlaps(self.detect(text, ambient=ambient))
+        cache.put(key, tuple(findings))
+        return findings
 
     def redact(
         self, text: str, *, ambient: AmbientContext | None = None
@@ -182,6 +208,20 @@ class Redactor:
     def core_budget(self) -> CoreBudget:
         """The resolved parallelism budget, as the findings report records it."""
         return self._budget
+
+    @property
+    def cache_stats(self) -> CacheStats | None:
+        """Result-cache hits, misses and size; ``None`` when the cache is off.
+
+        Reported rather than inferred, because a cache whose hit rate nobody
+        measured is a memory cost with an assumed benefit.
+        """
+        return self._cache.stats if self._cache is not None else None
+
+    def clear_cache(self) -> None:
+        """Drop every cached result. Safe at any time; a no-op when off."""
+        if self._cache is not None:
+            self._cache.clear()
 
     def _build_views(self, text: str) -> Mapping[str, NormalizedText]:
         std = normalize(text)
