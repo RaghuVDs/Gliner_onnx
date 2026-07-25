@@ -1,0 +1,147 @@
+"""The runtime dependency set is exactly three, and importing proves it.
+
+Format support is where a dependency set goes to die: every new format wants
+its own parser, each one is "just a small library", and eventually a bare
+`import amex_pii_redactor` needs pyarrow. These tests fail the moment that
+starts happening, in the two ways it can happen — a declared dependency, and
+an accidental module-level import of an optional one.
+"""
+from __future__ import annotations
+
+import ast
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import tomllib
+
+SRC = Path(__file__).resolve().parents[2] / "src" / "amex_pii_redactor"
+PYPROJECT = Path(__file__).resolve().parents[2] / "pyproject.toml"
+
+RUNTIME_DEPENDENCIES = {"onnxruntime", "tokenizers", "numpy"}
+
+#: Everything an extra can pull in. None of it may be imported at module scope.
+OPTIONAL_MODULES = {
+    "yaml",
+    "openpyxl",
+    "xlrd",
+    "pyarrow",
+    "fastavro",
+    "charset_normalizer",
+    "pandas",
+    "lxml",
+    "defusedxml",
+    "bs4",
+    "chardet",
+}
+
+
+def _project() -> dict:
+    return tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]
+
+
+def test_runtime_dependencies_are_exactly_the_three():
+    declared = {
+        d.split(">")[0].split("=")[0].split("[")[0].strip()
+        for d in _project()["dependencies"]
+    }
+    assert declared == RUNTIME_DEPENDENCIES
+
+
+def test_every_extra_a_spec_names_exists_in_pyproject():
+    from amex_pii_redactor.adapters import registry
+    from amex_pii_redactor.adapters.extras import EXTRAS
+
+    declared = set(_project()["optional-dependencies"])
+    assert set(EXTRAS) <= declared
+    for spec in registry.SPECS:
+        if spec.extra is not None:
+            assert spec.extra in declared, spec.name
+
+
+def test_the_aggregate_formats_extra_covers_every_other_one():
+    """`pip install [formats]` has to mean all of them, or the docs lie."""
+    extras = _project()["optional-dependencies"]
+    aggregate = {d.split(">")[0].split("=")[0].strip() for d in extras["formats"]}
+    for name, requirements in extras.items():
+        if name in ("dev", "formats"):
+            continue
+        for req in requirements:
+            assert req.split(">")[0].split("=")[0].strip() in aggregate, name
+
+
+def _module_level_imports(path: Path) -> set[str]:
+    """Imports that actually run when the module is imported.
+
+    Descends into module-scope `try`/`if` blocks — a `try: import pyarrow` is
+    still an import at import time — but not into `if TYPE_CHECKING:`, which
+    never executes, and not into function or class bodies, which is exactly
+    where an optional dependency is supposed to live.
+    """
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    names: set[str] = set()
+
+    def visit(body: list[ast.stmt]) -> None:
+        for node in body:
+            if isinstance(node, ast.Import):
+                names.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                names.add(node.module.split(".")[0])
+            elif isinstance(node, ast.If):
+                if not _is_type_checking(node.test):
+                    visit(node.body)
+                visit(node.orelse)
+            elif isinstance(node, ast.Try):
+                visit(node.body)
+                visit(node.orelse)
+                for handler in node.handlers:
+                    visit(handler.body)
+
+    visit(tree.body)
+    return names
+
+
+def _is_type_checking(test: ast.expr) -> bool:
+    return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (
+        isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+    )
+
+
+@pytest.mark.parametrize(
+    "module", sorted(p.relative_to(SRC).as_posix() for p in SRC.rglob("*.py"))
+)
+def test_no_module_imports_an_optional_dependency_at_import_time(module):
+    imported = _module_level_imports(SRC / module)
+    assert not (imported & OPTIONAL_MODULES), (
+        f"{module} imports {imported & OPTIONAL_MODULES} at module scope; "
+        f"optional dependencies must be imported inside the function that "
+        f"uses them so a bare install still imports"
+    )
+
+
+def test_the_registry_imports_nothing_outside_the_standard_library():
+    """It must be able to *list* twenty formats without paying for any."""
+    imported = _module_level_imports(SRC / "adapters" / "registry.py")
+    assert imported <= set(sys.stdlib_module_names), imported
+
+
+def test_importing_the_package_pulls_in_no_optional_dependency():
+    """In a subprocess: another test importing yaml first would mask this."""
+    probe = (
+        "import sys;"
+        "import amex_pii_redactor;"
+        "from amex_pii_redactor.adapters import registry, redact;"
+        "registry.describe();"
+        f"leaked = {sorted(OPTIONAL_MODULES)!r};"
+        "print(sorted(m for m in leaked if m in sys.modules))"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "PYTHONPATH": str(SRC.parents[0])},
+    )
+    assert out.stdout.strip() == "[]", out.stdout

@@ -9,9 +9,13 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # typing.Self needs 3.11+; annotations are lazy (PEP 563)
     from typing import Self
 
+    from .adapters.driver import FileRedactionResult
+    from .adapters.options import RedactOptions
     from .parallel import LazyPool
 
 from .config import RedactorConfig
+from .cores import CoreBudget
+from .errors import ConfigError
 from .masking import build_redacted
 from .normalize import NormalizedText, deobfuscate, normalize
 from .recognizers import DEOBF_VIEW, STD_VIEW, build_recognizers
@@ -131,17 +135,51 @@ class Redactor:
         path: str | Path,
         *,
         output_path: str | Path | None = None,
-        encoding: str = "utf-8",
+        encoding: str | None = None,
         errors: str = "strict",
-    ) -> RedactionResult:
-        """Redact a plain-text file (see adapters.text.redact_text_file)."""
-        from .adapters.text import redact_text_file
+        format: str | None = None,
+        options: RedactOptions | None = None,
+        media_type: str | None = None,
+    ) -> FileRedactionResult:
+        """Redact a file of any supported format; optionally write it out.
 
-        return redact_text_file(
-            self, path, output_path=output_path, encoding=encoding, errors=errors
+        The format comes from ``format=``, then the extension, then the
+        content's magic bytes — and a disagreement between the last two is a
+        :class:`FormatMismatchError`, not a preference. See `docs/formats.md`.
+
+        ``encoding=None`` detects (BOM, then strict UTF-8, then the optional
+        `charset` extra) and raises :class:`DecodeError` rather than falling
+        back to a lossy decode. The v1 default was ``"utf-8"``; passing an
+        encoding explicitly still forces it, together with ``errors``.
+
+        The input file is never modified, and an output path is replaced
+        atomically — a crash mid-file cannot leave a half-redacted document
+        where a redacted one is expected.
+        """
+        from .adapters.options import RedactOptions as _Options
+        from .adapters.redact import redact_path
+
+        if options is None:
+            options = _Options(format=format, encoding=encoding, errors=errors)
+        elif format is not None or encoding is not None or errors != "strict":
+            raise ConfigError(
+                "pass either options= or the format/encoding/errors shortcuts, "
+                "not both — otherwise which one wins is invisible at the call site"
+            )
+        return redact_path(
+            self,
+            path,
+            output_path=output_path,
+            options=options,
+            media_type=media_type,
         )
 
     # ------------------------------------------------------------- internals
+
+    @property
+    def core_budget(self) -> CoreBudget:
+        """The resolved parallelism budget, as the findings report records it."""
+        return self._budget
 
     def _build_views(self, text: str) -> Mapping[str, NormalizedText]:
         std = normalize(text)

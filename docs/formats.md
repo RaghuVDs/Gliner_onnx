@@ -1,0 +1,172 @@
+# File formats
+
+`Redactor.redact_file(path, output_path=..., format=None, options=...)` reads a
+file of any supported format, writes the redacted version, and returns a
+`FileRedactionResult` carrying a `FindingsReport`. One traversal produces both,
+so the redacted file and the audit of it cannot disagree.
+
+```python
+from amex_pii_redactor import Redactor, RedactOptions
+
+with Redactor() as r:
+    result = r.redact_file("customers.csv", output_path="customers.redacted.csv")
+    print(result.report.summary())
+```
+
+## Dispatch table
+
+| format | extensions | fidelity | streaming | extra |
+|---|---|---|---|---|
+| `text` | `.txt` `.text` `.log` `.md` | byte-exact | no | — |
+| `csv` | `.csv` | semantic | yes | — |
+| `tsv` | `.tsv` `.tab` | semantic | yes | — |
+| `json` | `.json` | semantic | no | — |
+| `jsonl` | `.jsonl` `.ndjson` | semantic (unchanged lines byte-exact) | yes | — |
+| `xml` | `.xml` | semantic | no | — |
+| `html` | `.html` `.htm` `.xhtml` | byte-exact | no | — |
+| `yaml` | `.yaml` `.yml` | — | — | `yaml` |
+| `xlsx` | `.xlsx` `.xlsm` | — | — | `xlsx` |
+| `xls` | `.xls` | — | — | `xls` |
+| `parquet` | `.parquet` | — | — | `arrow` |
+| `orc` | `.orc` | — | — | `arrow` |
+| `avro` | `.avro` | — | — | `avro` |
+
+The last six are declared but not implemented here. They are declared anyway so
+that handing over a `.parquet` says *"install the arrow extra"* rather than
+*"unknown format"*.
+
+**Fidelity is a promise, and each adapter's tests check the one it makes.**
+
+- **byte-exact** — every character the engine did not claim is written back
+  unchanged, line endings included, unless a newline policy says otherwise.
+- **semantic** — the same records, fields and values come back, but quoting,
+  whitespace and key order belong to the writer.
+
+### Order of dispatch
+
+Explicit `format=` -> extension -> magic bytes -> textual sniff -> entry points.
+
+**If the extension and the magic bytes disagree, that is an error.** An `.xlsx`
+renamed to `.csv` parses perfectly well as CSV: every zip byte becomes a "row",
+no row looks like PII, the run finishes green with zero findings, and an
+unredacted spreadsheet ships. Nothing downstream can detect that, so
+`FormatMismatchError` is raised and `trust_extension=True` is the only way past
+it.
+
+For the same reason a **non-empty file that produces zero findings warns**
+(`ZeroFindingsWarning`). Usually it means the file was clean. Occasionally it
+means the parse produced nothing, and nothing else in the run would say so.
+
+CSV is never sniffed from content: "has commas" is true of most prose, and
+guessing CSV silently changes which parts of a document get scanned.
+
+Third-party adapters register an `AdapterSpec` under the
+`amex_pii_redactor.adapters` entry-point group.
+
+## Encoding
+
+Order: explicit `encoding=` -> byte-order mark -> strict UTF-8 ->
+`charset-normalizer` (the `charset` extra) -> **fail**.
+
+What is deliberately absent is a fallback to latin-1 or to `errors="replace"`.
+Both always "succeed" — latin-1 maps all 256 bytes and `replace` swallows the
+rest — and both produce mojibake. Mojibake breaks every regex, so the run
+completes, reports nothing, and leaves the file unredacted. There is no signal
+anywhere that this happened. A `DecodeError` naming the file and the encodings
+tried is the only outcome that cannot be mistaken for a clean run.
+
+`encoding=` is the caller's decision and wins outright, `errors=` included: a
+caller who asks for `errors="replace"` has accepted the consequence.
+
+A byte-order mark is treated as a declaration rather than a hint. If a file
+starts with a UTF-32 BOM and its body is not UTF-32, it is damaged, and no
+other guess is credible.
+
+Detection reads only the first 64 KB. That choice is provisional by
+construction: a bad byte at row 900,000 still raises. Output is written to a
+temporary file and `os.replace`d into position, so a failure that late discards
+the whole partial output rather than leaving a half-redacted file behind.
+
+## Line endings
+
+Input needs no special handling: `\r` is not one of the separators any
+recognizer tolerates between digit groups, so a line ending can never be
+absorbed into a match.
+
+Output is a policy — `preserve` (default), `lf`, `crlf`, `cr` — applied as
+bytes are written, so a streaming adapter never materializes its output.
+`preserve` is the only policy compatible with a byte-exact fidelity claim.
+
+## How a file becomes engine input
+
+An adapter yields batches of `TextUnit`s and receives their outcomes back
+before reading more input, so a 1M-row file never has more than one batch
+resident. Each batch is concatenated into **one** string and scanned in a
+single `analyze` call.
+
+That is not only about speed. Measured on 20,000 cells with a
+`routing_number` column (`scripts/bench_pack.py 4000 5`):
+
+```
+per-cell redact()   0.594 s   (29.7 us/cell)   findings:    0
+packed batch        0.201 s   (10.0 us/cell)   findings: 4000
+```
+
+Per-cell scanning does not just cost 3x more, it finds **nothing**: a lone cell
+has no column header anywhere near it, so every context-required recognizer
+stays silent. Packing is what lets `AmbientContext` attach the header to all
+4,000 values at once — see "Ambient context" in `docs/recognizers.md`.
+
+Three rules keep the concatenation from changing an answer:
+
+- A finding the engine reports across a unit boundary is **clipped to each
+  unit, never dropped** — the same rule overlap resolution follows. Trimming
+  can only over-redact; dropping can only leak.
+- Records are separated by a run longer than the widest **forward** context
+  window, so a row is never labelled by the row below it.
+- Backward context may reach into the preceding record — exactly as it would if
+  the same bytes were scanned as plain text — so each batch is prefixed with 64
+  characters of the previous one. `batch_chars` is therefore a pure memory
+  knob, and a test asserts byte-identical output across batch sizes.
+
+## The findings report
+
+`result.report` records, per unit: its address (`row 42, column ssn`), the SDEs
+found, spans, scores and sources; plus per-SDE and per-column totals and the
+`CoreBudget.describe()` header.
+
+**Matched values are salted SHA-256 digests by default, not plaintext.** A
+report listing every SSN in the input is a higher-severity asset than the file
+that was just redacted: it is small, quotable, and nothing about it looks
+sensitive. The digest still supports counting distinct values, correlating one
+value across columns, and comparing two runs.
+
+The salt is generated fresh per report and is **not** recorded. An SSN has only
+10^9 possible values, so a published salt makes the digest a formality. Pass
+`ReportOptions(salt=...)` only when digests must be comparable across runs, and
+treat that salt as a secret.
+
+Plaintext requires `ReportOptions(include_plaintext_values=True)` — the
+parameter is named for what it does so nobody enables it by accident — and the
+report then sets `contains_plaintext` so a consumer can gate on it.
+
+Per-unit records are capped (`max_units`, default 100,000) so that a 1M-row
+file with a finding in every row cannot turn a bounded-memory run into an
+unbounded one. Totals stay complete when records are truncated.
+
+## Optional extras
+
+```
+pip install 'amex-pii-redactor[formats]'   # everything below
+pip install 'amex-pii-redactor[yaml]'      # PyYAML
+pip install 'amex-pii-redactor[xlsx]'      # openpyxl
+pip install 'amex-pii-redactor[xls]'       # xlrd
+pip install 'amex-pii-redactor[arrow]'     # pyarrow: parquet, orc
+pip install 'amex-pii-redactor[avro]'      # fastavro
+pip install 'amex-pii-redactor[charset]'   # charset-normalizer
+```
+
+The runtime dependency set stays exactly `onnxruntime`, `tokenizers`, `numpy`.
+Every optional module is imported inside the function that uses it, and
+`tests/unit/test_runtime_dependencies.py` parses every source file to prove
+none of them is imported at module scope.
