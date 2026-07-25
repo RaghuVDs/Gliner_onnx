@@ -154,6 +154,36 @@ Per-unit records are capped (`max_units`, default 100,000) so that a 1M-row
 file with a finding in every row cannot turn a bounded-memory run into an
 unbounded one. Totals stay complete when records are truncated.
 
+## Per-format notes
+
+### `text`
+
+The whole document is one unit. Unlike a CSV cell, a sentence gets its meaning
+from the sentences around it, and splitting prose into chunks would cut context
+and ML windows at arbitrary points. Prose is also the one format where every
+finding has a real document offset, so `result.findings` carries them and
+`document_findings` is true.
+
+### `csv` / `tsv`
+
+Streaming, one group per row, one unit per non-empty cell. The header row
+supplies each column's `fieldctx`, which is what makes row 500,000 redact the
+same as row 1.
+
+The header row is **scanned like any other row**. Header detection is a guess
+(`csv.Sniffer`, overridable with `csv_has_header`), and the safe direction of a
+wrong guess is "redact a header" rather than "write row 1 through untouched".
+
+The dialect is sniffed from the first 8 KB and used for reading *and* writing,
+so a semicolon-delimited file leaves semicolon-delimited. The line terminator
+comes from the file rather than from `csv`'s `\r\n` default — a semantic claim
+does not extend to rewriting every line of an LF file. `csv_delimiter`
+overrides the sniff; TSV never sniffs, because the delimiter is in the name.
+
+Quoting is normalized: a field that arrived needlessly quoted comes back bare.
+Byte-exactness would mean re-implementing the parser to track raw spans, and a
+CSV's meaning is its records, not its quoting.
+
 ## Optional extras
 
 ```
