@@ -1,4 +1,21 @@
-"""CI gates: F1 floors on the labeled corpora."""
+"""CI gates: F1 floors on the labeled corpora.
+
+Two generations of gate live here.
+
+The **frozen four** below are unchanged and must stay unchanged. They are not
+accuracy measurements — they cover 11 of 35 SDEs on documents no longer than
+242 characters — but as regression locks they are exact and cheap, and moving
+them would throw away the only continuity the project has.
+
+The **v2 gates** measure. Each floor is the value actually observed on the date
+in its docstring, minus a margin, produced by::
+
+    python tests/benchmarks/f1_harness.py --ml --cores 8
+
+They are floors, not targets: several sit well below 1.000 because the detectors
+genuinely score that. Raising a floor is a deliberate act that follows a
+detector improvement; it is never the way to make a red build green.
+"""
 from __future__ import annotations
 
 import pytest
@@ -6,13 +23,34 @@ import pytest
 from amex_pii_redactor import RedactorConfig
 from amex_pii_redactor.engine import Redactor
 
-from .f1_harness import aggregate, load, score_docs
+from .f1_harness import aggregate, load, score_docs, uncovered_sdes
 
 
 @pytest.fixture(scope="module")
 def pattern_redactor():
     with Redactor(RedactorConfig.pattern_only()) as r:
         yield r
+
+
+@pytest.fixture(scope="module")
+def ml_redactor():
+    """cores=8, not the default 2. Windows run concurrently, one per
+    session.run, so the multi-window corpus scores in a fifth of the time; the
+    findings are identical either way (test_ml_windows pins that)."""
+    with Redactor(RedactorConfig(cores=8)) as r:
+        yield r
+
+
+@pytest.fixture(scope="module")
+def ml_coverage_tallies(ml_redactor):
+    """Scored once and shared: the gates below assert different properties of
+    the same run, and paying for inference twice buys nothing."""
+    return score_docs(ml_redactor, load("corpus_ml_coverage.jsonl"), "overlap")
+
+
+@pytest.fixture(scope="module")
+def multiwindow_tallies(ml_redactor):
+    return score_docs(ml_redactor, load("corpus_multiwindow.jsonl"), "overlap")
 
 
 def test_structured_f1_floor(pattern_redactor):
@@ -48,3 +86,161 @@ def test_ml_f1_floor():
         tallies = score_docs(r, load("corpus_ml.jsonl"), "overlap")
         total = aggregate(tallies)
         assert total.f1 >= 0.70, f"ML overlap F1 {total.f1:.3f} < 0.70"
+
+
+# ===================================================== v2 measurement gates
+
+
+def test_every_detectable_sde_has_gold_data():
+    """Coverage cannot silently rot back to 11 of 35.
+
+    Before 2026-07-25, 24 detectable SDEs had no gold entity anywhere, so a
+    change that broke any of them still scored 1.000 on every gate above. This
+    is the cheapest test in the file and the one that made the rest possible.
+    """
+    missing = uncovered_sdes()
+    assert missing == [], (
+        f"{len(missing)} detectable SDEs have no gold entity in any corpus: "
+        f"{' '.join(missing)}"
+    )
+
+
+def test_coverage_corpus_floor(pattern_redactor):
+    """All 25 pattern-detectable SDEs, in prose.
+
+    Measured 2026-07-25: exact P 0.882, R 0.979, F1 0.928 (599 tp / 80 fp /
+    13 fn on 612 gold). Precision is the low half and it is real: SDE_07 and
+    SDE_84 use near-unrestricted alphanumeric patterns that fire on ordinary
+    words once their context term appears anywhere nearby.
+    """
+    tallies = score_docs(pattern_redactor, load("corpus_coverage.jsonl"), "exact")
+    total = aggregate(tallies)
+    assert total.recall >= 0.95, f"coverage recall {total.recall:.3f} < 0.95"
+    assert total.precision >= 0.85, f"coverage precision {total.precision:.3f} < 0.85"
+    assert total.f1 >= 0.90, f"coverage exact F1 {total.f1:.3f} < 0.90"
+
+
+def test_no_pattern_sde_loses_half_its_recall(pattern_redactor):
+    """Per-SDE floor: a total can absorb one SDE dropping to zero.
+
+    Measured 2026-07-25: the weakest pattern SDE is SDE_04 at recall 0.714;
+    every other one is at or above 0.962.
+    """
+    tallies = score_docs(pattern_redactor, load("corpus_coverage.jsonl"), "overlap")
+    weak = {sde: round(t.recall, 3) for sde, t in tallies.items()
+            if t.gold and t.recall < 0.60}
+    assert weak == {}, f"pattern SDEs below 0.60 recall: {weak}"
+
+
+def test_tabular_recall_floor(pattern_redactor):
+    """CSV / JSON / fixed-width field spellings.
+
+    Measured 2026-07-25: exact P 0.994, R 0.703, F1 0.824 (486 tp / 3 fp /
+    205 fn on 691 gold). The recall hole is one SDE: SDE_02 scores 0.185
+    because a column header only reaches the rows within its character window,
+    so row 1 is redacted and rows 2..n are not. That is finding C4, quantified.
+    """
+    tallies = score_docs(pattern_redactor, load("corpus_tabular.jsonl"), "exact")
+    total = aggregate(tallies)
+    assert total.recall >= 0.65, f"tabular recall {total.recall:.3f} < 0.65"
+    assert total.precision >= 0.95, f"tabular precision {total.precision:.3f} < 0.95"
+
+
+def test_negatives_produce_almost_no_findings(pattern_redactor):
+    """Documents whose correct output is unchanged text.
+
+    Measured 2026-07-25: 2 findings across 86 documents, both SDE_84 on
+    ordinary words ('mid-afternoon', 'unusually') promoted by the merchant-id
+    context term 'mid'. Any growth here is over-redaction of clean text.
+    """
+    docs = load("corpus_negatives.jsonl")
+    total = aggregate(score_docs(pattern_redactor, docs, "exact"))
+    assert total.tp == 0 and total.fn == 0, "negatives corpus must have no gold"
+    assert total.fp <= 4, f"{total.fp} findings on {len(docs)} negative documents"
+
+
+def test_ocr_hard_recall_floor(pattern_redactor):
+    """OCR corruption with the entity edges left unprotected.
+
+    Measured 2026-07-25: exact P 1.000, R 0.778, F1 0.875 (70 tp / 0 fp /
+    20 fn on 90 gold), against 1.000/0.986 on the edge-protected corpus. The
+    22-point recall gap is the no-glue rule's documented cost, sampled through
+    instead of around: SDE_02 falls to 0.400 and SDE_01 to 0.667.
+    """
+    tallies = score_docs(pattern_redactor, load("corpus_ocr_hard.jsonl"), "exact")
+    total = aggregate(tallies)
+    assert total.recall >= 0.70, f"OCR-hard recall {total.recall:.3f} < 0.70"
+    assert total.precision >= 0.95, f"OCR-hard precision {total.precision:.3f} < 0.95"
+
+
+@pytest.mark.model
+@pytest.mark.slow
+def test_ml_coverage_floor(ml_coverage_tallies):
+    """The ten ML-only SDEs, which nothing measured before 2026-07-25.
+
+    Measured 2026-07-25 at cores=8: overlap P 0.754, R 0.781, F1 0.767
+    (89 tp / 29 fp / 25 fn on 114 gold).
+    """
+    total = aggregate(ml_coverage_tallies)
+    assert total.f1 >= 0.70, f"ML-coverage overlap F1 {total.f1:.3f} < 0.70"
+    assert total.recall >= 0.70, f"ML-coverage recall {total.recall:.3f} < 0.70"
+
+
+@pytest.mark.model
+@pytest.mark.slow
+def test_the_set_of_undetectable_ml_sdes_does_not_grow(ml_coverage_tallies):
+    """SDE_46 (emergency contact) scores 0/9 today. That is a known gap, not a
+    licence for a second one: this pins the list so the next zero is a failure
+    rather than a rounding change in the total.
+    """
+    dead = {sde for sde, t in ml_coverage_tallies.items() if t.gold and t.tp == 0}
+    assert dead <= {"SDE_46"}, f"ML SDEs with zero recall: {sorted(dead)}"
+
+
+@pytest.mark.model
+@pytest.mark.slow
+def test_person_name_recall_floor(ml_coverage_tallies):
+    """A corpus total cannot catch a per-label threshold mistake.
+
+    Measured 2026-07-25: applying the README's old example
+    ``per_label_thresholds={"SDE_55": 0.45}`` halves person-name recall,
+    0.667 -> 0.333 — and the corpus *total* F1 goes **up**, 0.767 -> 0.776,
+    because dropping the weak spans improves precision. Finding C1 is a leak
+    that every aggregate gate rewards. Only a per-SDE floor sees it.
+
+    Baseline at the 0.30 default: recall 0.667 (12/18).
+    """
+    name = ml_coverage_tallies["SDE_55"]
+    assert name.gold >= 15, "corpus no longer carries enough person names"
+    assert name.recall >= 0.55, f"person-name recall {name.recall:.3f} < 0.55"
+
+
+@pytest.mark.model
+@pytest.mark.slow
+def test_multiwindow_floor(multiwindow_tallies):
+    """2000+ word documents: chunking, seams and per-instance recall.
+
+    Measured 2026-07-25 at cores=8: overlap P 0.773, R 0.864, F1 0.816
+    (242 tp / 71 fp / 38 fn on 280 gold across 10 documents, ~2.4k words and
+    7 windows each). 61 of the 71 false positives are SDE_66 on ordinary role
+    nouns ('team lead', 'agent'). This corpus is minutes of inference; it is
+    marked slow so the default suite stays fast.
+    """
+    total = aggregate(multiwindow_tallies)
+    assert total.recall >= 0.80, f"multi-window recall {total.recall:.3f} < 0.80"
+    assert total.f1 >= 0.75, f"multi-window overlap F1 {total.f1:.3f} < 0.75"
+
+
+@pytest.mark.model
+@pytest.mark.slow
+def test_repeated_value_recall_in_long_documents(multiwindow_tallies):
+    """The same person name at 15 positions per document.
+
+    Measured 2026-07-25: SDE_55 recall 0.773 (116/150), against 0.917 on the
+    short-document ML corpus. A per-document average would hide this — one
+    document redacting every instance and another redacting none both average
+    to 'fine'.
+    """
+    name = multiwindow_tallies["SDE_55"]
+    assert name.gold >= 100, "corpus no longer repeats a value often enough"
+    assert name.recall >= 0.72, f"repeated-name recall {name.recall:.3f} < 0.72"
