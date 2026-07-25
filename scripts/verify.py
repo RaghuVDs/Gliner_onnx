@@ -33,15 +33,21 @@ def run(argv: list[str]) -> tuple[int, str]:
 
 
 def f1_totals(output: str) -> dict[str, tuple[float, float, float]]:
-    """Parse the harness report into {corpus: (precision, recall, f1)}."""
+    """Parse the harness report into {corpus: (precision, recall, f1)}.
+
+    The harness interleaves Wilson intervals (``[0.99,1.00]``) between the point
+    estimates, so take the bare floats in order rather than fixed columns — the
+    column layout has changed once already.
+    """
     totals: dict[str, tuple[float, float, float]] = {}
     corpus = None
     for line in output.splitlines():
         if line.startswith("== "):
-            corpus = line.strip("= ").split(" /")[0]
+            corpus = line.strip("= ").split(" /")[0].split("#")[0].strip()
         elif line.startswith("TOTAL") and corpus:
-            parts = line.split()
-            totals[corpus] = (float(parts[1]), float(parts[2]), float(parts[3]))
+            plain = [p for p in line.split()[1:] if not p.startswith("[")]
+            precision, recall, f1 = (float(v) for v in plain[:3])
+            totals[corpus] = (precision, recall, f1)
     return totals
 
 
