@@ -19,3 +19,6 @@ build/
 .vscode/
 # generated redaction outputs
 sample_data/*.redacted.*
+
+# agent worktrees and local Claude Code state
+.claude/

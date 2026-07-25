@@ -261,6 +261,20 @@ forgotten: left standing it would label every remaining input on the page with
 the first label on it. A `<th>` names its own column for every `<td>` beneath
 it.
 
+
+### HTML entity references
+
+A text run is scanned as a browser would render it, so `123&#45;45&#45;6789` is
+an SSN. Before that, each entity split the run and every fragment was scanned
+alone, so the number matched nothing and shipped in the clear.
+
+The price is narrow and stated rather than discovered: a run that carries
+entities **and gets redacted** comes back normalized, because it was scanned
+decoded and its untouched characters are re-escaped whole rather than restored
+byte for byte. `&amp;` round-trips exactly (escaping is its inverse); `&#65;`
+and `&nbsp;` return as the characters they denote, which renders identically.
+A run with no findings is never rewritten, so clean documents stay byte-exact.
+
 ## Optional extras
 
 ```

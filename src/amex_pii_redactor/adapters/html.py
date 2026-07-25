@@ -27,7 +27,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from html import escape
+from html import escape, unescape
 from html.parser import HTMLParser
 
 from ..errors import MalformedDocumentError
@@ -93,6 +93,7 @@ class HtmlAdapter(MaterializedAdapter):
         collector = _Collector(self._text, self.options, self.source.origin)
         collector.feed(self._text)
         collector.close()
+        collector.finish(len(self._text))
         self._spans = collector.spans
         return collector.units
 
@@ -112,7 +113,15 @@ class HtmlAdapter(MaterializedAdapter):
             if outcome is None or not outcome.changed:
                 continue
             parts.append(self._text[cursor:start])
-            parts.append(outcome.text)
+            raw = self._text[start:end]
+            # A run that carried entity references was scanned decoded, so its
+            # untouched characters come back decoded too and have to be
+            # re-escaped whole -- masks included, which is why such units carry
+            # no mask escaper. Byte-exactness is therefore given up for
+            # *redacted* entity-bearing runs only; a run with no findings is
+            # never rewritten at all.
+            parts.append(escape(outcome.text, quote=False) if unescape(raw) != raw
+                         else outcome.text)
             cursor = end
         parts.append(self._text[cursor:])
         self.out.write("".join(parts))
@@ -144,6 +153,8 @@ class _Collector(HTMLParser):
         """Header text per column, per open <table>."""
         self._column = -1
         self._cell = ""
+        self._run_start: int | None = None
+        """Source offset where the current text run began."""
         self.units: list[TextUnit] = []
         self.spans: list[tuple[int, int]] = []
 
@@ -156,6 +167,7 @@ class _Collector(HTMLParser):
     # ------------------------------------------------------------- events
 
     def handle_starttag(self, tag: str, attrs) -> None:
+        self._flush_run()
         if tag in self._options.html_skip_tags:
             self._skip_depth += 1
         if tag not in VOID_ELEMENTS:
@@ -175,11 +187,13 @@ class _Collector(HTMLParser):
         self._scan_attributes(tag, attrs)
 
     def handle_startendtag(self, tag: str, attrs) -> None:
+        self._flush_run()
         if self._skip_depth or tag in self._options.html_skip_tags:
             return
         self._scan_attributes(tag, attrs)
 
     def handle_endtag(self, tag: str) -> None:
+        self._flush_run()
         if tag in self._options.html_skip_tags and self._skip_depth:
             self._skip_depth -= 1
         if tag in LABEL_TAGS:
@@ -195,21 +209,57 @@ class _Collector(HTMLParser):
                 pass
 
     def handle_data(self, data: str) -> None:
-        if self._skip_depth or not data.strip():
+        self._open_run()
+
+    def handle_entityref(self, name: str) -> None:
+        """`&amp;` and friends are part of the text run, not a break in it."""
+        self._open_run()
+
+    def handle_charref(self, name: str) -> None:
+        """`123&#45;45&#45;6789` renders as an SSN. Treating each fragment as
+        its own value meant nothing matched and the number shipped in the
+        clear — the entities are the whole point of writing it that way."""
+        self._open_run()
+
+    def _open_run(self) -> None:
+        """Note where the current run of scannable text began."""
+        if self._skip_depth:
             return
-        start = self._offset()
+        if self._run_start is None:
+            self._run_start = self._offset()
+
+    def _flush_run(self, end: int | None = None) -> None:
+        """Emit the buffered text run as one unit.
+
+        Called before every non-text event, so the run ends exactly where the
+        next markup begins. Entity references are resolved for scanning: the
+        detectors see what a browser would render, which is the only text that
+        can actually leak.
+        """
+        start, self._run_start = self._run_start, None
+        if start is None:
+            return
+        stop = self._offset() if end is None else end
+        raw = self._text[start:stop]
+        if not raw:
+            return
+        text = unescape(raw)
+        if not text.strip():
+            return
         if self._labelling:
-            self._label = data.strip()
+            self._label = text.strip()
             if self._cell == "th" and self._headers:
                 self._remember_header(self._label)
         self._emit(
-            data,
+            text,
             start,
-            start + len(data),
+            stop,
             address=f"{self._path()} text",
             column=self._path(),
             context=blob(self._field_name(), self._open[-1] if self._open else ""),
-            escaper=escape_text,
+            # A run holding entities is re-escaped whole on output, so the mask
+            # must not be escaped twice; see `HtmlAdapter.emit`.
+            escaper=None if text != raw else escape_text,
         )
 
     def _remember_header(self, text: str) -> None:
@@ -233,6 +283,7 @@ class _Collector(HTMLParser):
         A developer note holding a real customer's SSN is a genuine leak, and
         the fact that it is invisible on the page is exactly why nobody looks.
         """
+        self._flush_run()
         if self._skip_depth or not data.strip():
             return
         start = self._offset() + len("<!--")
@@ -304,7 +355,7 @@ class _Collector(HTMLParser):
         context: str,
         escaper,
     ) -> None:
-        if self._text[start:end] != text:
+        if unescape(self._text[start:end]) != text:
             # Every span this adapter records is spliced back into the source,
             # so a wrong one corrupts unrelated markup. Checked per unit and
             # refused rather than written: there is no safe way to continue.
@@ -326,6 +377,10 @@ class _Collector(HTMLParser):
             )
         )
         self.spans.append((start, end))
+
+    def finish(self, end: int) -> None:
+        """Flush the trailing run, which no later event will close."""
+        self._flush_run(end)
 
     def _path(self) -> str:
         return ".".join(self._open[-3:]) or "(root)"

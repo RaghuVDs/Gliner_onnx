@@ -88,10 +88,72 @@ def test_everything_not_redacted_is_byte_identical(redactor, tmp_path):
     assert text == doc.replace(SSN, "&lt;SSN&gt;")
 
 
-def test_entities_are_not_renormalized(redactor, tmp_path):
+# --------------------------------------------------------------- entities
+# A text run is scanned as a browser would render it, so `123&#45;45&#45;6789`
+# is an SSN and used to ship in the clear. The price is that a run which
+# carries entities AND gets redacted comes back normalized: it was scanned
+# decoded, so its untouched characters are re-escaped whole rather than
+# restored byte for byte. A run with no findings is never rewritten at all.
+
+
+def test_untouched_entities_are_preserved_exactly(redactor, tmp_path):
+    """Nothing to redact, nothing rewritten — still byte-exact."""
+    doc = "<p>a &amp; b &#65; &nbsp; nothing sensitive here</p>"
+    _, text = run(redactor, tmp_path, "ent-clean.html", doc)
+    assert text == doc
+
+
+def test_entity_encoded_value_is_detected(redactor, tmp_path):
+    """The leak this closes: each fragment used to be its own unit."""
+    doc = "<p>SSN 123&#45;45&#45;6789 filed</p>"
+    _, text = run(redactor, tmp_path, "ent-ssn.html", doc)
+    assert "6789" not in text
+    assert "&lt;SSN&gt;" in text
+
+
+@pytest.mark.parametrize(
+    "encoded",
+    [
+        "123&#45;45&#45;6789",          # decimal charrefs
+        "123&#x2D;45&#x2D;6789",        # hex charrefs
+        "j&#111;hn.smith@example.com",  # entity inside an email
+    ],
+)
+def test_entity_encodings_all_resolve(redactor, tmp_path, encoded):
+    _, text = run(redactor, tmp_path, "ent-enc.html", f"<p>value {encoded} here</p>")
+    assert "&lt;" in text, text
+
+
+def test_a_redacted_entity_run_is_renormalized(redactor, tmp_path):
+    """The documented cost, asserted rather than discovered.
+
+    `&amp;` round-trips because re-escaping is its exact inverse; `&#65;` and
+    `&nbsp;` come back as the characters they denote, which renders
+    identically but is not byte-identical.
+    """
     doc = f"<p>a &amp; b &#65; &nbsp; ssn {SSN}</p>"
     _, text = run(redactor, tmp_path, "ent.html", doc)
-    assert "&amp;" in text and "&#65;" in text and "&nbsp;" in text
+    assert "&amp;" in text, "re-escaping must restore the ampersand"
+    assert "&lt;SSN&gt;" in text and SSN not in text
+    assert "A" in text and "\xa0" in text
+
+
+def test_entities_in_a_skipped_element_are_left_alone(redactor, tmp_path):
+    doc = f"<script>var s='123&#45;45&#45;6789'</script><p>ssn {SSN}</p>"
+    _, text = run(redactor, tmp_path, "ent-script.html", doc)
+    assert "123&#45;45&#45;6789" in text
+    assert SSN not in text
+
+
+def test_a_text_run_at_end_of_document_is_still_scanned(redactor, tmp_path):
+    """No closing tag follows, so nothing but EOF can end the run."""
+    _, text = run(redactor, tmp_path, "ent-eof.html", f"<p>trailing ssn {SSN}")
+    assert SSN not in text
+
+
+def test_a_document_with_no_markup_at_all(redactor, tmp_path):
+    _, text = run(redactor, tmp_path, "ent-bare.html", f"ssn {SSN}")
+    assert SSN not in text
 
 
 def test_crlf_line_endings_survive(redactor, tmp_path):
