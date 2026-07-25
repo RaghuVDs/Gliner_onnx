@@ -102,7 +102,7 @@ def main() -> None:
     run_ml = "--ml" in sys.argv
 
     with Redactor(RedactorConfig(enable_ml=False)) as r:
-        for corpus in ("corpus_structured.jsonl", "corpus_messy.jsonl"):
+        for corpus in ("corpus_structured.jsonl", "corpus_messy.jsonl", "corpus_ocr.jsonl"):
             docs = load(corpus)
             print_report(f"{corpus} / exact", score_docs(r, docs, "exact"))
 

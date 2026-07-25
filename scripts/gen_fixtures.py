@@ -266,12 +266,105 @@ def messy_docs() -> list[dict]:
     return docs + extras
 
 
+# ------------------------------------------------------------- OCR corpus
+
+# Digit -> canonical OCR letter lookalike (the aggressive map, reversed).
+OCR_SUBST = {"0": "O", "1": "l", "2": "Z", "5": "S", "6": "G", "8": "B", "9": "q"}
+# Messy inter-group separators an OCR / transcript pipeline emits.
+OCR_SEPS = ["!", "..", "\t", " ", "-"]
+
+
+def ocr_corrupt(text: str, entities: list[dict]) -> dict:
+    """Substitute OCR digit lookalikes and messy separators, exact offsets.
+
+    The first and last character of every entity is protected (kept a real
+    digit) to match the recognizers' first/last-strict no-glue rule, so the
+    corrupted entity stays detectable.
+    """
+    protected: set[int] = set()
+    in_entity: set[int] = set()
+    for e in entities:
+        protected.add(e["start"])
+        protected.add(e["end"] - 1)
+        in_entity.update(range(e["start"], e["end"]))
+
+    # Track a running CHARACTER position, not list length: emitted separators
+    # can be multi-char (".."), so len(new_chars) would undercount.
+    new_chars: list[str] = []
+    start_map = [0] * len(text)
+    end_map = [0] * len(text)
+    pos = 0
+    for i, ch in enumerate(text):
+        start_map[i] = pos
+        if i not in protected and ch in OCR_SUBST and rng.random() < 0.5:
+            emit = OCR_SUBST[ch]
+        elif i in in_entity and i not in protected and ch in " -" and rng.random() < 0.4:
+            emit = rng.choice(OCR_SEPS)
+        else:
+            emit = ch
+        new_chars.append(emit)
+        pos += len(emit)
+        end_map[i] = pos
+    new_entities = [
+        {
+            "sde_id": e["sde_id"],
+            "start": start_map[e["start"]],
+            "end": end_map[e["end"] - 1],
+        }
+        for e in entities
+    ]
+    return {"text": "".join(new_chars), "entities": new_entities}
+
+
+def ocr_docs(n: int = 70) -> list[dict]:
+    """Context-wrapped docs for the OCR-aggressive entities, then corrupted."""
+    makers = [
+        (gen_amex, "SDE_01", ["Amex card ", "amex "]),
+        (gen_visa, "SDE_03", ["Visa ", "card "]),
+        (gen_mc, "SDE_03", ["Mastercard ", "card no "]),
+        (gen_ssn, "SDE_11", ["SSN ", "social security number "]),
+        (gen_routing, "SDE_02", ["routing number ", "ABA "]),
+        (gen_ein, "SDE_81", ["EIN ", "employer identification number "]),
+        (gen_phone, "SDE_82", ["phone ", "call "]),
+    ]
+    docs = []
+    for _ in range(n):
+        maker, sde, prefixes = makers[rng.randrange(len(makers))]
+        clean = build_doc([
+            (rng.choice(prefixes), None),
+            (maker(), sde),
+            (rng.choice([". ", " today. ", " on file. "]), None),
+        ])
+        docs.append(ocr_corrupt(clean["text"], clean["entities"]))
+    return docs
+
+
+def ocr_negative_docs() -> list[dict]:
+    """OCR-shaped words that must NOT be mistaken for identifiers (0 findings).
+
+    These join the structured negative set so the existing 0-FP precision gate
+    guards them.
+    """
+    texts = [
+        "the GLASSES on the shelf were dusty",
+        "account for BOSSES only, no exceptions",
+        "assess the success of the business unit",
+        "1000S of dollars in projected savings",
+        "SKU 8ZZ463 restocked this morning",
+        "routing the SGZB shipment to the depot",
+        "the ZZBS module failed its self-test",
+        "GOOSE and MOOSE grazed by the lake",
+    ]
+    return [{"text": t, "entities": []} for t in texts]
+
+
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     corpora = {
-        "corpus_structured.jsonl": structured_docs() + negative_docs(),
+        "corpus_structured.jsonl": structured_docs() + negative_docs() + ocr_negative_docs(),
         "corpus_ml.jsonl": ml_docs(),
         "corpus_messy.jsonl": messy_docs(),
+        "corpus_ocr.jsonl": ocr_docs(),
     }
     for name, docs in corpora.items():
         path = OUT_DIR / name

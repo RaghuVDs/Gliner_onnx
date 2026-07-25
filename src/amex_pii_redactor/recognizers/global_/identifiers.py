@@ -4,6 +4,10 @@ SDE_48 (employee id), SDE_62 (Membership Rewards), SDE_68 (partner/FF)."""
 from __future__ import annotations
 
 from ..base import PatternDef, PatternRecognizer
+from ..charset import digit_class, digit_class_body
+
+_D = digit_class(False)   # conservative O/o/l/I digit tolerance
+_B = digit_class_body(False)
 
 _GUID = (
     r"(?<![0-9A-Fa-f\-])"
@@ -62,7 +66,7 @@ class EmployeeIdRecognizer(PatternRecognizer):
     def __init__(self) -> None:
         super().__init__(
             "SDE_48",
-            [PatternDef(r"\b[A-Za-z]{0,2}\d{5,9}\b", 0.45)],
+            [PatternDef(rf"\b[A-Za-z]{{0,2}}{_D}{{5,9}}\b", 0.45)],
             context_words=(
                 "employee id", "emp id", "employee number", "employee #",
                 "badge number", "badge id", "colleague id", "worker id",
@@ -80,7 +84,7 @@ class MembershipRewardRecognizer(PatternRecognizer):
     def __init__(self) -> None:
         super().__init__(
             "SDE_62",
-            [PatternDef(r"(?<![\d\-])\d{9,18}(?![\d\-])", 0.45)],
+            [PatternDef(rf"(?<![{_B}\-]){_D}{{9,18}}(?![{_B}\-])", 0.45)],
             context_words=(
                 "membership rewards", "membership reward", "mr number",
                 "mr account", "rewards number", "rewards account",
@@ -97,7 +101,7 @@ class PartnerAccountRecognizer(PatternRecognizer):
     def __init__(self) -> None:
         super().__init__(
             "SDE_68",
-            [PatternDef(r"\b[A-Za-z]{0,2}\d{6,12}\b", 0.45)],
+            [PatternDef(rf"\b[A-Za-z]{{0,2}}{_D}{{6,12}}\b", 0.45)],
             context_words=(
                 "frequent flyer", "frequent flier", "ff number", "ff#",
                 "loyalty number", "loyalty id", "skymiles", "aadvantage",

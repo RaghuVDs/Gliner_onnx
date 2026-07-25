@@ -9,22 +9,18 @@ from __future__ import annotations
 
 import ipaddress
 
-# Lookalike characters accepted inside digit entities ("O" for 0, "l" for 1).
-_DIGIT_LOOKALIKES = str.maketrans({"O": "0", "o": "0", "l": "1", "I": "1"})
-# Separators tolerated between digits of an obfuscated identifier.
-_SEPARATORS = frozenset(" \t.-_/\\")
+from .charset import canonicalize_digits
 
 
 def normalize_digits(s: str) -> str | None:
-    """Strip tolerated separators, map digit lookalikes; None if anything
-    non-digit remains."""
-    cleaned = []
-    for ch in s:
-        if ch in _SEPARATORS:
-            continue
-        cleaned.append(ch)
-    digits = "".join(cleaned).translate(_DIGIT_LOOKALIKES)
-    return digits if digits.isdigit() else None
+    """Strip tolerated separators, map conservative digit lookalikes (O/o/l/I);
+    None if anything non-digit remains.
+
+    Thin wrapper over :func:`charset.canonicalize_digits` in conservative mode,
+    kept for the recognizers/validators that never opt into aggressive OCR
+    tolerance. Aggressive recognizers call ``canonicalize_digits`` directly.
+    """
+    return canonicalize_digits(s, aggressive=False)
 
 
 def luhn(digits: str) -> bool:

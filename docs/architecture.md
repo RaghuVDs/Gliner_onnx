@@ -57,6 +57,37 @@ lossy global rewrite. Separator-tolerant patterns anchor their first and last
 characters to true digits so a stray `o`/`l` from a neighboring word can
 never glue onto a number through a space.
 
+## Messy-text / OCR tolerance (`recognizers/charset.py`)
+
+Robustness to OCR'd / transcript text is per-entity (regex + validator), NOT
+a global normalizer rewrite. Two reasons, both load-bearing:
+
+1. **Offset exactness.** Separators and OCR letters are *matched, never
+   deleted*, so `to_original` maps every character and finding spans stay
+   exact with zero new offset code. A global "collapse separators between
+   digits" view would emit fewer characters than it consumed and force every
+   downstream consumer (recognizers, context windows, the ML tokenizer) onto
+   a different string.
+2. **Precision.** A global rule like "delete `.`/`!`/space between digits" or
+   "map every `S`→5" would glue unrelated numbers (`"paid 12, owe 345"` →
+   `12345`) and manufacture digit-runs before any validator sees them. The
+   aggressive letter map (`B S G Z q`) is therefore excluded from the global
+   `CONFUSABLES` table and lives only inside checksum/context-gated patterns.
+
+The ASCII fast path in `normalize()` is intentionally left in place: all
+ASCII messiness (spaces, tabs, `!`, `..`, and the OCR letters `O l I B S G Z
+q` — all ASCII) is handled at the regex+validator layer; the normalizer owns
+only the non-ASCII layer (homoglyphs, zero-width, NFKC). The two compose —
+`"ѕѕn 4S6-12-7B90"` → normalizer maps Cyrillic `ѕ→s`, then the aggressive SSN
+pattern + `canonicalize_digits` handle `4S6…7B90`.
+
+Gating is mechanical: `PatternRecognizer(ocr_aggressive=True)` selects the
+aggressive digit class for the regex AND aggressive canonicalization in the
+validator, and a construction-time assertion refuses `ocr_aggressive` unless
+the recognizer is `context_required` or overrides `validate()`. See
+`docs/recognizers.md` for the full conservative/aggressive split and the
+per-entity map.
+
 ## GLiNER ONNX inference (no gliner/torch dependency)
 
 Input semantics were validated empirically against the model

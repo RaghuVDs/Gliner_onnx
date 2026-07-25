@@ -5,22 +5,30 @@ from __future__ import annotations
 import re
 
 from ..base import PatternDef, PatternRecognizer
-from ..validators import (
-    expiry_plausible,
-    is_amex_pan,
-    is_other_network_pan,
-    luhn,
-    normalize_digits,
+from ..charset import (
+    SEP_RUN,
+    canonicalize_digits,
+    digit_class,
+    digit_class_body,
 )
+from ..validators import expiry_plausible, is_amex_pan, is_other_network_pan, luhn
 
-# 13-19 digits (with lookalikes) separated by at most one space/dash/dot each.
-# First and last chars must be true digits so a stray "o"/"l" from an
-# adjacent word can never glue onto the number through a space separator.
-_PAN_CANDIDATE = (
-    r"(?<![0-9OoIl])"
-    r"[0-9](?:[ \-.]?[0-9OoIl]){11,17}[ \-.]?[0-9]"
-    r"(?![0-9OoIl])"
-)
+
+def _pan_candidate(aggressive: bool) -> str:
+    """13-19 digits with OCR/separator tolerance.
+
+    First and last chars stay strict ``[0-9]`` so a stray OCR letter from an
+    adjacent word can never glue onto the number through a separator; the
+    lookbehind/lookahead widen to the full (possibly aggressive) digit class
+    so a candidate cannot sub-match inside a longer OCR-letter run.
+    """
+    d, b = digit_class(aggressive), digit_class_body(aggressive)
+    # First AND last chars stay strict [0-9]. Strict last is essential: it
+    # forces the greedy separator run to backtrack to a real digit boundary,
+    # so a trailing ". logged" (l/o are lookalikes) can't be absorbed into the
+    # match and inflate it past a valid PAN length. Cost: a PAN whose first or
+    # last digit is itself OCR'd as a letter is missed (documented recall gap).
+    return rf"(?<![{b}])[0-9](?:{SEP_RUN}{d}){{11,17}}{SEP_RUN}[0-9](?![{b}])"
 
 _CARD_CONTEXT = (
     "card", "credit", "debit", "amex", "american express", "visa",
@@ -30,54 +38,75 @@ _CARD_CONTEXT = (
 
 
 class AmexPanRecognizer(PatternRecognizer):
-    """SDE_01: American Express account number (15 digits, IIN 34/37)."""
+    """SDE_01: American Express account number (15 digits, IIN 34/37).
+
+    OCR-aggressive: the Luhn checksum + 34/37 IIN gate rejects false positives
+    that the B/S/G/Z/q substitutions might otherwise invite.
+    """
 
     def __init__(self) -> None:
         super().__init__(
             "SDE_01",
-            [PatternDef(_PAN_CANDIDATE, 0.90)],
+            [PatternDef(_pan_candidate(aggressive=True), 0.90)],
             context_words=_CARD_CONTEXT,
             context_boost=0.10,
+            ocr_aggressive=True,
         )
 
     def validate(self, match: re.Match[str]) -> bool | float:
-        digits = normalize_digits(match.group())
+        digits = canonicalize_digits(match.group(), aggressive=self.ocr_aggressive)
         return digits is not None and is_amex_pan(digits)
 
 
 class OtherPanRecognizer(PatternRecognizer):
-    """SDE_03: Visa / Mastercard / Discover / JCB account number."""
+    """SDE_03: Visa / Mastercard / Discover / JCB account number.
+
+    OCR-aggressive: gated by Luhn + IIN range.
+    """
 
     def __init__(self) -> None:
         super().__init__(
             "SDE_03",
-            [PatternDef(_PAN_CANDIDATE, 0.90)],
+            [PatternDef(_pan_candidate(aggressive=True), 0.90)],
             context_words=_CARD_CONTEXT,
             context_boost=0.10,
+            ocr_aggressive=True,
         )
 
     def validate(self, match: re.Match[str]) -> bool | float:
-        digits = normalize_digits(match.group())
+        digits = canonicalize_digits(match.group(), aggressive=self.ocr_aggressive)
         return digits is not None and is_other_network_pan(digits)
 
 
 class TrackDataRecognizer(PatternRecognizer):
-    """SDE_12: magstripe track 1 / track 2 data with an embedded valid PAN."""
+    """SDE_12: magstripe track 1 / track 2 data with an embedded valid PAN.
+
+    OCR-aggressive on the embedded PAN digits; gated by the rigid track
+    framing plus the embedded-PAN Luhn check.
+    """
 
     def __init__(self) -> None:
+        # Capture the PAN in a named group so validate reads it precisely — the
+        # aggressive class contains 'B', which would otherwise let an
+        # independent search swallow the track-1 '%B' sentinel into the PAN.
+        pan = digit_class(True)
         super().__init__(
             "SDE_12",
             [
                 # Track 1: %B<PAN>^NAME^YYMM...
-                PatternDef(r"%B\d{13,19}\^[^\^?\n]{2,26}\^\d{4}[^?\n]{0,80}\??", 0.95),
+                PatternDef(
+                    rf"%B(?P<pan>{pan}{{13,19}})\^[^\^?\n]{{2,26}}\^\d{{4}}[^?\n]{{0,80}}\??",
+                    0.95,
+                ),
                 # Track 2: ;<PAN>=YYMM...
-                PatternDef(r";\d{13,19}=\d{4}\d{0,32}\??", 0.95),
+                PatternDef(rf";(?P<pan>{pan}{{13,19}})=\d{{4}}\d{{0,32}}\??", 0.95),
             ],
+            ocr_aggressive=True,
         )
 
     def validate(self, match: re.Match[str]) -> bool | float:
-        pan = re.search(r"\d{13,19}", match.group())
-        return pan is not None and luhn(pan.group())
+        digits = canonicalize_digits(match.group("pan"), aggressive=self.ocr_aggressive)
+        return digits is not None and luhn(digits)
 
 
 class CardExpirationRecognizer(PatternRecognizer):
@@ -106,9 +135,13 @@ class CardSecurityCodeRecognizer(PatternRecognizer):
     """SDE_36: CVV/CVC (3-4 digits) — meaningless without explicit context."""
 
     def __init__(self) -> None:
+        # Conservative only (O/o/l/I): a CVV is a contiguous 3-4 digit field
+        # with no internal separators and no checksum, so no SEP_RUN and no
+        # aggressive letters (would over-match near "code").
+        d, b = digit_class(False), digit_class_body(False)
         super().__init__(
             "SDE_36",
-            [PatternDef(r"(?<![\d.])\d{3,4}(?!\.?\d)", 0.50)],
+            [PatternDef(rf"(?<![{b}.]){d}{{3,4}}(?!\.?[{b}])", 0.50)],
             context_words=(
                 "cvv", "cvc", "cvv2", "cvc2", "cid", "security code",
                 "card verification", "verification code", "card code",

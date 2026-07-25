@@ -28,6 +28,20 @@ def test_messy_f1_floor(pattern_redactor):
     assert total.f1 >= 0.97, f"messy exact F1 {total.f1:.3f} < 0.97"
 
 
+def test_ocr_recall_floor(pattern_redactor):
+    """OCR-corrupted identifiers must be recovered.
+
+    Precision against OCR-shaped noise is guarded by the structured gate: the
+    OCR hard negatives live in the structured corpus, so any OCR false
+    positive drops structured precision below 0.99. (Precision is not asserted
+    on this corpus because its 'FP' would be span-boundary noise on true
+    positives, not real over-detection.)
+    """
+    tallies = score_docs(pattern_redactor, load("corpus_ocr.jsonl"), "exact")
+    total = aggregate(tallies)
+    assert total.recall >= 0.90, f"OCR recall {total.recall:.3f} < 0.90"
+
+
 @pytest.mark.model
 def test_ml_f1_floor():
     with Redactor(RedactorConfig()) as r:

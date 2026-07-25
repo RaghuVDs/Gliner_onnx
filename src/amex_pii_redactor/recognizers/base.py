@@ -71,9 +71,21 @@ class PatternRecognizer(Recognizer):
         negative_context_window: tuple[int, int] = (24, 0),
         views: tuple[str, ...] = (STD_VIEW,),
         match_group: int | str = 0,
+        ocr_aggressive: bool = False,
     ) -> None:
         if context_required and not context_words:
             raise ValueError(f"{sde_id}: context_required without context_words")
+        # Aggressive OCR letter substitution (B/S/G/Z/q) may only be enabled
+        # where a gate can reject the false positives it invites: either a
+        # required context word, or a real structural/checksum validator
+        # (i.e. a subclass that overrides validate()).
+        if ocr_aggressive and not (
+            context_required or type(self).validate is not PatternRecognizer.validate
+        ):
+            raise ValueError(
+                f"{sde_id}: ocr_aggressive requires context_required or a validator gate"
+            )
+        self.ocr_aggressive = ocr_aggressive
         self.sde_id = sde_id
         self.patterns = tuple(patterns)
         self._compiled = tuple(p.compiled() for p in self.patterns)

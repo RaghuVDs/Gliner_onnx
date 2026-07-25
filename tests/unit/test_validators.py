@@ -17,9 +17,11 @@ from amex_pii_redactor.recognizers import validators as v
         ("O12", "012"),        # O -> 0
         ("I9o", "190"),        # I -> 1, o -> 0
         ("12_34/56\\78.90", "1234567890"),
+        ("456!12..7890", "456127890"),   # '!' and '..' separators tolerated
         ("", None),
         ("12a34", None),
         ("12@34", None),
+        ("12B34", None),       # aggressive letters NOT mapped in conservative mode
     ],
 )
 def test_normalize_digits(raw, expected):

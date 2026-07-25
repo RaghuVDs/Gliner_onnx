@@ -1,0 +1,70 @@
+"""Messy-tolerant matching primitives shared by all pattern recognizers.
+
+Two layers cooperate to stay both robust and precise on OCR'd / transcript
+text:
+
+1. A regex-level **digit class** casts a wide net over OCR and separator noise
+   (e.g. ``S`` for ``5``, ``!`` between groups).
+2. A validator-level **canonicalizer** collapses that noise back to plain
+   digits so a checksum / structural gate can accept or reject the candidate.
+
+The aggressive letter map (``B S G Z q``) is deliberately NOT part of the
+global normalizer (``normalize/confusables.py``): rewriting every ``B`` to
+``8`` in free text would be catastrophic. It lives only inside recognizer
+patterns that are gated by a checksum or a required context word.
+"""
+from __future__ import annotations
+
+# --- lookalike inventories -------------------------------------------------
+# ALWAYS-ON conservative map: shapes that are digits far more often than
+# letters, safe to accept even without a checksum gate.
+CONSERVATIVE_MAP: dict[str, str] = {"O": "0", "o": "0", "l": "1", "I": "1"}
+
+# GATED aggressive map: only legal when a checksum or required-context gate
+# follows. Upper B/S/G/Z are the canonical OCR<->digit confusions; lower q for
+# 9. Vowels (A/E/U) and most letters are deliberately EXCLUDED so an English
+# word cannot form a digit-shaped run.
+AGGRESSIVE_MAP: dict[str, str] = {"B": "8", "S": "5", "G": "6", "Z": "2", "q": "9"}
+
+# Separators tolerated *between* digit groups of an obfuscated identifier.
+# Superset of the historical validator separators plus "!" (OCR noise, e.g.
+# the transcript form "456!12..7890").
+SEPARATOR_CHARS: frozenset[str] = frozenset(" \t.-_/\\!")
+
+# --- regex fragments (spliced into recognizer patterns) --------------------
+DIGIT_CONS = "0-9OoIl"  # char-class BODY (no brackets)
+DIGIT_AGGR = "0-9OoIlBSGZq"  # char-class BODY (no brackets)
+SEP = r"[ \t.\-_/\\!]"  # exactly one separator char
+SEP_RUN = r"[ \t.\-_/\\!]{0,3}"  # BOUNDED optional run (0..3) between digit groups
+SEP_REQ = r"[ \t.\-_/\\!]{1,3}"  # BOUNDED required run (1..3) — where a separator must exist
+
+_CONS_TT = str.maketrans(CONSERVATIVE_MAP)
+_AGGR_TT = str.maketrans({**CONSERVATIVE_MAP, **AGGRESSIVE_MAP})
+
+
+def digit_class(aggressive: bool) -> str:
+    """Bracketed digit char class, e.g. ``[0-9OoIl]``.
+
+    ``aggressive=True`` adds ``B S G Z q`` and is ONLY valid inside a pattern
+    whose recognizer is checksum- or required-context-gated (the gate is
+    enforced in ``PatternRecognizer.__init__``).
+    """
+    return f"[{DIGIT_AGGR if aggressive else DIGIT_CONS}]"
+
+
+def digit_class_body(aggressive: bool) -> str:
+    """Un-bracketed class body, for splicing into a lookbehind/lookahead."""
+    return DIGIT_AGGR if aggressive else DIGIT_CONS
+
+
+def canonicalize_digits(s: str, *, aggressive: bool = False) -> str | None:
+    """Strip tolerated separators and map OCR lookalikes to digits.
+
+    Returns the all-digit string, or ``None`` if any non-separator character
+    survives that is not a digit after mapping. This is the precision floor:
+    the pattern casts a wide net, and this plus a downstream checksum /
+    length / structural gate is what makes the result strict.
+    """
+    kept = [ch for ch in s if ch not in SEPARATOR_CHARS]
+    digits = "".join(kept).translate(_AGGR_TT if aggressive else _CONS_TT)
+    return digits if digits.isdigit() else None

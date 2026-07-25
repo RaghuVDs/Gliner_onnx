@@ -110,7 +110,61 @@ def test_csv_row(redactor):
     assert "123-45-6789" not in out and "a@b.io" not in out
 
 
+# ---------------- OCR letter<->digit substitution ----------------
+
+@pytest.mark.parametrize(
+    "text,mask",
+    [
+        ("ssn 4S6!12..7B90 on file", "<SSN>"),                 # S->5, B->8, !/.. seps
+        ("SSN provided: 456!12..7890", "<SSN>"),               # weird separators only
+        ("card 37B2 B22463 lOOO5 charged", "<AMEX_ACCOUNT_NUMBER>"),
+        ("Visa 4III-IIII-IIII-III1 declined", "<PAYMENT_CARD_NUMBER>"),
+        ("routing number 0Z1000021 for the wire", "<BANK_ACCOUNT_NUMBER>"),
+        ("EIN 5Z-l234567 on record", "<TAX_ID>"),
+        ("call (5S5) 8G7-53O9 today", "<PHONE_NUMBER>"),
+        ("ѕѕn 4S6-12-7B90", "<SSN>"),                # Cyrillic homoglyph + OCR
+    ],
+)
+def test_ocr_substitutions_caught(redactor, text, mask):
+    out = redactor.redact(text).redacted_text
+    assert mask in out, out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "the GLASSES on the shelf were dusty",
+        "account for BOSSES only",
+        "assess the success of the business",
+        "1000S of miles earned this year",
+        "SKU 8ZZ463 restocked this morning",
+        "routing the SGZB shipment to the depot",   # 'routing' context, still clean
+        "the ZZBS module failed its self-test",
+    ],
+)
+def test_ocr_words_stay_clean(redactor, text):
+    fs = redactor.analyze(text)
+    assert fs == [], [(f.sde_id, f.matched_text) for f in fs]
+
+
 # ---------------- pathological inputs: no blowups ----------------
+
+@pytest.mark.slow
+def test_ocr_separator_run_no_backtracking(redactor):
+    # bounded SEP_RUN between digit classes must not blow up on separator spam
+    text = "ssn " + "1!" * 500_000
+    t0 = time.perf_counter()
+    redactor.analyze(text)
+    assert time.perf_counter() - t0 < 10.0
+
+
+@pytest.mark.slow
+def test_ocr_letters_and_separators_mixed(redactor):
+    text = "card " + "B!.." * 250_000
+    t0 = time.perf_counter()
+    redactor.analyze(text)
+    assert time.perf_counter() - t0 < 10.0
+
 
 @pytest.mark.slow
 def test_million_digits_no_backtracking_blowup(redactor):

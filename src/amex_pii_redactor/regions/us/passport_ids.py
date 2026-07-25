@@ -6,6 +6,10 @@ mandatory for a finding.
 from __future__ import annotations
 
 from ...recognizers.base import PatternDef, PatternRecognizer
+from ...recognizers.charset import SEP_RUN, digit_class, digit_class_body
+
+_D = digit_class(False)   # conservative O/o/l/I tolerance (context-gated)
+_B = digit_class_body(False)
 
 
 class PassportRecognizer(PatternRecognizer):
@@ -15,8 +19,8 @@ class PassportRecognizer(PatternRecognizer):
         super().__init__(
             "SDE_08",
             [
-                PatternDef(r"\b[A-Za-z]\d{8}\b", 0.50),
-                PatternDef(r"(?<![A-Za-z\d\-.])\d{9}(?![A-Za-z\d\-])(?!\.\d)", 0.40),
+                PatternDef(rf"\b[A-Za-z]{_D}{{8}}\b", 0.50),
+                PatternDef(rf"(?<![A-Za-z{_B}\-.]){_D}{{9}}(?![A-Za-z{_B}\-])(?!\.\d)", 0.40),
             ],
             context_words=("passport", "passport number", "passport no", "passport #"),
             context_boost=0.45,
@@ -33,9 +37,9 @@ class GreenCardRecognizer(PatternRecognizer):
             "SDE_06",
             [
                 # USCIS card number: 3 letters + 10 digits
-                PatternDef(r"\b[A-Za-z]{3}\d{10}\b", 0.55),
+                PatternDef(rf"\b[A-Za-z]{{3}}{_D}{{10}}\b", 0.55),
                 # A-Number: A + 8-9 digits
-                PatternDef(r"\b[Aa][ \-]?\d{8,9}\b", 0.50),
+                PatternDef(rf"\b[Aa]{SEP_RUN}{_D}{{8,9}}\b", 0.50),
             ],
             context_words=(
                 "green card", "permanent resident", "uscis",

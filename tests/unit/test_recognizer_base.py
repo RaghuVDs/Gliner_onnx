@@ -63,6 +63,34 @@ def test_context_required_without_words_raises():
         _rec(context_required=True)
 
 
+# ---------- ocr_aggressive gating invariant ----------
+
+def test_ocr_aggressive_without_gate_raises():
+    # bare pattern, no context_required, no overridden validate -> illegal
+    with pytest.raises(ValueError, match="ocr_aggressive"):
+        _rec(ocr_aggressive=True)
+
+
+def test_ocr_aggressive_allowed_with_context_required():
+    r = _rec(ocr_aggressive=True, context_required=True, context_words=["ssn"])
+    assert r.ocr_aggressive is True
+
+
+def test_ocr_aggressive_allowed_with_validator_override():
+    class WithValidator(PatternRecognizer):
+        def validate(self, m: re.Match[str]) -> bool:
+            return True
+
+    r = WithValidator(
+        "SDE_11", [PatternDef(r"\d{3}", 0.5)], ocr_aggressive=True
+    )
+    assert r.ocr_aggressive is True
+
+
+def test_ocr_aggressive_defaults_false():
+    assert _rec().ocr_aggressive is False
+
+
 def test_validate_hook_rejects_and_rescores():
     class OnlyOdd(PatternRecognizer):
         def validate(self, m: re.Match[str]):

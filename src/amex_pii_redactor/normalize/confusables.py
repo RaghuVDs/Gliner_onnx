@@ -4,6 +4,13 @@ Only characters whose NFKC form differs from the intended Latin/ASCII
 equivalent are listed (NFKC already handles fullwidth forms, ligatures and
 most compatibility characters). Escapes are used throughout so the file
 contains no invisible or visually ambiguous literals.
+
+NOTE: OCR letter<->digit confusions (B->8, S->5, G->6, Z->2, q->9) are
+deliberately NOT mapped here. This module runs globally on all text, and
+rewriting every ``B`` to ``8`` in free prose would be catastrophic. Those
+substitutions live only inside checksum/context-gated recognizer patterns
+(see ``recognizers/charset.py``), where a validator rejects the false
+positives they invite.
 """
 from __future__ import annotations
 

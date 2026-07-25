@@ -72,5 +72,40 @@ corpora in `tests/fixtures/`. Override any of them via
 - Zero-width / bidi control stripping
 - Curly quotes, dash variants, middle-dot → ASCII
 - Email obfuscation view: `(at)`/`[at]`/` at ` → `@`, `(dot)`/` dot ` → `.`
-- Digit lookalikes inside digit entities: O→0, o→0, l→1, I→1 (validated by
-  checksum after mapping)
+
+## OCR letter↔digit tolerance (transcript / scanned text)
+
+Messy real-world text (OCR, call transcripts) substitutes digits with
+letter lookalikes and breaks numbers with odd separators (`!`, `..`, tabs).
+Handled per-entity by `recognizers/charset.py`, in two tiers, then gated by
+the entity's validator so precision holds. The aggressive-tier recognizers
+are listed below; every other digit-bearing recognizer uses the conservative
+tier.
+
+**Conservative map — always on** (visually near-identical to digits):
+`O`→0, `o`→0, `l`→1, `I`→1.
+
+**Aggressive map — gated only** (`recognizers/charset.py` `AGGRESSIVE_MAP`):
+`B`→8, `S`→5, `G`→6, `Z`→2, `q`→9. Enabled ONLY where a checksum
+(Luhn/ABA/EIN) or required context word can reject the false positives it
+invites (`AmexPanRecognizer`, `OtherPanRecognizer`, `TrackDataRecognizer`,
+`RoutingNumberRecognizer`, `SsnRecognizer` separated arms, `EinRecognizer`,
+`ItinRecognizer`, `NanpPhoneRecognizer` separated arm). Vowels and most
+consonants are excluded so an English word cannot form a digit-shaped run
+(`GLASSES`, `BOSSES`, `SUCCESS` all break on an excluded letter). A
+construction-time invariant in `PatternRecognizer` raises if `ocr_aggressive`
+is set without a gate.
+
+**Separators**: `SEP_RUN` (0–3) / `SEP_REQ` (1–3), bounded to prevent
+catastrophic backtracking, tolerated between digit groups. So
+`456!12..7890`, `4S6!12..7B90`, and `3 7 8 2\t822463\t10005` all resolve.
+
+**No-glue rule**: the first and last character of a numeric candidate stay
+strict `[0-9]`, so a stray lookalike from an adjacent word cannot glue on,
+and greedy separator runs backtrack to a real digit boundary. Cost: a number
+whose first or last digit is *itself* OCR'd as a letter is a documented
+recall gap.
+
+Redaction always splices the **original** text — separators/lookalikes are
+matched, never deleted (offsets stay exact); canonicalization to digits
+happens only inside the validator.
