@@ -136,6 +136,32 @@ Small batches run sequentially (pool spawn + per-worker model load costs more
 than the work); large batches fan out to a spawn-context process pool where
 each worker owns its own ONNX session. See `docs/performance.md`.
 
+## Files
+
+```python
+result = r.redact_file("customers.csv", output_path="customers.redacted.csv")
+print(result.report.summary())
+```
+
+`csv`, `tsv`, `json`, `jsonl`, `xml`, `html` and plain text are supported with
+no extra dependencies; `yaml`, `xlsx`, `xls`, `parquet`, `orc` and `avro` are
+declared and name their extra when one is missing. One traversal produces both
+the redacted file and a `FindingsReport`, whose matched values are **salted
+SHA-256 digests by default** — an audit listing every SSN in the input is a
+higher-severity asset than the file just redacted.
+
+Structured formats are where detection gets sharper, not weaker: the CSV
+header, the JSON key path, the XML ancestor chain and the HTML `<label>`/`<th>`
+reach every value beneath them, so a `routing_number` column redacts row
+500,000 as reliably as row 1 — and a `qty` column holding the same digits
+redacts nothing.
+
+Two refusals are worth knowing about before you script against them: an
+extension that disagrees with the file's magic bytes raises
+`FormatMismatchError`, and bytes that will not decode losslessly raise
+`DecodeError` rather than falling back to mojibake. Both failures otherwise
+look exactly like a clean run. See `docs/formats.md`.
+
 ## What gets detected (v1)
 
 35 of the 85 catalog SDEs are text-detectable; the full catalog ships as a
@@ -167,3 +193,4 @@ corpus ≥ 0.97 (currently 1.000), ML corpus overlap-F1 ≥ 0.70.
 - `docs/sde_catalog.md` — all 85 SDEs with masks and risk metadata
 - `docs/recognizers.md` — patterns, validators, context words per SDE
 - `docs/performance.md` — latency numbers, threading/pool tuning guide
+- `docs/formats.md` — file formats: dispatch, fidelity, encoding, the report
