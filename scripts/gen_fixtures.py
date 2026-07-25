@@ -4,17 +4,38 @@ Every document is assembled from (text, entity) pieces so gold spans are
 exact by construction — never found by searching. The messy corpus applies
 scripted corruptions whose own offset maps transform the gold labels.
 
+Two generations of corpora live here and they answer different questions.
+
+*Legacy* (``corpus_structured``/``messy``/``ocr``/``ml``) are **regression
+locks**: their F1 floors are frozen and they must regenerate byte-identically,
+so nothing above ``main`` may change and nothing may draw from ``rng`` before
+they are built. ``main`` reseeds afterwards, which is what lets the v2 corpora
+grow without moving a frozen number.
+
+*v2* (``coverage``/``tabular``/``negatives``/``ocr_hard``/``ml_coverage``/
+``multiwindow``) are **measurements**: gold data for all 35 detectable SDEs,
+documents that span several model windows, OCR corruption that is allowed to
+land on the documented failure mode, and documents whose correct output is
+unchanged text. Their scores are expected to be below 1.000 and are reported
+honestly rather than engineered upward.
+
 Run: ~/.venvs/gliner_onnx/bin/python scripts/gen_fixtures.py
 """
 from __future__ import annotations
 
 import json
 import random
+from bisect import bisect_left, bisect_right
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 OUT_DIR = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
 
 rng = random.Random(20260724)
+
+#: Reseed point for the v2 corpora. Keeps their rng draws from perturbing the
+#: four frozen legacy corpora no matter how much v2 data is added.
+V2_SEED = 20260725
 
 
 # ------------------------------------------------------------- generators
@@ -274,18 +295,23 @@ OCR_SUBST = {"0": "O", "1": "l", "2": "Z", "5": "S", "6": "G", "8": "B", "9": "q
 OCR_SEPS = ["!", "..", "\t", " ", "-"]
 
 
-def ocr_corrupt(text: str, entities: list[dict]) -> dict:
+def ocr_corrupt(text: str, entities: list[dict], *, protect_edges: bool = True) -> dict:
     """Substitute OCR digit lookalikes and messy separators, exact offsets.
 
-    The first and last character of every entity is protected (kept a real
-    digit) to match the recognizers' first/last-strict no-glue rule, so the
-    corrupted entity stays detectable.
+    With ``protect_edges`` the first and last character of every entity is kept
+    a real digit, matching the recognizers' first/last-strict no-glue rule, so
+    the corrupted entity stays detectable. That is a corpus that samples around
+    the documented failure mode rather than through it, which is why
+    ``corpus_ocr_hard.jsonl`` sets ``protect_edges=False`` and accepts the recall
+    it actually gets. ``corpus_ocr.jsonl`` keeps the protection so its frozen
+    gate stays comparable across releases.
     """
     protected: set[int] = set()
     in_entity: set[int] = set()
     for e in entities:
-        protected.add(e["start"])
-        protected.add(e["end"] - 1)
+        if protect_edges:
+            protected.add(e["start"])
+            protected.add(e["end"] - 1)
         in_entity.update(range(e["start"], e["end"]))
 
     # Track a running CHARACTER position, not list length: emitted separators
@@ -316,7 +342,7 @@ def ocr_corrupt(text: str, entities: list[dict]) -> dict:
     return {"text": "".join(new_chars), "entities": new_entities}
 
 
-def ocr_docs(n: int = 70) -> list[dict]:
+def ocr_docs(n: int = 70, *, protect_edges: bool = True) -> list[dict]:
     """Context-wrapped docs for the OCR-aggressive entities, then corrupted."""
     makers = [
         (gen_amex, "SDE_01", ["Amex card ", "amex "]),
@@ -335,7 +361,9 @@ def ocr_docs(n: int = 70) -> list[dict]:
             (maker(), sde),
             (rng.choice([". ", " today. ", " on file. "]), None),
         ])
-        docs.append(ocr_corrupt(clean["text"], clean["entities"]))
+        docs.append(
+            ocr_corrupt(clean["text"], clean["entities"], protect_edges=protect_edges)
+        )
     return docs
 
 
@@ -358,21 +386,980 @@ def ocr_negative_docs() -> list[dict]:
     return [{"text": t, "entities": []} for t in texts]
 
 
+# ============================================================== v2 corpora
+#
+# Everything below is generated after the legacy four and after ``rng`` is
+# reseeded, so it can be extended freely.
+
+
+def doc_from(template: str, *values: tuple[str, str]) -> dict:
+    """Build a doc from a ``{v}``-slotted template; offsets by construction.
+
+    The template is split, never searched, so a value that also occurs in the
+    surrounding prose cannot silently steal its own gold span.
+    """
+    parts = template.split("{v}")
+    if len(parts) != len(values) + 1:
+        raise ValueError(f"{len(values)} values for {len(parts) - 1} slots: {template!r}")
+    pieces: list[tuple[str, str | None]] = []
+    for part, (value, sde) in zip(parts, values):
+        pieces.append((part, None))
+        pieces.append((value, sde))
+    pieces.append((parts[-1], None))
+    return build_doc(pieces)
+
+
+# ------------------------------------------------------- v2 value factories
+
+_DL_ALPHA = "ABCDFGHJKLMNPRSTVWXY"
+
+
+def gen_dl() -> str:
+    style = rng.choice(["alpha7", "alpha2_6", "bare"])
+    if style == "alpha7":
+        return rng.choice(_DL_ALPHA) + f"{rng.randint(0, 9999999):07d}"
+    if style == "alpha2_6":
+        pair = "".join(rng.choice(_DL_ALPHA) for _ in range(2))
+        return pair + f"{rng.randint(0, 999999):06d}"
+    width = rng.randint(7, 9)
+    return rng.choice("123456789") + "".join(
+        rng.choice("0123456789") for _ in range(width - 1)
+    )
+
+
+def gen_passport() -> str:
+    if rng.random() < 0.5:
+        return f"{rng.randint(100000000, 599999999)}"
+    return rng.choice(_DL_ALPHA) + f"{rng.randint(10000000, 99999999)}"
+
+
+def gen_green_card() -> str:
+    if rng.random() < 0.5:
+        office = rng.choice(["SRC", "MSC", "EAC", "WAC", "LIN", "IOE"])
+        return office + f"{rng.randint(1000000000, 9999999999)}"
+    return "A" + f"{rng.randint(100000000, 999999999)}"
+
+
+def gen_national_id() -> str:
+    return rng.choice(["NID", "GID", "IDC", "USN"]) + f"-{rng.randint(1000000, 9999999)}"
+
+
+def gen_password() -> str:
+    return rng.choice([
+        "Tr0ub4dor&3", "Ph0enix!Summer26", "gr33n-Lantern-77", "Qw3rty$Falcon",
+        "m1dnight_Harbor!", "Zephyr-Quill-42", "Copper#Kettle9", "b1ueRidge*Trail",
+    ])
+
+
+def gen_pin() -> str:
+    return rng.choice([f"{rng.randint(1000, 9999)}", f"{rng.randint(100000, 999999)}"])
+
+
+def gen_track1() -> str:
+    pan = rng.choice([gen_amex, gen_visa, gen_mc])()
+    name = rng.choice(["SMITH/JOHN", "GONZALEZ/MARIA", "CHEN/WEI", "OKAFOR/DAVID"])
+    return f"%B{pan}^{name}^{rng.randint(26, 30)}{rng.randint(1, 12):02d}101{rng.randint(100000000000, 999999999999)}?"
+
+
+def gen_track2() -> str:
+    pan = rng.choice([gen_amex, gen_visa, gen_mc])()
+    return f";{pan}={rng.randint(26, 30)}{rng.randint(1, 12):02d}101{rng.randint(1000000000, 9999999999)}?"
+
+
+def gen_session_id() -> str:
+    return "".join(rng.choice("abcdef0123456789") for _ in range(rng.choice([20, 24, 32])))
+
+
+def gen_expiry() -> str:
+    m, y = rng.randint(1, 12), rng.randint(26, 32)
+    return rng.choice([f"{m:02d}/{y:02d}", f"{m:02d}/20{y:02d}", f"{m:02d}-{y:02d}"])
+
+
+def gen_cvv() -> str:
+    return rng.choice([f"{rng.randint(100, 999)}", f"{rng.randint(1000, 9999)}"])
+
+
+def gen_employee_id() -> str:
+    if rng.random() < 0.5:
+        return rng.choice(["E", "C", "AX", "AE"]) + f"{rng.randint(100000, 9999999)}"
+    return f"{rng.randint(1000000, 99999999)}"
+
+
+def gen_mr_number() -> str:
+    width = rng.choice([10, 12, 14])
+    return rng.choice("123456789") + "".join(
+        rng.choice("0123456789") for _ in range(width - 1)
+    )
+
+
+def gen_ff_number() -> str:
+    prefix = rng.choice(["AA", "DL", "UA", "BA", "MP", ""])
+    return prefix + "".join(rng.choice("0123456789") for _ in range(rng.randint(6, 9)))
+
+
+def gen_bank_account() -> str:
+    width = rng.randint(8, 12)
+    return "".join(rng.choice("0123456789") for _ in range(width))
+
+
+def gen_street() -> str:
+    num = rng.randint(12, 9840)
+    name = rng.choice([
+        "Evergreen", "Baker", "Market", "Water", "Elm", "Camelback", "Sycamore",
+        "Bayard", "Kirkwood", "Larchmont", "Hollis", "Pinecrest",
+    ])
+    suffix = rng.choice(["Street", "Avenue", "Road", "Terrace", "Boulevard", "Lane", "Drive"])
+    unit = rng.choice(["", "", "", " Apt 4B", " Suite 300", " Unit 12"])
+    return f"{num} {name} {suffix}{unit}"
+
+
+def gen_city_state_zip() -> str:
+    city, state = rng.choice([
+        ("Phoenix", "AZ"), ("Salt Lake City", "UT"), ("Fort Worth", "TX"),
+        ("New Rochelle", "NY"), ("Coral Gables", "FL"), ("Ann Arbor", "MI"),
+    ])
+    return f"{city}, {state} {rng.randint(10000, 99999)}"
+
+
+def gen_itin() -> str:
+    group = rng.choice(list(range(70, 89)) + list(range(90, 93)) + list(range(94, 100)))
+    return f"9{rng.randint(0, 99):02d}-{group:02d}-{rng.randint(1, 9999):04d}"
+
+
+def gen_merchant_id() -> str:
+    return rng.choice(["MID", "MRC", "ACQ"]) + f"-{rng.randint(10000000, 99999999)}"
+
+
+def gen_ref_token() -> str:
+    body = "".join(rng.choice("ABCDEFGHJKLMNPQRSTUVWXYZ0123456789") for _ in range(rng.randint(10, 16)))
+    return body
+
+
+def gen_ipv6() -> str:
+    return ":".join(f"{rng.randint(0, 65535):04x}" for _ in range(8))
+
+
+def gen_dob_textual() -> str:
+    month = rng.choice(["January", "March", "April", "June", "September", "November"])
+    return f"{month} {rng.randint(1, 28)}, {rng.randint(1940, 2005)}"
+
+
+def gen_ssn_last4() -> str:
+    return f"{rng.randint(1, 9999):04d}"
+
+
+def gen_pan_last4() -> str:
+    return f"{rng.randint(1000, 9999)}"
+
+
+def gen_security_answer() -> str:
+    return rng.choice([
+        "Fenway Park", "Rosewood Elementary", "a blue Corolla", "Bandit",
+        "Kirkwood Avenue", "Mrs Halloran", "Bakersfield", "my grandmother's farm",
+    ])
+
+
+def gen_security_question() -> str:
+    return rng.choice([
+        "What was the name of your first pet",
+        "Which street did you grow up on",
+        "What was your first car",
+        "Who was your favorite teacher",
+        "In which city were you born",
+        "What was the name of your first school",
+    ])
+
+
+# ------------------------------------------------------- coverage corpus
+#
+# One entry per detector arm, not per SDE: SDE_02 has a routing arm and an
+# account arm with different context words, and a corpus that only sampled one
+# of them would report the SDE as covered while half of it stayed untested.
+
+CoverageSpec = tuple[str, Callable[[], str], list[str]]
+
+_COVERAGE_SPEC: list[CoverageSpec] = [
+    ("SDE_01", gen_amex, [
+        "Balance transferred to Amex card {v} at the member's request.",
+        "{v} is the American Express account the caller quoted on the recording.",
+        "Card number: {v}. Statement mailed to the address on file.",
+        "We reissued the plastic; the old amex number was {v}, now closed.",
+        "Charge posted to card {v} — merchant credit still pending.",
+        "Per the dispute form the card number is {v}, opened in 2019.",
+    ]),
+    ("SDE_01", gen_pan_last4, [
+        "Member quoted the Amex ending in {v} on the recorded line.",
+        "Refund goes back to the card ending in {v}.",
+        "American Express ending in {v} was the card used at the hotel.",
+    ]),
+    ("SDE_03", gen_visa, [
+        "Payment made with Visa {v}; the cycle closed current.",
+        "The backup card on file is {v} and it has not been used.",
+        "{v} was the card the merchant captured at the terminal.",
+        "Card no {v} declined twice before the third attempt cleared.",
+        "Alternate payment card: {v}. Member asked us to keep it on file.",
+        "Chargeback opened against Visa card {v} for the June charge.",
+    ]),
+    ("SDE_03", gen_mc, [
+        "Mastercard {v} was added as the autopay funding source.",
+        "Refund routed to card {v} within five business days.",
+        "The member's other card, {v}, is issued by a partner bank.",
+        "Card {v} is the one the fraud alert fired on.",
+    ]),
+    ("SDE_03", gen_pan_last4, [
+        "Visa ending in {v} covered the balance transfer.",
+        "Mastercard ending in {v} is the funding account of record.",
+    ]),
+    ("SDE_02", gen_routing, [
+        "Wire instructions list routing number {v} for the receiving bank.",
+        "ABA {v} was keyed by the branch and then corrected.",
+        "The ACH debit will use routing {v} on the first of the month.",
+        "{v} is the transit number printed on the voided check.",
+        "Bank routing number {v}; account details follow on the next line.",
+        "Set up the wire with rtn {v} and confirm by phone before release.",
+    ]),
+    ("SDE_02", gen_bank_account, [
+        "Please debit checking account {v} for the scheduled payment.",
+        "Savings account {v} is where the refund should land.",
+        "The deposit account number is {v}, per the enrollment form.",
+        "acct no {v} was closed by the bank last quarter.",
+        "Bank account {v} shows a returned item from Tuesday.",
+        "Account number {v} appears on the direct debit mandate.",
+    ]),
+    ("SDE_04", gen_security_answer, [
+        "Security answer: {v}. Identity confirmed on the call.",
+        "The challenge answer is {v}; the agent verified it against the profile.",
+        "Secret answer was {v}, matching what we hold on file.",
+        "Security answer = {v}. Case closed with no further action.",
+    ]),
+    ("SDE_04", gen_security_question, [
+        "Security question: {v}?",
+        "Challenge question: {v}?",
+        "The secret question on the profile is: {v}?",
+    ]),
+    ("SDE_05", gen_dl, [
+        "Driver's license {v} was presented as identification at the branch.",
+        "DL number {v} is on file and expires next spring.",
+        "license no {v} matched the name on the account.",
+        "The operator license {v} was scanned into the imaging system.",
+        "drivers license {v}, issued in Texas, verified by the agent.",
+        "We hold a copy of driver license {v} in the KYC folder.",
+    ]),
+    ("SDE_06", gen_green_card, [
+        "Green card number {v} was recorded during onboarding.",
+        "USCIS number {v} matched the document image.",
+        "alien registration {v} captured for the customer file.",
+        "Permanent resident card {v} was presented at account opening.",
+        "a-number {v} noted by the compliance reviewer.",
+        "resident card {v} expires in 2029.",
+    ]),
+    ("SDE_07", gen_national_id, [
+        "National ID {v} was captured at onboarding.",
+        "The identity card number is {v}, per the scanned document.",
+        "government id {v} is on file for the beneficial owner.",
+        "national identification {v} recorded by the branch.",
+        "state id number {v} matched the address on file.",
+        "Member provided national id {v} for verification.",
+    ]),
+    ("SDE_08", gen_passport, [
+        "Passport number {v} expires in 2031.",
+        "passport {v} was used to open the account overseas.",
+        "The passport no is {v}; a copy sits in the imaging folder.",
+        "Travel documents show passport {v} issued in Chicago.",
+        "passport # {v} recorded at the branch counter.",
+        "We verified passport number {v} against the document image.",
+    ]),
+    ("SDE_09", gen_password, [
+        "Temporary password: {v} — must be changed at first login.",
+        "passcode = {v}, valid for twenty-four hours.",
+        "The member's password is {v} after the reset we ran together.",
+        "passphrase is {v} for the encrypted archive.",
+    ]),
+    ("SDE_09", gen_pin, [
+        "The PIN is {v} for the replacement card.",
+        "pin code: {v} was mailed separately.",
+        "Member set the pin to a new value; pin is {v} on the file copy.",
+    ]),
+    ("SDE_10", gen_geo, [
+        "Device reported at coordinates {v} when the charge posted.",
+        "gps {v} — the merchant terminal's registered location.",
+        "Last known location {v} came from the mobile app session.",
+        "latitude/longitude {v} recorded by the fraud tool.",
+        "The pin dropped at {v}, two blocks from the branch.",
+        "coords {v} were attached to the dispute packet.",
+    ]),
+    ("SDE_11", gen_ssn, [
+        "SSN {v} verified against the credit file.",
+        "The social security number on the application is {v}.",
+        "soc sec {v} was misheard on the first attempt.",
+        "{v} is the SSN the member read back to the agent.",
+        "ssn: {v}",
+        "Taxpayer id {v} was supplied with the W-9.",
+    ]),
+    ("SDE_11", gen_ssn_last4, [
+        "Member confirmed the SSN ending in {v} before we proceeded.",
+        "social security number last four {v} matched the file.",
+    ]),
+    ("SDE_12", gen_track1, [
+        "Log line captured raw track data: {v}",
+        "The terminal dumped {v} into the debug file.",
+        "{v} was pasted into the ticket by mistake.",
+    ]),
+    ("SDE_12", gen_track2, [
+        "Track 2 payload {v} was found in the merchant log.",
+        "Do not store this: {v}",
+        "Support attached {v} to the case notes before we caught it.",
+    ]),
+    ("SDE_23", gen_session_id, [
+        "Session id {v} appears in the access log for that timestamp.",
+        "The device id is {v}, per the mobile SDK payload.",
+        "cookie {v} was set at the start of the journey.",
+        "advertising id {v} tied the two sessions together.",
+        "client id {v} appears on every request in the trace.",
+        "visitor id {v} was recorded by the analytics tag.",
+    ]),
+    ("SDE_35", gen_expiry, [
+        "Card exp {v} — the member asked for an early reissue.",
+        "Expiration date {v} is printed on the plastic.",
+        "valid thru {v}, per the image on file.",
+        "The card expires {v} and renews automatically.",
+        "exp date: {v}",
+        "good thru {v} according to the terminal receipt.",
+    ]),
+    ("SDE_36", gen_cvv, [
+        "CVV {v} was read back and matched.",
+        "security code {v} entered at the terminal.",
+        "The card verification value is {v}.",
+        "cvc {v} failed on the second attempt.",
+        "verification code {v} supplied by the member.",
+        "cid {v} on the front of the Amex plastic.",
+    ]),
+    ("SDE_40", gen_dob, [
+        "DOB {v} matched the identity check.",
+        "date of birth {v} was corrected on the profile.",
+        "The member was born on {v} and qualifies for the senior rate.",
+        "birth date: {v}",
+    ]),
+    ("SDE_40", gen_dob_textual, [
+        "Date of birth {v} per the passport image.",
+        "born {v}, per the application.",
+    ]),
+    ("SDE_45", gen_email, [
+        "Statements go to {v} from next cycle.",
+        "email {v} bounced twice this week.",
+        "Please contact {v} for the supporting documents.",
+        "The member asked us to write to {v} instead.",
+        "e-mail on file: {v}",
+        "{v} is the address the confirmation was sent to.",
+    ]),
+    ("SDE_48", gen_employee_id, [
+        "Employee id {v} handled the escalation.",
+        "badge number {v} was scanned at the door.",
+        "colleague id {v} appears on the audit trail.",
+        "The employee number is {v}, per the HR record.",
+        "personnel number {v} was corrected last month.",
+        "emp id {v} approved the credit.",
+    ]),
+    ("SDE_57", gen_ip, [
+        "The session came from IP {v} at 09:14 local time.",
+        "server {v} handled the request.",
+        "Member logged in from {v} on an unrecognized device.",
+        "host {v} is inside the corporate subnet.",
+        "ip address {v} was blocked after the third failure.",
+        "gateway {v} shows in the firewall log.",
+    ]),
+    ("SDE_57", gen_ipv6, [
+        "ipv6 {v} appears in the access log.",
+        "The host address is {v} on the new stack.",
+    ]),
+    ("SDE_62", gen_mr_number, [
+        "Membership Rewards account {v} holds 42,000 points.",
+        "The MR number is {v}; points were transferred yesterday.",
+        "rewards account {v} was linked to the new card.",
+        "membership rewards {v} showed a pending adjustment.",
+        "mr account {v} is enrolled in the travel program.",
+        "rewards number {v} is printed on the statement insert.",
+    ]),
+    ("SDE_68", gen_ff_number, [
+        "Frequent flyer number {v} was added to the booking.",
+        "loyalty number {v} earns double points this quarter.",
+        "SkyMiles {v} is linked to the card.",
+        "AAdvantage {v} appears on the reservation.",
+        "Bonvoy {v} was credited with the stay.",
+        "membership number {v} for the hotel program.",
+    ]),
+    ("SDE_80", gen_street, [
+        "Mailing address {v} per the change-of-address form.",
+        "The member lives at {v} and asked for paperless billing.",
+        "Ship to {v}; signature required on delivery.",
+        "Statements go to {v} starting next cycle.",
+        "Residence: {v}",
+        "We updated the address to {v} during the call.",
+    ]),
+    ("SDE_80", gen_city_state_zip, [
+        "The billing address ends {v} on the current file.",
+        "Card was mailed to {v} last Thursday.",
+    ]),
+    ("SDE_81", gen_ein, [
+        "EIN {v} is on the merchant's W-9.",
+        "employer identification number {v} for the LLC.",
+        "The tax id is {v}, filed with the application.",
+        "fein {v} on the vendor record.",
+    ]),
+    ("SDE_81", gen_itin, [
+        "ITIN {v} was supplied by the applicant.",
+        "individual taxpayer id {v} matched the return.",
+    ]),
+    ("SDE_82", gen_phone, [
+        "Call the member back on {v} after 3pm.",
+        "cell {v} is the best number for the follow-up.",
+        "fax the form to {v} before close of business.",
+        "{v} rang out twice this morning.",
+        "phone: {v}",
+        "The member asked us to text {v} instead of calling.",
+    ]),
+    ("SDE_84", gen_guid, [
+        "Trace id {v} covers the failed authorization.",
+        "The request carried {v} end to end.",
+        "transaction id {v} appears in the settlement file.",
+        "Correlation {v} links the two log lines.",
+    ]),
+    ("SDE_84", gen_merchant_id, [
+        "merchant id {v} maps to the same acquirer.",
+        "The merchant number is {v} on the settlement report.",
+    ]),
+    ("SDE_84", gen_ref_token, [
+        "reference number {v} was quoted by the merchant.",
+        "PAR {v} links the tokens to one account.",
+        "payment token {v} was reused across both attempts.",
+    ]),
+]
+
+
+def coverage_docs(passes: int = 3) -> list[dict]:
+    """Gold positives for every pattern-detectable SDE, in realistic prose."""
+    docs: list[dict] = []
+    for sde, make, templates in _COVERAGE_SPEC:
+        for i in range(len(templates) * passes):
+            docs.append(doc_from(templates[i % len(templates)], (make(), sde)))
+    return docs
+
+
+_MIXED_TEMPLATES: list[tuple[str, list[tuple[Callable[[], str], str]]]] = [
+    ("Verified SSN {v} for the member reachable on {v}.",
+     [(gen_ssn, "SDE_11"), (gen_phone, "SDE_82")]),
+    ("Card {v} (exp {v}) was used at the merchant.",
+     [(gen_visa, "SDE_03"), (gen_expiry, "SDE_35")]),
+    ("Wire to routing number {v}, checking account {v}, same day.",
+     [(gen_routing, "SDE_02"), (gen_bank_account, "SDE_02")]),
+    ("Statements go to {v}; the phone on file is {v}.",
+     [(gen_email, "SDE_45"), (gen_phone, "SDE_82")]),
+    ("Amex card {v}, cvv {v}, exp {v} — read back over the phone.",
+     [(gen_amex, "SDE_01"), (gen_cvv, "SDE_36"), (gen_expiry, "SDE_35")]),
+    ("EIN {v} and the merchant id {v} are both on the vendor record.",
+     [(gen_ein, "SDE_81"), (gen_merchant_id, "SDE_84")]),
+    ("Mailing address {v}; DOB {v} confirmed at the same time.",
+     [(gen_street, "SDE_80"), (gen_dob, "SDE_40")]),
+    ("Employee id {v} logged in from {v} to reopen the case.",
+     [(gen_employee_id, "SDE_48"), (gen_ip, "SDE_57")]),
+    ("Passport number {v} and driver's license {v} were both imaged.",
+     [(gen_passport, "SDE_08"), (gen_dl, "SDE_05")]),
+    ("Membership rewards {v} was merged into frequent flyer number {v}.",
+     [(gen_mr_number, "SDE_62"), (gen_ff_number, "SDE_68")]),
+]
+
+
+def mixed_docs(passes: int = 4) -> list[dict]:
+    """Several SDEs in one sentence — where context words interfere."""
+    docs = []
+    for _ in range(passes):
+        for template, makers in _MIXED_TEMPLATES:
+            docs.append(doc_from(template, *[(make(), sde) for make, sde in makers]))
+    return docs
+
+
+# ------------------------------------------------------- tabular / key-value
+
+_ACCT_KEYS = ["account_number", "accountNumber", "ACCOUNT-NUMBER", "acct.no",
+              "Account Number", "acctNo", "account.number"]
+_ROUTE_KEYS = ["routing_number", "routingNumber", "ROUTING-NUMBER", "rtn",
+               "Routing Number", "routing.number"]
+_SSN_KEYS = ["ssn", "SSN", "social_security_number", "socialSecurityNumber", "ss_num"]
+_EMAIL_KEYS = ["email", "email_address", "emailAddress", "E-MAIL", "contact_email"]
+_PHONE_KEYS = ["phone", "phone_number", "phoneNumber", "PHONE-NUMBER", "mobile_number"]
+_CARD_KEYS = ["card_number", "cardNumber", "CARD-NUMBER", "pan", "primary_account_number"]
+
+_TABULAR_COLUMNS: list[tuple[list[str], Callable[[], str], str]] = [
+    (_ACCT_KEYS, gen_bank_account, "SDE_02"),
+    (_ROUTE_KEYS, gen_routing, "SDE_02"),
+    (_SSN_KEYS, gen_ssn, "SDE_11"),
+    (_EMAIL_KEYS, gen_email, "SDE_45"),
+    (_PHONE_KEYS, gen_phone, "SDE_82"),
+    (_CARD_KEYS, gen_visa, "SDE_03"),
+]
+
+
+def _csv_doc(rows: int) -> dict:
+    cols = rng.sample(_TABULAR_COLUMNS, k=rng.randint(2, 4))
+    headers = ["record_id"] + [rng.choice(keys) for keys, _, _ in cols]
+    pieces: list[tuple[str, str | None]] = [(",".join(headers) + "\n", None)]
+    for r in range(rows):
+        pieces.append((f"{80000 + r * 7},", None))
+        for i, (_, make, sde) in enumerate(cols):
+            pieces.append((make(), sde))
+            pieces.append(("," if i < len(cols) - 1 else "\n", None))
+    return build_doc(pieces)
+
+
+def _json_doc() -> dict:
+    cols = rng.sample(_TABULAR_COLUMNS, k=rng.randint(2, 4))
+    pieces: list[tuple[str, str | None]] = [('{"recordId": 88213', None)]
+    for keys, make, sde in cols:
+        pieces.append((f', "{rng.choice(keys)}": "', None))
+        pieces.append((make(), sde))
+        pieces.append(('"', None))
+    pieces.append(("}", None))
+    return build_doc(pieces)
+
+
+def _json_nested_doc() -> dict:
+    keys, make, sde = rng.choice(_TABULAR_COLUMNS)
+    keys2, make2, sde2 = rng.choice(_TABULAR_COLUMNS)
+    pieces: list[tuple[str, str | None]] = [
+        ("{\n  \"cardholder\": {\n    \"" + rng.choice(keys) + "\": \"", None),
+        (make(), sde),
+        ("\",\n    \"" + rng.choice(keys2) + "\": \"", None),
+        (make2(), sde2),
+        ("\"\n  }\n}", None),
+    ]
+    return build_doc(pieces)
+
+
+def _fixed_width_doc(rows: int) -> dict:
+    keys, make, sde = rng.choice(_TABULAR_COLUMNS)
+    header = f"{rng.choice(keys):<22}BALANCE\n"
+    pieces: list[tuple[str, str | None]] = [(header, None)]
+    for _ in range(rows):
+        value = make()
+        pieces.append((value, sde))
+        pieces.append((" " * max(1, 22 - len(value)) + f"{rng.randint(10, 9999)}.{rng.randint(0, 99):02d}\n", None))
+    return build_doc(pieces)
+
+
+def tabular_docs() -> list[dict]:
+    """CSV / JSON / fixed-width shapes: the same field, spelled every way.
+
+    Deliberately includes multi-row documents. A header sits one line above row
+    one and many lines above row twenty, so these measure how far a column name
+    actually reaches — the highest-volume silent failure mode for bulk data.
+    """
+    docs = [_csv_doc(rng.randint(3, 12)) for _ in range(24)]
+    docs += [_json_doc() for _ in range(18)]
+    docs += [_json_nested_doc() for _ in range(10)]
+    docs += [_fixed_width_doc(rng.randint(3, 10)) for _ in range(12)]
+    return docs
+
+
+# ------------------------------------------------------- real negatives
+
+_STATIC_NEGATIVES = [
+    "The order shipped on 03/14 and arrived four days later, undamaged.",
+    "Invoice INV-2026-004471 was paid in full before the discount expired.",
+    "Purchase order PO-88213 covers the whole quarter of consumables.",
+    "SKU 8ZZ463-14 is backordered; the replacement part number is 4R3-99201-B.",
+    "We upgraded the appliance to version 10.2.14.3 during the maintenance window.",
+    "Build 2026.07.24.1 shipped to the staging ring on Friday afternoon.",
+    "Release 8.0.1.4 fixed the timeout, and release 8.0.1.5 fixed the retry.",
+    "The product key on the box reads ABCDE-FGHIJ-KLMNO-PQRST-UVWXY.",
+    "Interface MAC 3C:22:FB:8A:11:04 was cloned onto the replacement switch.",
+    "The GLASSES on the shelf were dusty and nobody had claimed them.",
+    "Accounts for BOSSES only, no exceptions, per the posted notice.",
+    "Assess the success of the business unit before the next planning cycle.",
+    "1000S of dollars in projected savings, and the GOOSE still got loose.",
+    "The balance moved from 1,240.55 to 1,318.02 between March and April.",
+    "Rates quoted were 4.25 and 4.50 percent for the two terms on offer.",
+    "The meeting ran 2:00-3:30 and then the room was needed by another team.",
+    "Ticket queue depth was 411 at open and 911 by mid-afternoon, unusually high.",
+    "Suite 300 of the building is empty; the lease runs through 2029.",
+    "Chapter 12 of the handbook covers escalations and Chapter 18 covers refunds.",
+    "The scanner read 000000000 where the barcode was smudged beyond recovery.",
+    "Room 4B, floor 12, badge reader out of service until further notice.",
+    "Our retention window is 84 months, measured from the last statement date.",
+    "The queue processed 1234567 messages overnight without a single retry.",
+    "Nothing in this note is sensitive; it exists to confirm the file was opened.",
+    "The agent documented the call, closed the case, and moved on to the next one.",
+    "Weather delayed the courier, so the packet will be re-sent on Monday morning.",
+]
+
+
+def real_negative_docs(n: int = 60) -> list[dict]:
+    """Documents whose correct output is the text, unchanged.
+
+    Precision is the half nobody checks: with no negatives a detector that
+    fires on everything still scores 1.000 recall and looks fine.
+    """
+    def bad_luhn_16() -> str:
+        pan = gen_visa()
+        return pan[:-1] + str((int(pan[-1]) + rng.randint(1, 9)) % 10)
+
+    def bad_aba() -> str:
+        d = gen_routing()
+        return d[:-1] + str((int(d[-1]) + rng.randint(1, 9)) % 10)
+
+    def bad_ssn() -> str:
+        kind = rng.choice(["area0", "area666", "area9", "group0", "serial0"])
+        if kind == "area0":
+            return f"000-{rng.randint(1, 99):02d}-{rng.randint(1, 9999):04d}"
+        if kind == "area666":
+            return f"666-{rng.randint(1, 99):02d}-{rng.randint(1, 9999):04d}"
+        if kind == "area9":
+            # Group must also fall outside the ITIN ranges (70-88, 90-92,
+            # 94-99): a 9xx number carrying an ITIN group *is* a valid ITIN, so
+            # labelling it a negative would be a corpus bug, not a detector one.
+            group = rng.choice(list(range(1, 70)) + [89, 93])
+            return f"{rng.randint(900, 999)}-{group:02d}-{rng.randint(1, 9999):04d}"
+        if kind == "group0":
+            return f"{rng.randint(1, 899):03d}-00-{rng.randint(1, 9999):04d}"
+        return f"{rng.randint(1, 899):03d}-{rng.randint(1, 99):02d}-0000"
+
+    templates = [
+        (bad_luhn_16, "The card number the member read back, {v}, failed validation twice."),
+        (bad_luhn_16, "Reference {v} was logged for audit and rejected by the gateway."),
+        (bad_aba, "Routing {v} failed the checksum, so the wire was returned."),
+        (bad_aba, "The bank rejected routing number {v} as structurally invalid."),
+        (bad_ssn, "ssn {v} was rejected: it violates the SSA allocation rules."),
+        (bad_ssn, "The social security number {v} on the form cannot exist."),
+    ]
+    docs = [{"text": t, "entities": []} for t in _STATIC_NEGATIVES]
+    for i in range(n):
+        make, template = templates[i % len(templates)]
+        docs.append({"text": template.replace("{v}", make()), "entities": []})
+    return docs
+
+
+# ------------------------------------------------------- ML-only coverage
+
+_ML_SPEC: list[CoverageSpec] = [
+    ("SDE_55", lambda: rng.choice([
+        "Marcus Whitfield", "Priya Raghunathan", "Elena Duarte", "Tomas Bergstrom",
+        "Ngozi Adeyemi", "Colin O'Rourke", "Hana Sato", "Rafael Mendez-Ortiz",
+    ]), [
+        "Cardmember {v} called about a duplicate charge on the June statement.",
+        "Please have {v} call the fraud team back before Friday.",
+        "Name: {v}",
+        "The authorized user on the account is {v}, added last spring.",
+        "{v} disputed the annual fee and asked for a supervisor.",
+        "Escalation accepted on behalf of {v} by the servicing desk.",
+    ]),
+    ("SDE_80", gen_street, [
+        "The member relocated to {v} and asked for the card to follow.",
+        "Delivery was attempted at {v} but nobody was home.",
+        "Correspondence should go to {v} from now on.",
+    ]),
+    ("SDE_49", lambda: rng.choice([
+        "Northwind Logistics", "Halcyon Dental Group", "Bramble & Vine Catering",
+        "Meridian Freight Partners", "Cobalt Ridge Analytics", "Fairmount Tool Works",
+    ]), [
+        "The member is employed by {v} and paid twice a month.",
+        "Employer on the application is listed as {v}.",
+        "Invoices are issued in the name of {v} for tax purposes.",
+        "She has worked at {v} since 2019.",
+    ]),
+    ("SDE_25", lambda: rng.choice([
+        "type 2 diabetes", "a herniated disc", "stage 2 breast cancer",
+        "an anxiety disorder", "chronic kidney disease", "a torn rotator cuff",
+    ]), [
+        "The member explained the delay was caused by {v} and a long recovery.",
+        "Hardship request cites {v} as the reason for the missed payment.",
+        "Medical documentation confirms {v}, per the attached letter.",
+        "He is being treated for {v} and asked about the payment holiday.",
+    ]),
+    ("SDE_13", lambda: rng.choice([
+        "fingerprint", "voiceprint", "retina scan", "facial recognition template",
+        "palm vein scan", "iris template",
+    ]), [
+        "The member enrolled a {v} for phone authentication last month.",
+        "Authentication failed because the stored {v} no longer matched.",
+        "We removed the {v} from the profile at the member's request.",
+    ]),
+    ("SDE_66", lambda: rng.choice([
+        "registered nurse", "structural engineer", "line cook", "airline pilot",
+        "veterinary technician", "high school teacher", "long-haul truck driver",
+    ]), [
+        "She works as a {v} and travels most weeks of the month.",
+        "Occupation on the application is {v}.",
+        "He described himself as a {v} when we asked about income stability.",
+    ]),
+    ("SDE_64", lambda: rng.choice([
+        "Delgado", "Kowalczyk", "Abernathy", "Nakamura", "Fitzgerald", "Oyelaran",
+    ]), [
+        "She gave her mother's maiden name as {v} to pass verification.",
+        "The maiden name on the profile reads {v} rather than the married name.",
+        "Verification used the mother's maiden name, {v}, and it matched.",
+    ]),
+    ("SDE_46", lambda: rng.choice([
+        "Daniel Ruiz", "Aunt Miriam Hollis", "her brother Kwame Boateng",
+        "Sofia Lindqvist", "his neighbour Arthur Penrose",
+    ]), [
+        "Emergency contact is {v}, reachable in the evenings.",
+        "In an emergency we should call {v} first.",
+        "The file lists {v} as the person to notify.",
+    ]),
+    ("SDE_77", lambda: rng.choice([
+        "@m.rivera_az", "instagram.com/hollis.builds", "twitter.com/nwlogistics",
+        "@bergstrom_t", "linkedin.com/in/elenaduarte",
+    ]), [
+        "The merchant advertises the promotion on {v} every Thursday.",
+        "Her social profile is {v} and the photo matches the ID.",
+        "We found the same complaint posted at {v} last week.",
+    ]),
+    ("SDE_85", lambda: rng.choice([
+        "mrivera88", "t.bergstrom", "hollis_builds", "nadeyemi2", "duarte.e",
+    ]), [
+        "The member logs in as {v} on the servicing portal.",
+        "Username {v} was locked after five failed attempts.",
+        "We reset the account for {v} and sent the confirmation.",
+    ]),
+    ("SDE_83", lambda: rng.choice([
+        "XR7QP2", "H4KJ9M", "QZ8T1B", "MN3VD7", "K2LPX9",
+    ]), [
+        "The record locator {v} covers both legs of the itinerary.",
+        "Booking reference {v} was cancelled and rebooked the same day.",
+        "Ticket record {v} shows the fare difference charged to the card.",
+    ]),
+]
+
+
+def ml_coverage_docs(passes: int = 3) -> list[dict]:
+    """Gold positives for the ten ML-only SDEs, plus the ML street-address arm."""
+    docs: list[dict] = []
+    for sde, make, templates in _ML_SPEC:
+        for i in range(len(templates) * passes):
+            docs.append(doc_from(templates[i % len(templates)], (make(), sde)))
+    return docs
+
+
+# ------------------------------------------------------- multi-window corpus
+
+_MW_FILLER = [
+    "The agent reviewed the servicing history before returning the call.",
+    "Nothing in the transaction pattern suggested a compromised account.",
+    "A courtesy credit was applied and the member accepted the outcome.",
+    "The merchant confirmed the goods were delivered on the promised date.",
+    "Documentation was requested and the case was left open pending reply.",
+    "Payment posted overnight and the balance now reflects the adjustment.",
+    "The team lead approved the exception after checking the tenure rules.",
+    "Statement images were retrieved from the archive without difficulty.",
+    "The member has held the product since the original launch offer.",
+    "No prior disputes appear on the account within the retention window.",
+    "The call was recorded and the recording is retained under policy.",
+    "An interim response was sent while the merchant investigation runs.",
+    "Fees were reversed as a one-time gesture and noted in the file.",
+    "The travel benefit was explained in full and the member was satisfied.",
+    "A follow-up task was created for the servicing queue next week.",
+    "The address change was verified through the usual two-step process.",
+    "Autopay remains active and the next draft is scheduled as normal.",
+    "The supplementary card was cancelled at the primary member's request.",
+    "Reward points were credited manually after the batch job failed.",
+    "The compliance reviewer signed off without requesting further evidence.",
+    "Correspondence preferences were updated to paperless on the same call.",
+    "The credit line review completed and no change was recommended.",
+    "A replacement was dispatched by courier with signature on delivery.",
+    "The member asked for a written summary and one was posted the same day.",
+]
+
+_MW_PAD_WORDS = ["the", "case", "note", "was", "reviewed", "again", "and",
+                 "filed", "for", "audit"]
+
+
+def _mw_entity_pool() -> list[tuple[str, str, str]]:
+    """(value, sde, lead-in) triples for the rotating interior slots.
+
+    Every lead-in carries the recognizer's own context word. This corpus
+    isolates one variable — where the window boundary falls — so an entity that
+    a context-required recognizer could never fire on would report a context
+    gap as a chunking gap. The context arms are measured in
+    ``corpus_coverage.jsonl``, at full strength, on their own.
+    """
+    return [
+        (gen_street(), "SDE_80", "Mailing address "),
+        (rng.choice(["Northwind Logistics", "Meridian Freight Partners",
+                     "Halcyon Dental Group"]), "SDE_49", "The employer of record is "),
+        (gen_ssn(), "SDE_11", "Verified SSN "),
+        (gen_amex(), "SDE_01", "Charged to Amex card "),
+        (gen_email(), "SDE_45", "Statements email to "),
+        (gen_phone(), "SDE_82", "Best contact phone is "),
+        (gen_routing(), "SDE_02", "Wire routing number "),
+    ]
+
+
+def _mw_units(pad: int) -> list[tuple[str, str | None]]:
+    """Pieces for one long document, entities at deliberate positions.
+
+    The head, the tail and every second interior slot carry the *same* person
+    name. Position is then the only variable between them, so "recall at the
+    end of a 2400-word document" is a comparison rather than an anecdote — a
+    different SDE at each end would confound placement with label difficulty.
+
+    ``pad`` filler words go *after* the head entity, never before it: the pad
+    exists to slide the window seams, and a document whose first entity sits
+    ninety words in has stopped testing the start of the document.
+    """
+    pool = _mw_entity_pool()
+    name = rng.choice(["Marcus Whitfield", "Priya Raghunathan", "Elena Duarte",
+                       "Tomas Bergstrom", "Ngozi Adeyemi"])
+
+    pieces: list[tuple[str, str | None]] = [("Case opened for ", None),
+                                            (name, "SDE_55"),
+                                            (". ", None)]
+    if pad:
+        filler = " ".join(_MW_PAD_WORDS[j % len(_MW_PAD_WORDS)] for j in range(pad))
+        pieces.append((filler + ". ", None))
+    for slot in range(26):
+        # Irregular spacing on purpose: with a fixed stride every window seam
+        # sits at the same offset inside the entity cycle, so one leading pad
+        # can only ever cut one entity. Jitter decorrelates the seams.
+        for _ in range(rng.randint(5, 11)):
+            pieces.append((rng.choice(_MW_FILLER) + " ", None))
+        if slot % 2 == 0:
+            pieces.append(("The file repeatedly names ", None))
+            pieces.append((name, "SDE_55"))
+            pieces.append((" in the narrative. ", None))
+        else:
+            value, sde, lead = pool[(slot // 2) % len(pool)]
+            pieces.append((rng.choice([
+                "Recorded during the call. ", "Also captured in the note. ",
+                "Confirmed by the member. ", "Re-read from the file. ",
+            ]) + lead, None))
+            pieces.append((value, sde))
+            pieces.append((". ", None))
+    pieces.append(("Closing entry filed by ", None))
+    pieces.append((name, "SDE_55"))
+    return pieces
+
+
+def _word_span(entity: dict, starts: list[int], ends: list[int]) -> tuple[int, int]:
+    """Inclusive word-index range covered by an entity's char span.
+
+    Bisected, not scanned: the pad sweep asks this ~34 000 times per document
+    and a linear scan over 2 700 words made generation minutes rather than
+    seconds.
+    """
+    first = bisect_right(ends, entity["start"])
+    last = bisect_left(starts, entity["end"]) - 1
+    return first, last
+
+
+def multiwindow_docs(n: int = 10, *, max_pad: int = 120) -> list[dict]:
+    """Documents of 2000+ words with entities placed against real window seams.
+
+    Boundaries are computed with the production chunker and the production
+    tokenizer, never guessed: a corpus that assumed where the seam falls would
+    stop testing the seam the moment ``max_chunk_tokens`` changed. The leading
+    pad is swept until at least two gold entities are cut by a window edge.
+    """
+    from amex_pii_redactor.config import RedactorConfig
+    from amex_pii_redactor.ml.chunking import chunk_words
+    from amex_pii_redactor.ml.labels import ML_LABELS
+    from amex_pii_redactor.ml.prompt import MAX_SEQ_LEN, build_prompt
+    from amex_pii_redactor.ml.session import resolve_model_files
+    from amex_pii_redactor.ml.splitter import split_words
+    from amex_pii_redactor.ml.tokenizer import GlinerTokenizer
+
+    cfg = RedactorConfig()
+    _, tok_path = resolve_model_files(cfg)
+    tok = GlinerTokenizer(tok_path)
+    prompt_cost = tok.count_total(build_prompt(list(ML_LABELS)))
+    budget = min(cfg.max_chunk_tokens, MAX_SEQ_LEN - 2 - prompt_cost)
+    overlap = cfg.chunk_overlap_words
+
+    # A subtoken count is position-independent for this tokenizer (Metaspace
+    # with prepend_scheme="always"), so the pad sweep can re-tokenize the same
+    # filler sentence 120 times or look it up once. Same numbers, ~20x less
+    # generation time.
+    per_word: dict[str, int] = {}
+
+    def analyse(doc: dict) -> tuple[list, list[tuple[int, int]], int]:
+        words = split_words(doc["text"])
+        unseen = sorted({w.text for w in words} - per_word.keys())
+        if unseen:
+            per_word.update(zip(unseen, tok.count_tokens_per_word(unseen)))
+        counts = [per_word[w.text] for w in words]
+        windows = list(chunk_words(counts, budget, overlap))
+        seams = {e for _, e in windows if e < len(words)}
+        starts = [w.start for w in words]
+        ends = [w.end for w in words]
+        straddling = 0
+        for ent in doc["entities"]:
+            lo, hi = _word_span(ent, starts, ends)
+            straddling += any(lo < s <= hi for s in seams)
+        return words, windows, straddling
+
+    docs: list[dict] = []
+    for i in range(n):
+        # One draw per document: the pad sweep must not re-roll the content,
+        # or every pad would be comparing a different document.
+        state = rng.getstate()
+        best: tuple[int, int, dict, list[tuple[int, int]], int] | None = None
+        for pad in range(max_pad):
+            rng.setstate(state)
+            doc = build_doc(_mw_units(pad))
+            words, windows, straddling = analyse(doc)
+            if best is None or straddling > best[0]:
+                best = (straddling, pad, doc, windows, len(words))
+            if straddling >= 3:
+                break
+        assert best is not None
+        straddling, pad, doc, windows, n_words = best
+        if straddling == 0:
+            raise RuntimeError(
+                f"doc {i}: no gold entity straddles a window seam after {max_pad} pads"
+            )
+        doc["meta"] = {
+            "kind": "multiwindow",
+            "pad_words": pad,
+            "model_words": n_words,
+            "prose_words": len(doc["text"].split()),
+            "windows": [list(w) for w in windows],
+            "straddling_entities": straddling,
+        }
+        docs.append(doc)
+    return docs
+
+
+# ------------------------------------------------------------- writing
+
+def _write(name: str, docs: Iterable[dict]) -> None:
+    path = OUT_DIR / name
+    docs = list(docs)
+    with path.open("w", encoding="utf-8") as fh:
+        for d in docs:
+            fh.write(json.dumps(d, ensure_ascii=False) + "\n")
+    n_ents = sum(len(d["entities"]) for d in docs)
+    sdes = {e["sde_id"] for d in docs for e in d["entities"]}
+    print(f"{name}: {len(docs)} docs, {n_ents} entities, {len(sdes)} SDEs")
+
+
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    corpora = {
+    # Frozen corpora FIRST and from the original seed — their F1 floors are
+    # regression locks, so a byte-identical regeneration is the contract.
+    legacy = {
         "corpus_structured.jsonl": structured_docs() + negative_docs() + ocr_negative_docs(),
         "corpus_ml.jsonl": ml_docs(),
         "corpus_messy.jsonl": messy_docs(),
         "corpus_ocr.jsonl": ocr_docs(),
     }
-    for name, docs in corpora.items():
-        path = OUT_DIR / name
-        with path.open("w", encoding="utf-8") as fh:
-            for d in docs:
-                fh.write(json.dumps(d, ensure_ascii=False) + "\n")
-        n_ents = sum(len(d["entities"]) for d in docs)
-        print(f"{name}: {len(docs)} docs, {n_ents} entities")
+    for name, docs in legacy.items():
+        _write(name, docs)
+
+    rng.seed(V2_SEED)
+    _write("corpus_coverage.jsonl", coverage_docs() + mixed_docs())
+    _write("corpus_tabular.jsonl", tabular_docs())
+    _write("corpus_negatives.jsonl", real_negative_docs())
+    _write("corpus_ocr_hard.jsonl", ocr_docs(90, protect_edges=False))
+    _write("corpus_ml_coverage.jsonl", ml_coverage_docs())
+    _write("corpus_multiwindow.jsonl", multiwindow_docs())
 
 
 if __name__ == "__main__":

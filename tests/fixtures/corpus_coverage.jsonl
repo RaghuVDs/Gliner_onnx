@@ -1,0 +1,568 @@
+{"text": "Balance transferred to Amex card 379208474220409 at the member's request.", "entities": [{"sde_id": "SDE_01", "start": 33, "end": 48}]}
+{"text": "349736149465063 is the American Express account the caller quoted on the recording.", "entities": [{"sde_id": "SDE_01", "start": 0, "end": 15}]}
+{"text": "Card number: 344066842182707. Statement mailed to the address on file.", "entities": [{"sde_id": "SDE_01", "start": 13, "end": 28}]}
+{"text": "We reissued the plastic; the old amex number was 343429820687819, now closed.", "entities": [{"sde_id": "SDE_01", "start": 49, "end": 64}]}
+{"text": "Charge posted to card 340827722589434 — merchant credit still pending.", "entities": [{"sde_id": "SDE_01", "start": 22, "end": 37}]}
+{"text": "Per the dispute form the card number is 371617525144996, opened in 2019.", "entities": [{"sde_id": "SDE_01", "start": 40, "end": 55}]}
+{"text": "Balance transferred to Amex card 378477071756674 at the member's request.", "entities": [{"sde_id": "SDE_01", "start": 33, "end": 48}]}
+{"text": "377018115817238 is the American Express account the caller quoted on the recording.", "entities": [{"sde_id": "SDE_01", "start": 0, "end": 15}]}
+{"text": "Card number: 379749013464784. Statement mailed to the address on file.", "entities": [{"sde_id": "SDE_01", "start": 13, "end": 28}]}
+{"text": "We reissued the plastic; the old amex number was 374421777015781, now closed.", "entities": [{"sde_id": "SDE_01", "start": 49, "end": 64}]}
+{"text": "Charge posted to card 373989253849692 — merchant credit still pending.", "entities": [{"sde_id": "SDE_01", "start": 22, "end": 37}]}
+{"text": "Per the dispute form the card number is 340991842169475, opened in 2019.", "entities": [{"sde_id": "SDE_01", "start": 40, "end": 55}]}
+{"text": "Balance transferred to Amex card 378040185220621 at the member's request.", "entities": [{"sde_id": "SDE_01", "start": 33, "end": 48}]}
+{"text": "343368178534225 is the American Express account the caller quoted on the recording.", "entities": [{"sde_id": "SDE_01", "start": 0, "end": 15}]}
+{"text": "Card number: 346668969249827. Statement mailed to the address on file.", "entities": [{"sde_id": "SDE_01", "start": 13, "end": 28}]}
+{"text": "We reissued the plastic; the old amex number was 345167806601861, now closed.", "entities": [{"sde_id": "SDE_01", "start": 49, "end": 64}]}
+{"text": "Charge posted to card 349337136480171 — merchant credit still pending.", "entities": [{"sde_id": "SDE_01", "start": 22, "end": 37}]}
+{"text": "Per the dispute form the card number is 341768048864276, opened in 2019.", "entities": [{"sde_id": "SDE_01", "start": 40, "end": 55}]}
+{"text": "Member quoted the Amex ending in 1403 on the recorded line.", "entities": [{"sde_id": "SDE_01", "start": 33, "end": 37}]}
+{"text": "Refund goes back to the card ending in 6903.", "entities": [{"sde_id": "SDE_01", "start": 39, "end": 43}]}
+{"text": "American Express ending in 2767 was the card used at the hotel.", "entities": [{"sde_id": "SDE_01", "start": 27, "end": 31}]}
+{"text": "Member quoted the Amex ending in 8034 on the recorded line.", "entities": [{"sde_id": "SDE_01", "start": 33, "end": 37}]}
+{"text": "Refund goes back to the card ending in 7235.", "entities": [{"sde_id": "SDE_01", "start": 39, "end": 43}]}
+{"text": "American Express ending in 5057 was the card used at the hotel.", "entities": [{"sde_id": "SDE_01", "start": 27, "end": 31}]}
+{"text": "Member quoted the Amex ending in 6501 on the recorded line.", "entities": [{"sde_id": "SDE_01", "start": 33, "end": 37}]}
+{"text": "Refund goes back to the card ending in 5310.", "entities": [{"sde_id": "SDE_01", "start": 39, "end": 43}]}
+{"text": "American Express ending in 5161 was the card used at the hotel.", "entities": [{"sde_id": "SDE_01", "start": 27, "end": 31}]}
+{"text": "Payment made with Visa 4540062741908411; the cycle closed current.", "entities": [{"sde_id": "SDE_03", "start": 23, "end": 39}]}
+{"text": "The backup card on file is 4852082315198647 and it has not been used.", "entities": [{"sde_id": "SDE_03", "start": 27, "end": 43}]}
+{"text": "4417477271615584 was the card the merchant captured at the terminal.", "entities": [{"sde_id": "SDE_03", "start": 0, "end": 16}]}
+{"text": "Card no 4960095831203260 declined twice before the third attempt cleared.", "entities": [{"sde_id": "SDE_03", "start": 8, "end": 24}]}
+{"text": "Alternate payment card: 4843679633867795. Member asked us to keep it on file.", "entities": [{"sde_id": "SDE_03", "start": 24, "end": 40}]}
+{"text": "Chargeback opened against Visa card 4550005580730955 for the June charge.", "entities": [{"sde_id": "SDE_03", "start": 36, "end": 52}]}
+{"text": "Payment made with Visa 4850504869374003; the cycle closed current.", "entities": [{"sde_id": "SDE_03", "start": 23, "end": 39}]}
+{"text": "The backup card on file is 4626785798211720 and it has not been used.", "entities": [{"sde_id": "SDE_03", "start": 27, "end": 43}]}
+{"text": "4031619885419566 was the card the merchant captured at the terminal.", "entities": [{"sde_id": "SDE_03", "start": 0, "end": 16}]}
+{"text": "Card no 4662044218878089 declined twice before the third attempt cleared.", "entities": [{"sde_id": "SDE_03", "start": 8, "end": 24}]}
+{"text": "Alternate payment card: 4729952302086313. Member asked us to keep it on file.", "entities": [{"sde_id": "SDE_03", "start": 24, "end": 40}]}
+{"text": "Chargeback opened against Visa card 4109855133376821 for the June charge.", "entities": [{"sde_id": "SDE_03", "start": 36, "end": 52}]}
+{"text": "Payment made with Visa 4139478269626507; the cycle closed current.", "entities": [{"sde_id": "SDE_03", "start": 23, "end": 39}]}
+{"text": "The backup card on file is 4282129719754796 and it has not been used.", "entities": [{"sde_id": "SDE_03", "start": 27, "end": 43}]}
+{"text": "4262252944817875 was the card the merchant captured at the terminal.", "entities": [{"sde_id": "SDE_03", "start": 0, "end": 16}]}
+{"text": "Card no 4169525442409079 declined twice before the third attempt cleared.", "entities": [{"sde_id": "SDE_03", "start": 8, "end": 24}]}
+{"text": "Alternate payment card: 4592412791813655. Member asked us to keep it on file.", "entities": [{"sde_id": "SDE_03", "start": 24, "end": 40}]}
+{"text": "Chargeback opened against Visa card 4702712773947745 for the June charge.", "entities": [{"sde_id": "SDE_03", "start": 36, "end": 52}]}
+{"text": "Mastercard 5411278402737013 was added as the autopay funding source.", "entities": [{"sde_id": "SDE_03", "start": 11, "end": 27}]}
+{"text": "Refund routed to card 5516613604258745 within five business days.", "entities": [{"sde_id": "SDE_03", "start": 22, "end": 38}]}
+{"text": "The member's other card, 5340565478669062, is issued by a partner bank.", "entities": [{"sde_id": "SDE_03", "start": 25, "end": 41}]}
+{"text": "Card 5336723029912558 is the one the fraud alert fired on.", "entities": [{"sde_id": "SDE_03", "start": 5, "end": 21}]}
+{"text": "Mastercard 5483279337161140 was added as the autopay funding source.", "entities": [{"sde_id": "SDE_03", "start": 11, "end": 27}]}
+{"text": "Refund routed to card 5171972232979627 within five business days.", "entities": [{"sde_id": "SDE_03", "start": 22, "end": 38}]}
+{"text": "The member's other card, 5236245452528983, is issued by a partner bank.", "entities": [{"sde_id": "SDE_03", "start": 25, "end": 41}]}
+{"text": "Card 5318053786896733 is the one the fraud alert fired on.", "entities": [{"sde_id": "SDE_03", "start": 5, "end": 21}]}
+{"text": "Mastercard 5387841310351746 was added as the autopay funding source.", "entities": [{"sde_id": "SDE_03", "start": 11, "end": 27}]}
+{"text": "Refund routed to card 5505622290746155 within five business days.", "entities": [{"sde_id": "SDE_03", "start": 22, "end": 38}]}
+{"text": "The member's other card, 5133560612532541, is issued by a partner bank.", "entities": [{"sde_id": "SDE_03", "start": 25, "end": 41}]}
+{"text": "Card 5333220320395164 is the one the fraud alert fired on.", "entities": [{"sde_id": "SDE_03", "start": 5, "end": 21}]}
+{"text": "Visa ending in 3476 covered the balance transfer.", "entities": [{"sde_id": "SDE_03", "start": 15, "end": 19}]}
+{"text": "Mastercard ending in 8957 is the funding account of record.", "entities": [{"sde_id": "SDE_03", "start": 21, "end": 25}]}
+{"text": "Visa ending in 1450 covered the balance transfer.", "entities": [{"sde_id": "SDE_03", "start": 15, "end": 19}]}
+{"text": "Mastercard ending in 7715 is the funding account of record.", "entities": [{"sde_id": "SDE_03", "start": 21, "end": 25}]}
+{"text": "Visa ending in 9166 covered the balance transfer.", "entities": [{"sde_id": "SDE_03", "start": 15, "end": 19}]}
+{"text": "Mastercard ending in 4482 is the funding account of record.", "entities": [{"sde_id": "SDE_03", "start": 21, "end": 25}]}
+{"text": "Wire instructions list routing number 228721352 for the receiving bank.", "entities": [{"sde_id": "SDE_02", "start": 38, "end": 47}]}
+{"text": "ABA 016561821 was keyed by the branch and then corrected.", "entities": [{"sde_id": "SDE_02", "start": 4, "end": 13}]}
+{"text": "The ACH debit will use routing 240222981 on the first of the month.", "entities": [{"sde_id": "SDE_02", "start": 31, "end": 40}]}
+{"text": "267637313 is the transit number printed on the voided check.", "entities": [{"sde_id": "SDE_02", "start": 0, "end": 9}]}
+{"text": "Bank routing number 294455319; account details follow on the next line.", "entities": [{"sde_id": "SDE_02", "start": 20, "end": 29}]}
+{"text": "Set up the wire with rtn 093091806 and confirm by phone before release.", "entities": [{"sde_id": "SDE_02", "start": 25, "end": 34}]}
+{"text": "Wire instructions list routing number 322042898 for the receiving bank.", "entities": [{"sde_id": "SDE_02", "start": 38, "end": 47}]}
+{"text": "ABA 238337765 was keyed by the branch and then corrected.", "entities": [{"sde_id": "SDE_02", "start": 4, "end": 13}]}
+{"text": "The ACH debit will use routing 010537547 on the first of the month.", "entities": [{"sde_id": "SDE_02", "start": 31, "end": 40}]}
+{"text": "610286078 is the transit number printed on the voided check.", "entities": [{"sde_id": "SDE_02", "start": 0, "end": 9}]}
+{"text": "Bank routing number 684635312; account details follow on the next line.", "entities": [{"sde_id": "SDE_02", "start": 20, "end": 29}]}
+{"text": "Set up the wire with rtn 257474081 and confirm by phone before release.", "entities": [{"sde_id": "SDE_02", "start": 25, "end": 34}]}
+{"text": "Wire instructions list routing number 014964158 for the receiving bank.", "entities": [{"sde_id": "SDE_02", "start": 38, "end": 47}]}
+{"text": "ABA 714688750 was keyed by the branch and then corrected.", "entities": [{"sde_id": "SDE_02", "start": 4, "end": 13}]}
+{"text": "The ACH debit will use routing 301121332 on the first of the month.", "entities": [{"sde_id": "SDE_02", "start": 31, "end": 40}]}
+{"text": "686338633 is the transit number printed on the voided check.", "entities": [{"sde_id": "SDE_02", "start": 0, "end": 9}]}
+{"text": "Bank routing number 634161823; account details follow on the next line.", "entities": [{"sde_id": "SDE_02", "start": 20, "end": 29}]}
+{"text": "Set up the wire with rtn 678791149 and confirm by phone before release.", "entities": [{"sde_id": "SDE_02", "start": 25, "end": 34}]}
+{"text": "Please debit checking account 60681927016 for the scheduled payment.", "entities": [{"sde_id": "SDE_02", "start": 30, "end": 41}]}
+{"text": "Savings account 973932824663 is where the refund should land.", "entities": [{"sde_id": "SDE_02", "start": 16, "end": 28}]}
+{"text": "The deposit account number is 733119027320, per the enrollment form.", "entities": [{"sde_id": "SDE_02", "start": 30, "end": 42}]}
+{"text": "acct no 472406794209 was closed by the bank last quarter.", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 20}]}
+{"text": "Bank account 86306166 shows a returned item from Tuesday.", "entities": [{"sde_id": "SDE_02", "start": 13, "end": 21}]}
+{"text": "Account number 77116099019 appears on the direct debit mandate.", "entities": [{"sde_id": "SDE_02", "start": 15, "end": 26}]}
+{"text": "Please debit checking account 34837937568 for the scheduled payment.", "entities": [{"sde_id": "SDE_02", "start": 30, "end": 41}]}
+{"text": "Savings account 3989296692 is where the refund should land.", "entities": [{"sde_id": "SDE_02", "start": 16, "end": 26}]}
+{"text": "The deposit account number is 0285881655, per the enrollment form.", "entities": [{"sde_id": "SDE_02", "start": 30, "end": 40}]}
+{"text": "acct no 94236369 was closed by the bank last quarter.", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 16}]}
+{"text": "Bank account 1458423353 shows a returned item from Tuesday.", "entities": [{"sde_id": "SDE_02", "start": 13, "end": 23}]}
+{"text": "Account number 927855857 appears on the direct debit mandate.", "entities": [{"sde_id": "SDE_02", "start": 15, "end": 24}]}
+{"text": "Please debit checking account 95037772 for the scheduled payment.", "entities": [{"sde_id": "SDE_02", "start": 30, "end": 38}]}
+{"text": "Savings account 820679594 is where the refund should land.", "entities": [{"sde_id": "SDE_02", "start": 16, "end": 25}]}
+{"text": "The deposit account number is 33040292965, per the enrollment form.", "entities": [{"sde_id": "SDE_02", "start": 30, "end": 41}]}
+{"text": "acct no 9830402461 was closed by the bank last quarter.", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 18}]}
+{"text": "Bank account 7292119938 shows a returned item from Tuesday.", "entities": [{"sde_id": "SDE_02", "start": 13, "end": 23}]}
+{"text": "Account number 587734820 appears on the direct debit mandate.", "entities": [{"sde_id": "SDE_02", "start": 15, "end": 24}]}
+{"text": "Security answer: Fenway Park. Identity confirmed on the call.", "entities": [{"sde_id": "SDE_04", "start": 17, "end": 28}]}
+{"text": "The challenge answer is Kirkwood Avenue; the agent verified it against the profile.", "entities": [{"sde_id": "SDE_04", "start": 24, "end": 39}]}
+{"text": "Secret answer was Rosewood Elementary, matching what we hold on file.", "entities": [{"sde_id": "SDE_04", "start": 18, "end": 37}]}
+{"text": "Security answer = a blue Corolla. Case closed with no further action.", "entities": [{"sde_id": "SDE_04", "start": 18, "end": 32}]}
+{"text": "Security answer: a blue Corolla. Identity confirmed on the call.", "entities": [{"sde_id": "SDE_04", "start": 17, "end": 31}]}
+{"text": "The challenge answer is Bandit; the agent verified it against the profile.", "entities": [{"sde_id": "SDE_04", "start": 24, "end": 30}]}
+{"text": "Secret answer was Bakersfield, matching what we hold on file.", "entities": [{"sde_id": "SDE_04", "start": 18, "end": 29}]}
+{"text": "Security answer = Rosewood Elementary. Case closed with no further action.", "entities": [{"sde_id": "SDE_04", "start": 18, "end": 37}]}
+{"text": "Security answer: Mrs Halloran. Identity confirmed on the call.", "entities": [{"sde_id": "SDE_04", "start": 17, "end": 29}]}
+{"text": "The challenge answer is Bandit; the agent verified it against the profile.", "entities": [{"sde_id": "SDE_04", "start": 24, "end": 30}]}
+{"text": "Secret answer was Kirkwood Avenue, matching what we hold on file.", "entities": [{"sde_id": "SDE_04", "start": 18, "end": 33}]}
+{"text": "Security answer = Mrs Halloran. Case closed with no further action.", "entities": [{"sde_id": "SDE_04", "start": 18, "end": 30}]}
+{"text": "Security question: Which street did you grow up on?", "entities": [{"sde_id": "SDE_04", "start": 19, "end": 50}]}
+{"text": "Challenge question: In which city were you born?", "entities": [{"sde_id": "SDE_04", "start": 20, "end": 47}]}
+{"text": "The secret question on the profile is: In which city were you born?", "entities": [{"sde_id": "SDE_04", "start": 39, "end": 66}]}
+{"text": "Security question: What was the name of your first pet?", "entities": [{"sde_id": "SDE_04", "start": 19, "end": 54}]}
+{"text": "Challenge question: What was the name of your first school?", "entities": [{"sde_id": "SDE_04", "start": 20, "end": 58}]}
+{"text": "The secret question on the profile is: In which city were you born?", "entities": [{"sde_id": "SDE_04", "start": 39, "end": 66}]}
+{"text": "Security question: What was the name of your first pet?", "entities": [{"sde_id": "SDE_04", "start": 19, "end": 54}]}
+{"text": "Challenge question: What was the name of your first school?", "entities": [{"sde_id": "SDE_04", "start": 20, "end": 58}]}
+{"text": "The secret question on the profile is: In which city were you born?", "entities": [{"sde_id": "SDE_04", "start": 39, "end": 66}]}
+{"text": "Driver's license 3066848 was presented as identification at the branch.", "entities": [{"sde_id": "SDE_05", "start": 17, "end": 24}]}
+{"text": "DL number A4206221 is on file and expires next spring.", "entities": [{"sde_id": "SDE_05", "start": 10, "end": 18}]}
+{"text": "license no 38289487 matched the name on the account.", "entities": [{"sde_id": "SDE_05", "start": 11, "end": 19}]}
+{"text": "The operator license 4798222 was scanned into the imaging system.", "entities": [{"sde_id": "SDE_05", "start": 21, "end": 28}]}
+{"text": "drivers license J6771296, issued in Texas, verified by the agent.", "entities": [{"sde_id": "SDE_05", "start": 16, "end": 24}]}
+{"text": "We hold a copy of driver license L4400331 in the KYC folder.", "entities": [{"sde_id": "SDE_05", "start": 33, "end": 41}]}
+{"text": "Driver's license K5179242 was presented as identification at the branch.", "entities": [{"sde_id": "SDE_05", "start": 17, "end": 25}]}
+{"text": "DL number AB736885 is on file and expires next spring.", "entities": [{"sde_id": "SDE_05", "start": 10, "end": 18}]}
+{"text": "license no S4377813 matched the name on the account.", "entities": [{"sde_id": "SDE_05", "start": 11, "end": 19}]}
+{"text": "The operator license G6149805 was scanned into the imaging system.", "entities": [{"sde_id": "SDE_05", "start": 21, "end": 29}]}
+{"text": "drivers license 630419237, issued in Texas, verified by the agent.", "entities": [{"sde_id": "SDE_05", "start": 16, "end": 25}]}
+{"text": "We hold a copy of driver license L3049440 in the KYC folder.", "entities": [{"sde_id": "SDE_05", "start": 33, "end": 41}]}
+{"text": "Driver's license L3203881 was presented as identification at the branch.", "entities": [{"sde_id": "SDE_05", "start": 17, "end": 25}]}
+{"text": "DL number JJ705366 is on file and expires next spring.", "entities": [{"sde_id": "SDE_05", "start": 10, "end": 18}]}
+{"text": "license no 3007892 matched the name on the account.", "entities": [{"sde_id": "SDE_05", "start": 11, "end": 18}]}
+{"text": "The operator license Y4473986 was scanned into the imaging system.", "entities": [{"sde_id": "SDE_05", "start": 21, "end": 29}]}
+{"text": "drivers license SV231820, issued in Texas, verified by the agent.", "entities": [{"sde_id": "SDE_05", "start": 16, "end": 24}]}
+{"text": "We hold a copy of driver license N8652934 in the KYC folder.", "entities": [{"sde_id": "SDE_05", "start": 33, "end": 41}]}
+{"text": "Green card number LIN8067668975 was recorded during onboarding.", "entities": [{"sde_id": "SDE_06", "start": 18, "end": 31}]}
+{"text": "USCIS number EAC9088576838 matched the document image.", "entities": [{"sde_id": "SDE_06", "start": 13, "end": 26}]}
+{"text": "alien registration WAC9689234873 captured for the customer file.", "entities": [{"sde_id": "SDE_06", "start": 19, "end": 32}]}
+{"text": "Permanent resident card A575487474 was presented at account opening.", "entities": [{"sde_id": "SDE_06", "start": 24, "end": 34}]}
+{"text": "a-number SRC2744703455 noted by the compliance reviewer.", "entities": [{"sde_id": "SDE_06", "start": 9, "end": 22}]}
+{"text": "resident card A466577730 expires in 2029.", "entities": [{"sde_id": "SDE_06", "start": 14, "end": 24}]}
+{"text": "Green card number SRC5437943398 was recorded during onboarding.", "entities": [{"sde_id": "SDE_06", "start": 18, "end": 31}]}
+{"text": "USCIS number LIN6198188833 matched the document image.", "entities": [{"sde_id": "SDE_06", "start": 13, "end": 26}]}
+{"text": "alien registration EAC1546697733 captured for the customer file.", "entities": [{"sde_id": "SDE_06", "start": 19, "end": 32}]}
+{"text": "Permanent resident card A870234301 was presented at account opening.", "entities": [{"sde_id": "SDE_06", "start": 24, "end": 34}]}
+{"text": "a-number LIN6832244903 noted by the compliance reviewer.", "entities": [{"sde_id": "SDE_06", "start": 9, "end": 22}]}
+{"text": "resident card A649025888 expires in 2029.", "entities": [{"sde_id": "SDE_06", "start": 14, "end": 24}]}
+{"text": "Green card number WAC2173341167 was recorded during onboarding.", "entities": [{"sde_id": "SDE_06", "start": 18, "end": 31}]}
+{"text": "USCIS number WAC6784537889 matched the document image.", "entities": [{"sde_id": "SDE_06", "start": 13, "end": 26}]}
+{"text": "alien registration A481319113 captured for the customer file.", "entities": [{"sde_id": "SDE_06", "start": 19, "end": 29}]}
+{"text": "Permanent resident card A756895798 was presented at account opening.", "entities": [{"sde_id": "SDE_06", "start": 24, "end": 34}]}
+{"text": "a-number A942846771 noted by the compliance reviewer.", "entities": [{"sde_id": "SDE_06", "start": 9, "end": 19}]}
+{"text": "resident card A219119563 expires in 2029.", "entities": [{"sde_id": "SDE_06", "start": 14, "end": 24}]}
+{"text": "National ID GID-2295423 was captured at onboarding.", "entities": [{"sde_id": "SDE_07", "start": 12, "end": 23}]}
+{"text": "The identity card number is USN-1882344, per the scanned document.", "entities": [{"sde_id": "SDE_07", "start": 28, "end": 39}]}
+{"text": "government id USN-1823637 is on file for the beneficial owner.", "entities": [{"sde_id": "SDE_07", "start": 14, "end": 25}]}
+{"text": "national identification USN-3464258 recorded by the branch.", "entities": [{"sde_id": "SDE_07", "start": 24, "end": 35}]}
+{"text": "state id number NID-3780695 matched the address on file.", "entities": [{"sde_id": "SDE_07", "start": 16, "end": 27}]}
+{"text": "Member provided national id GID-7808003 for verification.", "entities": [{"sde_id": "SDE_07", "start": 28, "end": 39}]}
+{"text": "National ID USN-8629415 was captured at onboarding.", "entities": [{"sde_id": "SDE_07", "start": 12, "end": 23}]}
+{"text": "The identity card number is NID-2388725, per the scanned document.", "entities": [{"sde_id": "SDE_07", "start": 28, "end": 39}]}
+{"text": "government id IDC-9080926 is on file for the beneficial owner.", "entities": [{"sde_id": "SDE_07", "start": 14, "end": 25}]}
+{"text": "national identification GID-6142182 recorded by the branch.", "entities": [{"sde_id": "SDE_07", "start": 24, "end": 35}]}
+{"text": "state id number NID-3024929 matched the address on file.", "entities": [{"sde_id": "SDE_07", "start": 16, "end": 27}]}
+{"text": "Member provided national id GID-3342201 for verification.", "entities": [{"sde_id": "SDE_07", "start": 28, "end": 39}]}
+{"text": "National ID IDC-7907669 was captured at onboarding.", "entities": [{"sde_id": "SDE_07", "start": 12, "end": 23}]}
+{"text": "The identity card number is USN-7140029, per the scanned document.", "entities": [{"sde_id": "SDE_07", "start": 28, "end": 39}]}
+{"text": "government id IDC-5269539 is on file for the beneficial owner.", "entities": [{"sde_id": "SDE_07", "start": 14, "end": 25}]}
+{"text": "national identification USN-3511851 recorded by the branch.", "entities": [{"sde_id": "SDE_07", "start": 24, "end": 35}]}
+{"text": "state id number NID-9649753 matched the address on file.", "entities": [{"sde_id": "SDE_07", "start": 16, "end": 27}]}
+{"text": "Member provided national id GID-1255741 for verification.", "entities": [{"sde_id": "SDE_07", "start": 28, "end": 39}]}
+{"text": "Passport number 144786457 expires in 2031.", "entities": [{"sde_id": "SDE_08", "start": 16, "end": 25}]}
+{"text": "passport 576460774 was used to open the account overseas.", "entities": [{"sde_id": "SDE_08", "start": 9, "end": 18}]}
+{"text": "The passport no is 482294484; a copy sits in the imaging folder.", "entities": [{"sde_id": "SDE_08", "start": 19, "end": 28}]}
+{"text": "Travel documents show passport Y77413903 issued in Chicago.", "entities": [{"sde_id": "SDE_08", "start": 31, "end": 40}]}
+{"text": "passport # 358307828 recorded at the branch counter.", "entities": [{"sde_id": "SDE_08", "start": 11, "end": 20}]}
+{"text": "We verified passport number C49035897 against the document image.", "entities": [{"sde_id": "SDE_08", "start": 28, "end": 37}]}
+{"text": "Passport number 488361280 expires in 2031.", "entities": [{"sde_id": "SDE_08", "start": 16, "end": 25}]}
+{"text": "passport 354981600 was used to open the account overseas.", "entities": [{"sde_id": "SDE_08", "start": 9, "end": 18}]}
+{"text": "The passport no is 478101708; a copy sits in the imaging folder.", "entities": [{"sde_id": "SDE_08", "start": 19, "end": 28}]}
+{"text": "Travel documents show passport 593798740 issued in Chicago.", "entities": [{"sde_id": "SDE_08", "start": 31, "end": 40}]}
+{"text": "passport # 450438716 recorded at the branch counter.", "entities": [{"sde_id": "SDE_08", "start": 11, "end": 20}]}
+{"text": "We verified passport number G55934696 against the document image.", "entities": [{"sde_id": "SDE_08", "start": 28, "end": 37}]}
+{"text": "Passport number 574322273 expires in 2031.", "entities": [{"sde_id": "SDE_08", "start": 16, "end": 25}]}
+{"text": "passport B38081835 was used to open the account overseas.", "entities": [{"sde_id": "SDE_08", "start": 9, "end": 18}]}
+{"text": "The passport no is 327913147; a copy sits in the imaging folder.", "entities": [{"sde_id": "SDE_08", "start": 19, "end": 28}]}
+{"text": "Travel documents show passport 339028123 issued in Chicago.", "entities": [{"sde_id": "SDE_08", "start": 31, "end": 40}]}
+{"text": "passport # A14027720 recorded at the branch counter.", "entities": [{"sde_id": "SDE_08", "start": 11, "end": 20}]}
+{"text": "We verified passport number 512613578 against the document image.", "entities": [{"sde_id": "SDE_08", "start": 28, "end": 37}]}
+{"text": "Temporary password: Zephyr-Quill-42 — must be changed at first login.", "entities": [{"sde_id": "SDE_09", "start": 20, "end": 35}]}
+{"text": "passcode = m1dnight_Harbor!, valid for twenty-four hours.", "entities": [{"sde_id": "SDE_09", "start": 11, "end": 27}]}
+{"text": "The member's password is Tr0ub4dor&3 after the reset we ran together.", "entities": [{"sde_id": "SDE_09", "start": 25, "end": 36}]}
+{"text": "passphrase is gr33n-Lantern-77 for the encrypted archive.", "entities": [{"sde_id": "SDE_09", "start": 14, "end": 30}]}
+{"text": "Temporary password: gr33n-Lantern-77 — must be changed at first login.", "entities": [{"sde_id": "SDE_09", "start": 20, "end": 36}]}
+{"text": "passcode = Copper#Kettle9, valid for twenty-four hours.", "entities": [{"sde_id": "SDE_09", "start": 11, "end": 25}]}
+{"text": "The member's password is Copper#Kettle9 after the reset we ran together.", "entities": [{"sde_id": "SDE_09", "start": 25, "end": 39}]}
+{"text": "passphrase is Tr0ub4dor&3 for the encrypted archive.", "entities": [{"sde_id": "SDE_09", "start": 14, "end": 25}]}
+{"text": "Temporary password: Copper#Kettle9 — must be changed at first login.", "entities": [{"sde_id": "SDE_09", "start": 20, "end": 34}]}
+{"text": "passcode = Ph0enix!Summer26, valid for twenty-four hours.", "entities": [{"sde_id": "SDE_09", "start": 11, "end": 27}]}
+{"text": "The member's password is Zephyr-Quill-42 after the reset we ran together.", "entities": [{"sde_id": "SDE_09", "start": 25, "end": 40}]}
+{"text": "passphrase is m1dnight_Harbor! for the encrypted archive.", "entities": [{"sde_id": "SDE_09", "start": 14, "end": 30}]}
+{"text": "The PIN is 5379 for the replacement card.", "entities": [{"sde_id": "SDE_09", "start": 11, "end": 15}]}
+{"text": "pin code: 762052 was mailed separately.", "entities": [{"sde_id": "SDE_09", "start": 10, "end": 16}]}
+{"text": "Member set the pin to a new value; pin is 4333 on the file copy.", "entities": [{"sde_id": "SDE_09", "start": 42, "end": 46}]}
+{"text": "The PIN is 568189 for the replacement card.", "entities": [{"sde_id": "SDE_09", "start": 11, "end": 17}]}
+{"text": "pin code: 780902 was mailed separately.", "entities": [{"sde_id": "SDE_09", "start": 10, "end": 16}]}
+{"text": "Member set the pin to a new value; pin is 442282 on the file copy.", "entities": [{"sde_id": "SDE_09", "start": 42, "end": 48}]}
+{"text": "The PIN is 302562 for the replacement card.", "entities": [{"sde_id": "SDE_09", "start": 11, "end": 17}]}
+{"text": "pin code: 403274 was mailed separately.", "entities": [{"sde_id": "SDE_09", "start": 10, "end": 16}]}
+{"text": "Member set the pin to a new value; pin is 520133 on the file copy.", "entities": [{"sde_id": "SDE_09", "start": 42, "end": 48}]}
+{"text": "Device reported at coordinates -19.5109, 93.1629 when the charge posted.", "entities": [{"sde_id": "SDE_10", "start": 31, "end": 48}]}
+{"text": "gps 21.5106, 1.4961 — the merchant terminal's registered location.", "entities": [{"sde_id": "SDE_10", "start": 4, "end": 19}]}
+{"text": "Last known location -50.8437, -157.6067 came from the mobile app session.", "entities": [{"sde_id": "SDE_10", "start": 20, "end": 39}]}
+{"text": "latitude/longitude -8.8101, -0.3186 recorded by the fraud tool.", "entities": [{"sde_id": "SDE_10", "start": 19, "end": 35}]}
+{"text": "The pin dropped at 69.4819, 156.7098, two blocks from the branch.", "entities": [{"sde_id": "SDE_10", "start": 19, "end": 36}]}
+{"text": "coords 11.1711, 159.8702 were attached to the dispute packet.", "entities": [{"sde_id": "SDE_10", "start": 7, "end": 24}]}
+{"text": "Device reported at coordinates 66.5301, 145.8836 when the charge posted.", "entities": [{"sde_id": "SDE_10", "start": 31, "end": 48}]}
+{"text": "gps -37.7638, -159.9117 — the merchant terminal's registered location.", "entities": [{"sde_id": "SDE_10", "start": 4, "end": 23}]}
+{"text": "Last known location 18.1438, -73.1335 came from the mobile app session.", "entities": [{"sde_id": "SDE_10", "start": 20, "end": 37}]}
+{"text": "latitude/longitude -77.1541, 115.9721 recorded by the fraud tool.", "entities": [{"sde_id": "SDE_10", "start": 19, "end": 37}]}
+{"text": "The pin dropped at -50.6097, -95.3960, two blocks from the branch.", "entities": [{"sde_id": "SDE_10", "start": 19, "end": 37}]}
+{"text": "coords -75.3442, -3.4591 were attached to the dispute packet.", "entities": [{"sde_id": "SDE_10", "start": 7, "end": 24}]}
+{"text": "Device reported at coordinates 40.6415, 69.0592 when the charge posted.", "entities": [{"sde_id": "SDE_10", "start": 31, "end": 47}]}
+{"text": "gps 35.8795, 176.3288 — the merchant terminal's registered location.", "entities": [{"sde_id": "SDE_10", "start": 4, "end": 21}]}
+{"text": "Last known location 37.2006, -47.2654 came from the mobile app session.", "entities": [{"sde_id": "SDE_10", "start": 20, "end": 37}]}
+{"text": "latitude/longitude -0.2440, -95.3987 recorded by the fraud tool.", "entities": [{"sde_id": "SDE_10", "start": 19, "end": 36}]}
+{"text": "The pin dropped at 50.0779, -2.5265, two blocks from the branch.", "entities": [{"sde_id": "SDE_10", "start": 19, "end": 35}]}
+{"text": "coords 52.1504, -133.8872 were attached to the dispute packet.", "entities": [{"sde_id": "SDE_10", "start": 7, "end": 25}]}
+{"text": "SSN 466-34-9722 verified against the credit file.", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
+{"text": "The social security number on the application is 132-81-4341.", "entities": [{"sde_id": "SDE_11", "start": 49, "end": 60}]}
+{"text": "soc sec 660-48-0970 was misheard on the first attempt.", "entities": [{"sde_id": "SDE_11", "start": 8, "end": 19}]}
+{"text": "440-14-2792 is the SSN the member read back to the agent.", "entities": [{"sde_id": "SDE_11", "start": 0, "end": 11}]}
+{"text": "ssn: 664-24-9492", "entities": [{"sde_id": "SDE_11", "start": 5, "end": 16}]}
+{"text": "Taxpayer id 182-07-7178 was supplied with the W-9.", "entities": [{"sde_id": "SDE_11", "start": 12, "end": 23}]}
+{"text": "SSN 575-62-8139 verified against the credit file.", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
+{"text": "The social security number on the application is 794-38-4276.", "entities": [{"sde_id": "SDE_11", "start": 49, "end": 60}]}
+{"text": "soc sec 151-19-3444 was misheard on the first attempt.", "entities": [{"sde_id": "SDE_11", "start": 8, "end": 19}]}
+{"text": "455-68-4289 is the SSN the member read back to the agent.", "entities": [{"sde_id": "SDE_11", "start": 0, "end": 11}]}
+{"text": "ssn: 054-41-2737", "entities": [{"sde_id": "SDE_11", "start": 5, "end": 16}]}
+{"text": "Taxpayer id 163-21-5962 was supplied with the W-9.", "entities": [{"sde_id": "SDE_11", "start": 12, "end": 23}]}
+{"text": "SSN 640-24-9714 verified against the credit file.", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
+{"text": "The social security number on the application is 059-45-9133.", "entities": [{"sde_id": "SDE_11", "start": 49, "end": 60}]}
+{"text": "soc sec 703-85-0024 was misheard on the first attempt.", "entities": [{"sde_id": "SDE_11", "start": 8, "end": 19}]}
+{"text": "597-76-0069 is the SSN the member read back to the agent.", "entities": [{"sde_id": "SDE_11", "start": 0, "end": 11}]}
+{"text": "ssn: 523-54-9270", "entities": [{"sde_id": "SDE_11", "start": 5, "end": 16}]}
+{"text": "Taxpayer id 522-26-5231 was supplied with the W-9.", "entities": [{"sde_id": "SDE_11", "start": 12, "end": 23}]}
+{"text": "Member confirmed the SSN ending in 5986 before we proceeded.", "entities": [{"sde_id": "SDE_11", "start": 35, "end": 39}]}
+{"text": "social security number last four 3381 matched the file.", "entities": [{"sde_id": "SDE_11", "start": 33, "end": 37}]}
+{"text": "Member confirmed the SSN ending in 4424 before we proceeded.", "entities": [{"sde_id": "SDE_11", "start": 35, "end": 39}]}
+{"text": "social security number last four 7075 matched the file.", "entities": [{"sde_id": "SDE_11", "start": 33, "end": 37}]}
+{"text": "Member confirmed the SSN ending in 9864 before we proceeded.", "entities": [{"sde_id": "SDE_11", "start": 35, "end": 39}]}
+{"text": "social security number last four 5417 matched the file.", "entities": [{"sde_id": "SDE_11", "start": 33, "end": 37}]}
+{"text": "Log line captured raw track data: %B5394434354474169^SMITH/JOHN^2808101432948470205?", "entities": [{"sde_id": "SDE_12", "start": 34, "end": 84}]}
+{"text": "The terminal dumped %B4901213669345929^GONZALEZ/MARIA^3006101118059622637? into the debug file.", "entities": [{"sde_id": "SDE_12", "start": 20, "end": 74}]}
+{"text": "%B4685750651595922^GONZALEZ/MARIA^2612101971628930811? was pasted into the ticket by mistake.", "entities": [{"sde_id": "SDE_12", "start": 0, "end": 54}]}
+{"text": "Log line captured raw track data: %B341221704925510^SMITH/JOHN^3010101550049788613?", "entities": [{"sde_id": "SDE_12", "start": 34, "end": 83}]}
+{"text": "The terminal dumped %B376266714786343^OKAFOR/DAVID^3005101166238235527? into the debug file.", "entities": [{"sde_id": "SDE_12", "start": 20, "end": 71}]}
+{"text": "%B5305472636635528^OKAFOR/DAVID^2706101605323857524? was pasted into the ticket by mistake.", "entities": [{"sde_id": "SDE_12", "start": 0, "end": 52}]}
+{"text": "Log line captured raw track data: %B4615216209557496^OKAFOR/DAVID^3010101536500400561?", "entities": [{"sde_id": "SDE_12", "start": 34, "end": 86}]}
+{"text": "The terminal dumped %B5387369755976017^GONZALEZ/MARIA^2805101880287277588? into the debug file.", "entities": [{"sde_id": "SDE_12", "start": 20, "end": 74}]}
+{"text": "%B4060897154257065^CHEN/WEI^2601101720524841102? was pasted into the ticket by mistake.", "entities": [{"sde_id": "SDE_12", "start": 0, "end": 48}]}
+{"text": "Track 2 payload ;4224708083899583=30101013013578953? was found in the merchant log.", "entities": [{"sde_id": "SDE_12", "start": 16, "end": 52}]}
+{"text": "Do not store this: ;4765948327015902=26061011571008600?", "entities": [{"sde_id": "SDE_12", "start": 19, "end": 55}]}
+{"text": "Support attached ;5277242292759050=28061014923603640? to the case notes before we caught it.", "entities": [{"sde_id": "SDE_12", "start": 17, "end": 53}]}
+{"text": "Track 2 payload ;5439116554122329=30071012229379898? was found in the merchant log.", "entities": [{"sde_id": "SDE_12", "start": 16, "end": 52}]}
+{"text": "Do not store this: ;344058402337375=27011017560314123?", "entities": [{"sde_id": "SDE_12", "start": 19, "end": 54}]}
+{"text": "Support attached ;5549096772795089=26101019855468209? to the case notes before we caught it.", "entities": [{"sde_id": "SDE_12", "start": 17, "end": 53}]}
+{"text": "Track 2 payload ;341344243545852=26111013153111680? was found in the merchant log.", "entities": [{"sde_id": "SDE_12", "start": 16, "end": 51}]}
+{"text": "Do not store this: ;5185157607856394=26021016022496529?", "entities": [{"sde_id": "SDE_12", "start": 19, "end": 55}]}
+{"text": "Support attached ;5217332942289997=30041013840427372? to the case notes before we caught it.", "entities": [{"sde_id": "SDE_12", "start": 17, "end": 53}]}
+{"text": "Session id 1c64a510ef3de0a6de4f5d04f199a221 appears in the access log for that timestamp.", "entities": [{"sde_id": "SDE_23", "start": 11, "end": 43}]}
+{"text": "The device id is abd54beb34d4dcf43493a5698a5243d8, per the mobile SDK payload.", "entities": [{"sde_id": "SDE_23", "start": 17, "end": 49}]}
+{"text": "cookie 033c2fc39391dc0c26363cf6085bb337 was set at the start of the journey.", "entities": [{"sde_id": "SDE_23", "start": 7, "end": 39}]}
+{"text": "advertising id b5049d9d2569b165891064e4189bf4f1 tied the two sessions together.", "entities": [{"sde_id": "SDE_23", "start": 15, "end": 47}]}
+{"text": "client id 6a1f97d01ade72627a0b appears on every request in the trace.", "entities": [{"sde_id": "SDE_23", "start": 10, "end": 30}]}
+{"text": "visitor id 6954968257d44f8d80a7e3975a3c2c06 was recorded by the analytics tag.", "entities": [{"sde_id": "SDE_23", "start": 11, "end": 43}]}
+{"text": "Session id 4dd1624ae5bbb7677d3f appears in the access log for that timestamp.", "entities": [{"sde_id": "SDE_23", "start": 11, "end": 31}]}
+{"text": "The device id is 9e7fed1451f1b49e3635f3335fa313b8, per the mobile SDK payload.", "entities": [{"sde_id": "SDE_23", "start": 17, "end": 49}]}
+{"text": "cookie 1b51ea25939975116e24663074a8522c was set at the start of the journey.", "entities": [{"sde_id": "SDE_23", "start": 7, "end": 39}]}
+{"text": "advertising id 2aa28aed06fc13a95450 tied the two sessions together.", "entities": [{"sde_id": "SDE_23", "start": 15, "end": 35}]}
+{"text": "client id 567124fd0bba1bf3709de261 appears on every request in the trace.", "entities": [{"sde_id": "SDE_23", "start": 10, "end": 34}]}
+{"text": "visitor id c712478988eb0e688d6a was recorded by the analytics tag.", "entities": [{"sde_id": "SDE_23", "start": 11, "end": 31}]}
+{"text": "Session id 3612ef3e9b2686f79c68 appears in the access log for that timestamp.", "entities": [{"sde_id": "SDE_23", "start": 11, "end": 31}]}
+{"text": "The device id is a4aa77978471f6a7b69fbe91, per the mobile SDK payload.", "entities": [{"sde_id": "SDE_23", "start": 17, "end": 41}]}
+{"text": "cookie d2a292d8b0c8a7c7d985 was set at the start of the journey.", "entities": [{"sde_id": "SDE_23", "start": 7, "end": 27}]}
+{"text": "advertising id 073b9830de2b8c18ae1eec80 tied the two sessions together.", "entities": [{"sde_id": "SDE_23", "start": 15, "end": 39}]}
+{"text": "client id 73397fd79eed5302167aa00c appears on every request in the trace.", "entities": [{"sde_id": "SDE_23", "start": 10, "end": 34}]}
+{"text": "visitor id 7696de16739849b67b116cf18ecfa6f3 was recorded by the analytics tag.", "entities": [{"sde_id": "SDE_23", "start": 11, "end": 43}]}
+{"text": "Card exp 03-28 — the member asked for an early reissue.", "entities": [{"sde_id": "SDE_35", "start": 9, "end": 14}]}
+{"text": "Expiration date 05/28 is printed on the plastic.", "entities": [{"sde_id": "SDE_35", "start": 16, "end": 21}]}
+{"text": "valid thru 08/2031, per the image on file.", "entities": [{"sde_id": "SDE_35", "start": 11, "end": 18}]}
+{"text": "The card expires 08/27 and renews automatically.", "entities": [{"sde_id": "SDE_35", "start": 17, "end": 22}]}
+{"text": "exp date: 05/2031", "entities": [{"sde_id": "SDE_35", "start": 10, "end": 17}]}
+{"text": "good thru 01/29 according to the terminal receipt.", "entities": [{"sde_id": "SDE_35", "start": 10, "end": 15}]}
+{"text": "Card exp 08/31 — the member asked for an early reissue.", "entities": [{"sde_id": "SDE_35", "start": 9, "end": 14}]}
+{"text": "Expiration date 02/29 is printed on the plastic.", "entities": [{"sde_id": "SDE_35", "start": 16, "end": 21}]}
+{"text": "valid thru 10/2031, per the image on file.", "entities": [{"sde_id": "SDE_35", "start": 11, "end": 18}]}
+{"text": "The card expires 09/2029 and renews automatically.", "entities": [{"sde_id": "SDE_35", "start": 17, "end": 24}]}
+{"text": "exp date: 02/2031", "entities": [{"sde_id": "SDE_35", "start": 10, "end": 17}]}
+{"text": "good thru 12/2032 according to the terminal receipt.", "entities": [{"sde_id": "SDE_35", "start": 10, "end": 17}]}
+{"text": "Card exp 12/2029 — the member asked for an early reissue.", "entities": [{"sde_id": "SDE_35", "start": 9, "end": 16}]}
+{"text": "Expiration date 02/28 is printed on the plastic.", "entities": [{"sde_id": "SDE_35", "start": 16, "end": 21}]}
+{"text": "valid thru 08/2030, per the image on file.", "entities": [{"sde_id": "SDE_35", "start": 11, "end": 18}]}
+{"text": "The card expires 06/2030 and renews automatically.", "entities": [{"sde_id": "SDE_35", "start": 17, "end": 24}]}
+{"text": "exp date: 08/31", "entities": [{"sde_id": "SDE_35", "start": 10, "end": 15}]}
+{"text": "good thru 03/2028 according to the terminal receipt.", "entities": [{"sde_id": "SDE_35", "start": 10, "end": 17}]}
+{"text": "CVV 278 was read back and matched.", "entities": [{"sde_id": "SDE_36", "start": 4, "end": 7}]}
+{"text": "security code 743 entered at the terminal.", "entities": [{"sde_id": "SDE_36", "start": 14, "end": 17}]}
+{"text": "The card verification value is 5358.", "entities": [{"sde_id": "SDE_36", "start": 31, "end": 35}]}
+{"text": "cvc 272 failed on the second attempt.", "entities": [{"sde_id": "SDE_36", "start": 4, "end": 7}]}
+{"text": "verification code 2637 supplied by the member.", "entities": [{"sde_id": "SDE_36", "start": 18, "end": 22}]}
+{"text": "cid 4652 on the front of the Amex plastic.", "entities": [{"sde_id": "SDE_36", "start": 4, "end": 8}]}
+{"text": "CVV 2729 was read back and matched.", "entities": [{"sde_id": "SDE_36", "start": 4, "end": 8}]}
+{"text": "security code 829 entered at the terminal.", "entities": [{"sde_id": "SDE_36", "start": 14, "end": 17}]}
+{"text": "The card verification value is 441.", "entities": [{"sde_id": "SDE_36", "start": 31, "end": 34}]}
+{"text": "cvc 828 failed on the second attempt.", "entities": [{"sde_id": "SDE_36", "start": 4, "end": 7}]}
+{"text": "verification code 8359 supplied by the member.", "entities": [{"sde_id": "SDE_36", "start": 18, "end": 22}]}
+{"text": "cid 643 on the front of the Amex plastic.", "entities": [{"sde_id": "SDE_36", "start": 4, "end": 7}]}
+{"text": "CVV 849 was read back and matched.", "entities": [{"sde_id": "SDE_36", "start": 4, "end": 7}]}
+{"text": "security code 615 entered at the terminal.", "entities": [{"sde_id": "SDE_36", "start": 14, "end": 17}]}
+{"text": "The card verification value is 5372.", "entities": [{"sde_id": "SDE_36", "start": 31, "end": 35}]}
+{"text": "cvc 9751 failed on the second attempt.", "entities": [{"sde_id": "SDE_36", "start": 4, "end": 8}]}
+{"text": "verification code 8068 supplied by the member.", "entities": [{"sde_id": "SDE_36", "start": 18, "end": 22}]}
+{"text": "cid 515 on the front of the Amex plastic.", "entities": [{"sde_id": "SDE_36", "start": 4, "end": 7}]}
+{"text": "DOB 06/18/1956 matched the identity check.", "entities": [{"sde_id": "SDE_40", "start": 4, "end": 14}]}
+{"text": "date of birth 02/24/1988 was corrected on the profile.", "entities": [{"sde_id": "SDE_40", "start": 14, "end": 24}]}
+{"text": "The member was born on 09/03/1973 and qualifies for the senior rate.", "entities": [{"sde_id": "SDE_40", "start": 23, "end": 33}]}
+{"text": "birth date: 01/18/1981", "entities": [{"sde_id": "SDE_40", "start": 12, "end": 22}]}
+{"text": "DOB 10/10/1972 matched the identity check.", "entities": [{"sde_id": "SDE_40", "start": 4, "end": 14}]}
+{"text": "date of birth 04/09/1945 was corrected on the profile.", "entities": [{"sde_id": "SDE_40", "start": 14, "end": 24}]}
+{"text": "The member was born on 04/07/1956 and qualifies for the senior rate.", "entities": [{"sde_id": "SDE_40", "start": 23, "end": 33}]}
+{"text": "birth date: 11/24/1944", "entities": [{"sde_id": "SDE_40", "start": 12, "end": 22}]}
+{"text": "DOB 04/22/1998 matched the identity check.", "entities": [{"sde_id": "SDE_40", "start": 4, "end": 14}]}
+{"text": "date of birth 06/20/2002 was corrected on the profile.", "entities": [{"sde_id": "SDE_40", "start": 14, "end": 24}]}
+{"text": "The member was born on 09/23/1975 and qualifies for the senior rate.", "entities": [{"sde_id": "SDE_40", "start": 23, "end": 33}]}
+{"text": "birth date: 09/01/1987", "entities": [{"sde_id": "SDE_40", "start": 12, "end": 22}]}
+{"text": "Date of birth November 3, 1989 per the passport image.", "entities": [{"sde_id": "SDE_40", "start": 14, "end": 30}]}
+{"text": "born January 15, 2001, per the application.", "entities": [{"sde_id": "SDE_40", "start": 5, "end": 21}]}
+{"text": "Date of birth March 24, 1957 per the passport image.", "entities": [{"sde_id": "SDE_40", "start": 14, "end": 28}]}
+{"text": "born November 9, 2003, per the application.", "entities": [{"sde_id": "SDE_40", "start": 5, "end": 21}]}
+{"text": "Date of birth April 18, 1953 per the passport image.", "entities": [{"sde_id": "SDE_40", "start": 14, "end": 28}]}
+{"text": "born September 16, 2003, per the application.", "entities": [{"sde_id": "SDE_40", "start": 5, "end": 23}]}
+{"text": "Statements go to john.smith47@example.com from next cycle.", "entities": [{"sde_id": "SDE_45", "start": 17, "end": 41}]}
+{"text": "email mrivera23@corpmail.io bounced twice this week.", "entities": [{"sde_id": "SDE_45", "start": 6, "end": 27}]}
+{"text": "Please contact john.smith52@mail.example.org for the supporting documents.", "entities": [{"sde_id": "SDE_45", "start": 15, "end": 44}]}
+{"text": "The member asked us to write to jane_doe40@example.com instead.", "entities": [{"sde_id": "SDE_45", "start": 32, "end": 54}]}
+{"text": "e-mail on file: mrivera51@aexp-test.net", "entities": [{"sde_id": "SDE_45", "start": 16, "end": 39}]}
+{"text": "mrivera43@example.com is the address the confirmation was sent to.", "entities": [{"sde_id": "SDE_45", "start": 0, "end": 21}]}
+{"text": "Statements go to john.smith85@aexp-test.net from next cycle.", "entities": [{"sde_id": "SDE_45", "start": 17, "end": 43}]}
+{"text": "email john.smith21@mail.example.org bounced twice this week.", "entities": [{"sde_id": "SDE_45", "start": 6, "end": 35}]}
+{"text": "Please contact info.desk11@corpmail.io for the supporting documents.", "entities": [{"sde_id": "SDE_45", "start": 15, "end": 38}]}
+{"text": "The member asked us to write to info.desk67@corpmail.io instead.", "entities": [{"sde_id": "SDE_45", "start": 32, "end": 55}]}
+{"text": "e-mail on file: jane_doe82@aexp-test.net", "entities": [{"sde_id": "SDE_45", "start": 16, "end": 40}]}
+{"text": "jane_doe63@aexp-test.net is the address the confirmation was sent to.", "entities": [{"sde_id": "SDE_45", "start": 0, "end": 24}]}
+{"text": "Statements go to mrivera27@aexp-test.net from next cycle.", "entities": [{"sde_id": "SDE_45", "start": 17, "end": 40}]}
+{"text": "email info.desk61@example.com bounced twice this week.", "entities": [{"sde_id": "SDE_45", "start": 6, "end": 29}]}
+{"text": "Please contact a.chen60@example.com for the supporting documents.", "entities": [{"sde_id": "SDE_45", "start": 15, "end": 35}]}
+{"text": "The member asked us to write to john.smith87@example.com instead.", "entities": [{"sde_id": "SDE_45", "start": 32, "end": 56}]}
+{"text": "e-mail on file: a.chen56@corpmail.io", "entities": [{"sde_id": "SDE_45", "start": 16, "end": 36}]}
+{"text": "a.chen25@mail.example.org is the address the confirmation was sent to.", "entities": [{"sde_id": "SDE_45", "start": 0, "end": 25}]}
+{"text": "Employee id 29527439 handled the escalation.", "entities": [{"sde_id": "SDE_48", "start": 12, "end": 20}]}
+{"text": "badge number 14837866 was scanned at the door.", "entities": [{"sde_id": "SDE_48", "start": 13, "end": 21}]}
+{"text": "colleague id 65256067 appears on the audit trail.", "entities": [{"sde_id": "SDE_48", "start": 13, "end": 21}]}
+{"text": "The employee number is 35696045, per the HR record.", "entities": [{"sde_id": "SDE_48", "start": 23, "end": 31}]}
+{"text": "personnel number 88249295 was corrected last month.", "entities": [{"sde_id": "SDE_48", "start": 17, "end": 25}]}
+{"text": "emp id AX7670432 approved the credit.", "entities": [{"sde_id": "SDE_48", "start": 7, "end": 16}]}
+{"text": "Employee id E6381986 handled the escalation.", "entities": [{"sde_id": "SDE_48", "start": 12, "end": 20}]}
+{"text": "badge number AE7457304 was scanned at the door.", "entities": [{"sde_id": "SDE_48", "start": 13, "end": 22}]}
+{"text": "colleague id 10986141 appears on the audit trail.", "entities": [{"sde_id": "SDE_48", "start": 13, "end": 21}]}
+{"text": "The employee number is 84361366, per the HR record.", "entities": [{"sde_id": "SDE_48", "start": 23, "end": 31}]}
+{"text": "personnel number C4641343 was corrected last month.", "entities": [{"sde_id": "SDE_48", "start": 17, "end": 25}]}
+{"text": "emp id 93427551 approved the credit.", "entities": [{"sde_id": "SDE_48", "start": 7, "end": 15}]}
+{"text": "Employee id 30657627 handled the escalation.", "entities": [{"sde_id": "SDE_48", "start": 12, "end": 20}]}
+{"text": "badge number 68225688 was scanned at the door.", "entities": [{"sde_id": "SDE_48", "start": 13, "end": 21}]}
+{"text": "colleague id E2256494 appears on the audit trail.", "entities": [{"sde_id": "SDE_48", "start": 13, "end": 21}]}
+{"text": "The employee number is 14510407, per the HR record.", "entities": [{"sde_id": "SDE_48", "start": 23, "end": 31}]}
+{"text": "personnel number 93443129 was corrected last month.", "entities": [{"sde_id": "SDE_48", "start": 17, "end": 25}]}
+{"text": "emp id 37046083 approved the credit.", "entities": [{"sde_id": "SDE_48", "start": 7, "end": 15}]}
+{"text": "The session came from IP 125.205.224.70 at 09:14 local time.", "entities": [{"sde_id": "SDE_57", "start": 25, "end": 39}]}
+{"text": "server 46.60.119.242 handled the request.", "entities": [{"sde_id": "SDE_57", "start": 7, "end": 20}]}
+{"text": "Member logged in from 87.112.138.25 on an unrecognized device.", "entities": [{"sde_id": "SDE_57", "start": 22, "end": 35}]}
+{"text": "host 60.144.5.17 is inside the corporate subnet.", "entities": [{"sde_id": "SDE_57", "start": 5, "end": 16}]}
+{"text": "ip address 3.131.199.36 was blocked after the third failure.", "entities": [{"sde_id": "SDE_57", "start": 11, "end": 23}]}
+{"text": "gateway 158.31.60.195 shows in the firewall log.", "entities": [{"sde_id": "SDE_57", "start": 8, "end": 21}]}
+{"text": "The session came from IP 205.55.211.170 at 09:14 local time.", "entities": [{"sde_id": "SDE_57", "start": 25, "end": 39}]}
+{"text": "server 12.152.239.222 handled the request.", "entities": [{"sde_id": "SDE_57", "start": 7, "end": 21}]}
+{"text": "Member logged in from 56.172.116.123 on an unrecognized device.", "entities": [{"sde_id": "SDE_57", "start": 22, "end": 36}]}
+{"text": "host 162.63.149.33 is inside the corporate subnet.", "entities": [{"sde_id": "SDE_57", "start": 5, "end": 18}]}
+{"text": "ip address 66.75.57.130 was blocked after the third failure.", "entities": [{"sde_id": "SDE_57", "start": 11, "end": 23}]}
+{"text": "gateway 36.240.98.231 shows in the firewall log.", "entities": [{"sde_id": "SDE_57", "start": 8, "end": 21}]}
+{"text": "The session came from IP 59.43.246.159 at 09:14 local time.", "entities": [{"sde_id": "SDE_57", "start": 25, "end": 38}]}
+{"text": "server 84.145.221.53 handled the request.", "entities": [{"sde_id": "SDE_57", "start": 7, "end": 20}]}
+{"text": "Member logged in from 53.136.134.64 on an unrecognized device.", "entities": [{"sde_id": "SDE_57", "start": 22, "end": 35}]}
+{"text": "host 187.87.63.87 is inside the corporate subnet.", "entities": [{"sde_id": "SDE_57", "start": 5, "end": 17}]}
+{"text": "ip address 247.4.217.39 was blocked after the third failure.", "entities": [{"sde_id": "SDE_57", "start": 11, "end": 23}]}
+{"text": "gateway 2.157.160.17 shows in the firewall log.", "entities": [{"sde_id": "SDE_57", "start": 8, "end": 20}]}
+{"text": "ipv6 37d9:4307:ebfe:6c19:b846:9f7c:4e44:624c appears in the access log.", "entities": [{"sde_id": "SDE_57", "start": 5, "end": 44}]}
+{"text": "The host address is a9c0:db27:92ff:0119:f3ff:a47b:76ef:cf3b on the new stack.", "entities": [{"sde_id": "SDE_57", "start": 20, "end": 59}]}
+{"text": "ipv6 52b2:8ebb:aedf:37fe:03b2:3217:9dee:7246 appears in the access log.", "entities": [{"sde_id": "SDE_57", "start": 5, "end": 44}]}
+{"text": "The host address is cac9:248d:63f3:4e8c:6feb:518a:6276:3986 on the new stack.", "entities": [{"sde_id": "SDE_57", "start": 20, "end": 59}]}
+{"text": "ipv6 dd6b:92dd:26b4:b3e7:0895:72de:8462:34de appears in the access log.", "entities": [{"sde_id": "SDE_57", "start": 5, "end": 44}]}
+{"text": "The host address is 57e2:0c04:5d79:c5e6:1704:436b:ef8a:d971 on the new stack.", "entities": [{"sde_id": "SDE_57", "start": 20, "end": 59}]}
+{"text": "Membership Rewards account 44771327620527 holds 42,000 points.", "entities": [{"sde_id": "SDE_62", "start": 27, "end": 41}]}
+{"text": "The MR number is 72718839805843; points were transferred yesterday.", "entities": [{"sde_id": "SDE_62", "start": 17, "end": 31}]}
+{"text": "rewards account 492070934115 was linked to the new card.", "entities": [{"sde_id": "SDE_62", "start": 16, "end": 28}]}
+{"text": "membership rewards 65046452750047 showed a pending adjustment.", "entities": [{"sde_id": "SDE_62", "start": 19, "end": 33}]}
+{"text": "mr account 827744327315 is enrolled in the travel program.", "entities": [{"sde_id": "SDE_62", "start": 11, "end": 23}]}
+{"text": "rewards number 926060461695 is printed on the statement insert.", "entities": [{"sde_id": "SDE_62", "start": 15, "end": 27}]}
+{"text": "Membership Rewards account 204064585264 holds 42,000 points.", "entities": [{"sde_id": "SDE_62", "start": 27, "end": 39}]}
+{"text": "The MR number is 91542910596354; points were transferred yesterday.", "entities": [{"sde_id": "SDE_62", "start": 17, "end": 31}]}
+{"text": "rewards account 8329794511 was linked to the new card.", "entities": [{"sde_id": "SDE_62", "start": 16, "end": 26}]}
+{"text": "membership rewards 9856847935 showed a pending adjustment.", "entities": [{"sde_id": "SDE_62", "start": 19, "end": 29}]}
+{"text": "mr account 71346291046532 is enrolled in the travel program.", "entities": [{"sde_id": "SDE_62", "start": 11, "end": 25}]}
+{"text": "rewards number 328967521425 is printed on the statement insert.", "entities": [{"sde_id": "SDE_62", "start": 15, "end": 27}]}
+{"text": "Membership Rewards account 55560957851666 holds 42,000 points.", "entities": [{"sde_id": "SDE_62", "start": 27, "end": 41}]}
+{"text": "The MR number is 2611359602; points were transferred yesterday.", "entities": [{"sde_id": "SDE_62", "start": 17, "end": 27}]}
+{"text": "rewards account 4824440744 was linked to the new card.", "entities": [{"sde_id": "SDE_62", "start": 16, "end": 26}]}
+{"text": "membership rewards 121924605149 showed a pending adjustment.", "entities": [{"sde_id": "SDE_62", "start": 19, "end": 31}]}
+{"text": "mr account 829380304049 is enrolled in the travel program.", "entities": [{"sde_id": "SDE_62", "start": 11, "end": 23}]}
+{"text": "rewards number 77902194218412 is printed on the statement insert.", "entities": [{"sde_id": "SDE_62", "start": 15, "end": 29}]}
+{"text": "Frequent flyer number MP37846930 was added to the booking.", "entities": [{"sde_id": "SDE_68", "start": 22, "end": 32}]}
+{"text": "loyalty number BA541281827 earns double points this quarter.", "entities": [{"sde_id": "SDE_68", "start": 15, "end": 26}]}
+{"text": "SkyMiles BA959852558 is linked to the card.", "entities": [{"sde_id": "SDE_68", "start": 9, "end": 20}]}
+{"text": "AAdvantage BA91472081 appears on the reservation.", "entities": [{"sde_id": "SDE_68", "start": 11, "end": 21}]}
+{"text": "Bonvoy UA17316330 was credited with the stay.", "entities": [{"sde_id": "SDE_68", "start": 7, "end": 17}]}
+{"text": "membership number DL2332320 for the hotel program.", "entities": [{"sde_id": "SDE_68", "start": 18, "end": 27}]}
+{"text": "Frequent flyer number BA556729405 was added to the booking.", "entities": [{"sde_id": "SDE_68", "start": 22, "end": 33}]}
+{"text": "loyalty number MP4432303 earns double points this quarter.", "entities": [{"sde_id": "SDE_68", "start": 15, "end": 24}]}
+{"text": "SkyMiles 822434 is linked to the card.", "entities": [{"sde_id": "SDE_68", "start": 9, "end": 15}]}
+{"text": "AAdvantage 3581284 appears on the reservation.", "entities": [{"sde_id": "SDE_68", "start": 11, "end": 18}]}
+{"text": "Bonvoy 92156928 was credited with the stay.", "entities": [{"sde_id": "SDE_68", "start": 7, "end": 15}]}
+{"text": "membership number 371511 for the hotel program.", "entities": [{"sde_id": "SDE_68", "start": 18, "end": 24}]}
+{"text": "Frequent flyer number DL911570016 was added to the booking.", "entities": [{"sde_id": "SDE_68", "start": 22, "end": 33}]}
+{"text": "loyalty number UA5533040 earns double points this quarter.", "entities": [{"sde_id": "SDE_68", "start": 15, "end": 24}]}
+{"text": "SkyMiles DL88510312 is linked to the card.", "entities": [{"sde_id": "SDE_68", "start": 9, "end": 19}]}
+{"text": "AAdvantage UA6473388 appears on the reservation.", "entities": [{"sde_id": "SDE_68", "start": 11, "end": 20}]}
+{"text": "Bonvoy UA4003799 was credited with the stay.", "entities": [{"sde_id": "SDE_68", "start": 7, "end": 16}]}
+{"text": "membership number BA676167 for the hotel program.", "entities": [{"sde_id": "SDE_68", "start": 18, "end": 26}]}
+{"text": "Mailing address 4899 Elm Drive per the change-of-address form.", "entities": [{"sde_id": "SDE_80", "start": 16, "end": 30}]}
+{"text": "The member lives at 1004 Larchmont Avenue Unit 12 and asked for paperless billing.", "entities": [{"sde_id": "SDE_80", "start": 20, "end": 49}]}
+{"text": "Ship to 3791 Evergreen Street; signature required on delivery.", "entities": [{"sde_id": "SDE_80", "start": 8, "end": 29}]}
+{"text": "Statements go to 903 Baker Terrace Apt 4B starting next cycle.", "entities": [{"sde_id": "SDE_80", "start": 17, "end": 41}]}
+{"text": "Residence: 9730 Larchmont Road Unit 12", "entities": [{"sde_id": "SDE_80", "start": 11, "end": 38}]}
+{"text": "We updated the address to 5857 Elm Lane during the call.", "entities": [{"sde_id": "SDE_80", "start": 26, "end": 39}]}
+{"text": "Mailing address 2988 Larchmont Road per the change-of-address form.", "entities": [{"sde_id": "SDE_80", "start": 16, "end": 35}]}
+{"text": "The member lives at 8800 Pinecrest Boulevard Unit 12 and asked for paperless billing.", "entities": [{"sde_id": "SDE_80", "start": 20, "end": 52}]}
+{"text": "Ship to 9711 Water Avenue Apt 4B; signature required on delivery.", "entities": [{"sde_id": "SDE_80", "start": 8, "end": 32}]}
+{"text": "Statements go to 6218 Market Avenue starting next cycle.", "entities": [{"sde_id": "SDE_80", "start": 17, "end": 35}]}
+{"text": "Residence: 3546 Evergreen Lane Unit 12", "entities": [{"sde_id": "SDE_80", "start": 11, "end": 38}]}
+{"text": "We updated the address to 722 Bayard Lane during the call.", "entities": [{"sde_id": "SDE_80", "start": 26, "end": 41}]}
+{"text": "Mailing address 4024 Bayard Drive per the change-of-address form.", "entities": [{"sde_id": "SDE_80", "start": 16, "end": 33}]}
+{"text": "The member lives at 3680 Sycamore Terrace Apt 4B and asked for paperless billing.", "entities": [{"sde_id": "SDE_80", "start": 20, "end": 48}]}
+{"text": "Ship to 123 Kirkwood Lane; signature required on delivery.", "entities": [{"sde_id": "SDE_80", "start": 8, "end": 25}]}
+{"text": "Statements go to 3089 Kirkwood Terrace starting next cycle.", "entities": [{"sde_id": "SDE_80", "start": 17, "end": 38}]}
+{"text": "Residence: 7524 Water Road Unit 12", "entities": [{"sde_id": "SDE_80", "start": 11, "end": 34}]}
+{"text": "We updated the address to 1755 Evergreen Road during the call.", "entities": [{"sde_id": "SDE_80", "start": 26, "end": 45}]}
+{"text": "The billing address ends Ann Arbor, MI 59505 on the current file.", "entities": [{"sde_id": "SDE_80", "start": 25, "end": 44}]}
+{"text": "Card was mailed to Salt Lake City, UT 38087 last Thursday.", "entities": [{"sde_id": "SDE_80", "start": 19, "end": 43}]}
+{"text": "The billing address ends Phoenix, AZ 80345 on the current file.", "entities": [{"sde_id": "SDE_80", "start": 25, "end": 42}]}
+{"text": "Card was mailed to Salt Lake City, UT 40517 last Thursday.", "entities": [{"sde_id": "SDE_80", "start": 19, "end": 43}]}
+{"text": "The billing address ends Fort Worth, TX 39246 on the current file.", "entities": [{"sde_id": "SDE_80", "start": 25, "end": 45}]}
+{"text": "Card was mailed to Phoenix, AZ 15306 last Thursday.", "entities": [{"sde_id": "SDE_80", "start": 19, "end": 36}]}
+{"text": "EIN 94-7152793 is on the merchant's W-9.", "entities": [{"sde_id": "SDE_81", "start": 4, "end": 14}]}
+{"text": "employer identification number 13-4671031 for the LLC.", "entities": [{"sde_id": "SDE_81", "start": 31, "end": 41}]}
+{"text": "The tax id is 36-5697029, filed with the application.", "entities": [{"sde_id": "SDE_81", "start": 14, "end": 24}]}
+{"text": "fein 94-5451767 on the vendor record.", "entities": [{"sde_id": "SDE_81", "start": 5, "end": 15}]}
+{"text": "EIN 31-4641206 is on the merchant's W-9.", "entities": [{"sde_id": "SDE_81", "start": 4, "end": 14}]}
+{"text": "employer identification number 52-9294983 for the LLC.", "entities": [{"sde_id": "SDE_81", "start": 31, "end": 41}]}
+{"text": "The tax id is 52-6022210, filed with the application.", "entities": [{"sde_id": "SDE_81", "start": 14, "end": 24}]}
+{"text": "fein 52-2215179 on the vendor record.", "entities": [{"sde_id": "SDE_81", "start": 5, "end": 15}]}
+{"text": "EIN 94-8939748 is on the merchant's W-9.", "entities": [{"sde_id": "SDE_81", "start": 4, "end": 14}]}
+{"text": "employer identification number 36-2693115 for the LLC.", "entities": [{"sde_id": "SDE_81", "start": 31, "end": 41}]}
+{"text": "The tax id is 94-1751978, filed with the application.", "entities": [{"sde_id": "SDE_81", "start": 14, "end": 24}]}
+{"text": "fein 52-4913973 on the vendor record.", "entities": [{"sde_id": "SDE_81", "start": 5, "end": 15}]}
+{"text": "ITIN 985-90-2372 was supplied by the applicant.", "entities": [{"sde_id": "SDE_81", "start": 5, "end": 16}]}
+{"text": "individual taxpayer id 947-98-6464 matched the return.", "entities": [{"sde_id": "SDE_81", "start": 23, "end": 34}]}
+{"text": "ITIN 980-71-3398 was supplied by the applicant.", "entities": [{"sde_id": "SDE_81", "start": 5, "end": 16}]}
+{"text": "individual taxpayer id 939-74-9163 matched the return.", "entities": [{"sde_id": "SDE_81", "start": 23, "end": 34}]}
+{"text": "ITIN 982-77-0160 was supplied by the applicant.", "entities": [{"sde_id": "SDE_81", "start": 5, "end": 16}]}
+{"text": "individual taxpayer id 972-96-4719 matched the return.", "entities": [{"sde_id": "SDE_81", "start": 23, "end": 34}]}
+{"text": "Call the member back on 964.615.1449 after 3pm.", "entities": [{"sde_id": "SDE_82", "start": 24, "end": 36}]}
+{"text": "cell +1 894 256 3182 is the best number for the follow-up.", "entities": [{"sde_id": "SDE_82", "start": 5, "end": 20}]}
+{"text": "fax the form to +1 805 260 7790 before close of business.", "entities": [{"sde_id": "SDE_82", "start": 16, "end": 31}]}
+{"text": "301.592.1018 rang out twice this morning.", "entities": [{"sde_id": "SDE_82", "start": 0, "end": 12}]}
+{"text": "phone: (242) 305-2291", "entities": [{"sde_id": "SDE_82", "start": 7, "end": 21}]}
+{"text": "The member asked us to text 807-916-7972 instead of calling.", "entities": [{"sde_id": "SDE_82", "start": 28, "end": 40}]}
+{"text": "Call the member back on +1 764 649 4194 after 3pm.", "entities": [{"sde_id": "SDE_82", "start": 24, "end": 39}]}
+{"text": "cell (698) 783-0653 is the best number for the follow-up.", "entities": [{"sde_id": "SDE_82", "start": 5, "end": 19}]}
+{"text": "fax the form to +1 769 300 8413 before close of business.", "entities": [{"sde_id": "SDE_82", "start": 16, "end": 31}]}
+{"text": "(921) 927-7291 rang out twice this morning.", "entities": [{"sde_id": "SDE_82", "start": 0, "end": 14}]}
+{"text": "phone: 403-618-5270", "entities": [{"sde_id": "SDE_82", "start": 7, "end": 19}]}
+{"text": "The member asked us to text (719) 848-1408 instead of calling.", "entities": [{"sde_id": "SDE_82", "start": 28, "end": 42}]}
+{"text": "Call the member back on 407.660.6057 after 3pm.", "entities": [{"sde_id": "SDE_82", "start": 24, "end": 36}]}
+{"text": "cell 814.618.3228 is the best number for the follow-up.", "entities": [{"sde_id": "SDE_82", "start": 5, "end": 17}]}
+{"text": "fax the form to (494) 577-0296 before close of business.", "entities": [{"sde_id": "SDE_82", "start": 16, "end": 30}]}
+{"text": "(605) 533-6259 rang out twice this morning.", "entities": [{"sde_id": "SDE_82", "start": 0, "end": 14}]}
+{"text": "phone: (232) 800-6843", "entities": [{"sde_id": "SDE_82", "start": 7, "end": 21}]}
+{"text": "The member asked us to text +1 956 777 3925 instead of calling.", "entities": [{"sde_id": "SDE_82", "start": 28, "end": 43}]}
+{"text": "Trace id fd21bf4b-add6-a036-f788-f0dc0809bc51 covers the failed authorization.", "entities": [{"sde_id": "SDE_84", "start": 9, "end": 45}]}
+{"text": "The request carried 72add844-95a0-eae7-bf7b-cd776bb742a3 end to end.", "entities": [{"sde_id": "SDE_84", "start": 20, "end": 56}]}
+{"text": "transaction id 7ed386a4-98e6-d2e9-7b73-81e318233f7b appears in the settlement file.", "entities": [{"sde_id": "SDE_84", "start": 15, "end": 51}]}
+{"text": "Correlation c0e1a243-42c7-74e7-023f-67c0a45951bd links the two log lines.", "entities": [{"sde_id": "SDE_84", "start": 12, "end": 48}]}
+{"text": "Trace id 05282053-519a-ce0a-b4e2-8c4a5aae5441 covers the failed authorization.", "entities": [{"sde_id": "SDE_84", "start": 9, "end": 45}]}
+{"text": "The request carried cf742873-9858-f1db-2350-47765edcd3c7 end to end.", "entities": [{"sde_id": "SDE_84", "start": 20, "end": 56}]}
+{"text": "transaction id cba6ef43-5c50-25fd-e486-e4fa302ec4d7 appears in the settlement file.", "entities": [{"sde_id": "SDE_84", "start": 15, "end": 51}]}
+{"text": "Correlation cfca1095-2bd2-d250-dc7b-f2e45b7dc953 links the two log lines.", "entities": [{"sde_id": "SDE_84", "start": 12, "end": 48}]}
+{"text": "Trace id 604d4a28-ea62-f9ce-ebbb-54012e23b427 covers the failed authorization.", "entities": [{"sde_id": "SDE_84", "start": 9, "end": 45}]}
+{"text": "The request carried bc4ca81b-8231-ed04-1045-2290a3603912 end to end.", "entities": [{"sde_id": "SDE_84", "start": 20, "end": 56}]}
+{"text": "transaction id a0416d7c-d5c1-5063-8702-09f19ef1fd5d appears in the settlement file.", "entities": [{"sde_id": "SDE_84", "start": 15, "end": 51}]}
+{"text": "Correlation f063c2d1-c1f8-51ff-0459-7be0e35fff58 links the two log lines.", "entities": [{"sde_id": "SDE_84", "start": 12, "end": 48}]}
+{"text": "merchant id MRC-54387383 maps to the same acquirer.", "entities": [{"sde_id": "SDE_84", "start": 12, "end": 24}]}
+{"text": "The merchant number is MRC-31180359 on the settlement report.", "entities": [{"sde_id": "SDE_84", "start": 23, "end": 35}]}
+{"text": "merchant id MID-32994167 maps to the same acquirer.", "entities": [{"sde_id": "SDE_84", "start": 12, "end": 24}]}
+{"text": "The merchant number is ACQ-23977912 on the settlement report.", "entities": [{"sde_id": "SDE_84", "start": 23, "end": 35}]}
+{"text": "merchant id MRC-58315568 maps to the same acquirer.", "entities": [{"sde_id": "SDE_84", "start": 12, "end": 24}]}
+{"text": "The merchant number is MID-85864343 on the settlement report.", "entities": [{"sde_id": "SDE_84", "start": 23, "end": 35}]}
+{"text": "reference number ZYWAKZSG4714 was quoted by the merchant.", "entities": [{"sde_id": "SDE_84", "start": 17, "end": 29}]}
+{"text": "PAR JN7S9MKPCQ5V links the tokens to one account.", "entities": [{"sde_id": "SDE_84", "start": 4, "end": 16}]}
+{"text": "payment token Y1VYZP7RAXFZH was reused across both attempts.", "entities": [{"sde_id": "SDE_84", "start": 14, "end": 27}]}
+{"text": "reference number 27HZLAHGM6S5VWY was quoted by the merchant.", "entities": [{"sde_id": "SDE_84", "start": 17, "end": 32}]}
+{"text": "PAR GC8KAHSN200S links the tokens to one account.", "entities": [{"sde_id": "SDE_84", "start": 4, "end": 16}]}
+{"text": "payment token Q43HPR1F69 was reused across both attempts.", "entities": [{"sde_id": "SDE_84", "start": 14, "end": 24}]}
+{"text": "reference number APN6548R5J21FBS was quoted by the merchant.", "entities": [{"sde_id": "SDE_84", "start": 17, "end": 32}]}
+{"text": "PAR C4GT7NNR8WQ links the tokens to one account.", "entities": [{"sde_id": "SDE_84", "start": 4, "end": 15}]}
+{"text": "payment token GBK061MKWWH8SJRD was reused across both attempts.", "entities": [{"sde_id": "SDE_84", "start": 14, "end": 30}]}
+{"text": "Verified SSN 290-50-0866 for the member reachable on 513.737.2531.", "entities": [{"sde_id": "SDE_11", "start": 13, "end": 24}, {"sde_id": "SDE_82", "start": 53, "end": 65}]}
+{"text": "Card 4580634729826764 (exp 05/2027) was used at the merchant.", "entities": [{"sde_id": "SDE_03", "start": 5, "end": 21}, {"sde_id": "SDE_35", "start": 27, "end": 34}]}
+{"text": "Wire to routing number 088305691, checking account 788652736, same day.", "entities": [{"sde_id": "SDE_02", "start": 23, "end": 32}, {"sde_id": "SDE_02", "start": 51, "end": 60}]}
+{"text": "Statements go to jane_doe49@corpmail.io; the phone on file is 540.789.7387.", "entities": [{"sde_id": "SDE_45", "start": 17, "end": 39}, {"sde_id": "SDE_82", "start": 62, "end": 74}]}
+{"text": "Amex card 376950794030462, cvv 349, exp 02/27 — read back over the phone.", "entities": [{"sde_id": "SDE_01", "start": 10, "end": 25}, {"sde_id": "SDE_36", "start": 31, "end": 34}, {"sde_id": "SDE_35", "start": 40, "end": 45}]}
+{"text": "EIN 52-6878664 and the merchant id MRC-47254387 are both on the vendor record.", "entities": [{"sde_id": "SDE_81", "start": 4, "end": 14}, {"sde_id": "SDE_84", "start": 35, "end": 47}]}
+{"text": "Mailing address 4074 Bayard Lane; DOB 03/12/1974 confirmed at the same time.", "entities": [{"sde_id": "SDE_80", "start": 16, "end": 32}, {"sde_id": "SDE_40", "start": 38, "end": 48}]}
+{"text": "Employee id 25945995 logged in from 252.77.244.64 to reopen the case.", "entities": [{"sde_id": "SDE_48", "start": 12, "end": 20}, {"sde_id": "SDE_57", "start": 36, "end": 49}]}
+{"text": "Passport number T97943161 and driver's license C9484045 were both imaged.", "entities": [{"sde_id": "SDE_08", "start": 16, "end": 25}, {"sde_id": "SDE_05", "start": 47, "end": 55}]}
+{"text": "Membership rewards 9422633958 was merged into frequent flyer number MP886337.", "entities": [{"sde_id": "SDE_62", "start": 19, "end": 29}, {"sde_id": "SDE_68", "start": 68, "end": 76}]}
+{"text": "Verified SSN 411-46-6037 for the member reachable on +1 500 599 8746.", "entities": [{"sde_id": "SDE_11", "start": 13, "end": 24}, {"sde_id": "SDE_82", "start": 53, "end": 68}]}
+{"text": "Card 4235576231155688 (exp 02/2032) was used at the merchant.", "entities": [{"sde_id": "SDE_03", "start": 5, "end": 21}, {"sde_id": "SDE_35", "start": 27, "end": 34}]}
+{"text": "Wire to routing number 282361512, checking account 957944764026, same day.", "entities": [{"sde_id": "SDE_02", "start": 23, "end": 32}, {"sde_id": "SDE_02", "start": 51, "end": 63}]}
+{"text": "Statements go to john.smith19@mail.example.org; the phone on file is 903.494.6455.", "entities": [{"sde_id": "SDE_45", "start": 17, "end": 46}, {"sde_id": "SDE_82", "start": 69, "end": 81}]}
+{"text": "Amex card 373547465295110, cvv 731, exp 12/2031 — read back over the phone.", "entities": [{"sde_id": "SDE_01", "start": 10, "end": 25}, {"sde_id": "SDE_36", "start": 31, "end": 34}, {"sde_id": "SDE_35", "start": 40, "end": 47}]}
+{"text": "EIN 13-2730751 and the merchant id MRC-22971650 are both on the vendor record.", "entities": [{"sde_id": "SDE_81", "start": 4, "end": 14}, {"sde_id": "SDE_84", "start": 35, "end": 47}]}
+{"text": "Mailing address 881 Baker Terrace Unit 12; DOB 03/10/1993 confirmed at the same time.", "entities": [{"sde_id": "SDE_80", "start": 16, "end": 41}, {"sde_id": "SDE_40", "start": 47, "end": 57}]}
+{"text": "Employee id 25477886 logged in from 221.81.130.132 to reopen the case.", "entities": [{"sde_id": "SDE_48", "start": 12, "end": 20}, {"sde_id": "SDE_57", "start": 36, "end": 50}]}
+{"text": "Passport number S44088821 and driver's license X9716375 were both imaged.", "entities": [{"sde_id": "SDE_08", "start": 16, "end": 25}, {"sde_id": "SDE_05", "start": 47, "end": 55}]}
+{"text": "Membership rewards 63381901365107 was merged into frequent flyer number 417758.", "entities": [{"sde_id": "SDE_62", "start": 19, "end": 33}, {"sde_id": "SDE_68", "start": 72, "end": 78}]}
+{"text": "Verified SSN 771-63-6244 for the member reachable on +1 818 273 6502.", "entities": [{"sde_id": "SDE_11", "start": 13, "end": 24}, {"sde_id": "SDE_82", "start": 53, "end": 68}]}
+{"text": "Card 4184481223235799 (exp 09/2032) was used at the merchant.", "entities": [{"sde_id": "SDE_03", "start": 5, "end": 21}, {"sde_id": "SDE_35", "start": 27, "end": 34}]}
+{"text": "Wire to routing number 722069853, checking account 326806405, same day.", "entities": [{"sde_id": "SDE_02", "start": 23, "end": 32}, {"sde_id": "SDE_02", "start": 51, "end": 60}]}
+{"text": "Statements go to a.chen55@corpmail.io; the phone on file is (890) 376-2981.", "entities": [{"sde_id": "SDE_45", "start": 17, "end": 37}, {"sde_id": "SDE_82", "start": 60, "end": 74}]}
+{"text": "Amex card 376538843765632, cvv 1667, exp 12-28 — read back over the phone.", "entities": [{"sde_id": "SDE_01", "start": 10, "end": 25}, {"sde_id": "SDE_36", "start": 31, "end": 35}, {"sde_id": "SDE_35", "start": 41, "end": 46}]}
+{"text": "EIN 13-1183682 and the merchant id ACQ-15078966 are both on the vendor record.", "entities": [{"sde_id": "SDE_81", "start": 4, "end": 14}, {"sde_id": "SDE_84", "start": 35, "end": 47}]}
+{"text": "Mailing address 1192 Kirkwood Road Suite 300; DOB 11/21/1953 confirmed at the same time.", "entities": [{"sde_id": "SDE_80", "start": 16, "end": 44}, {"sde_id": "SDE_40", "start": 50, "end": 60}]}
+{"text": "Employee id 45614476 logged in from 147.63.18.232 to reopen the case.", "entities": [{"sde_id": "SDE_48", "start": 12, "end": 20}, {"sde_id": "SDE_57", "start": 36, "end": 49}]}
+{"text": "Passport number H43745946 and driver's license RC774066 were both imaged.", "entities": [{"sde_id": "SDE_08", "start": 16, "end": 25}, {"sde_id": "SDE_05", "start": 47, "end": 55}]}
+{"text": "Membership rewards 3617471701 was merged into frequent flyer number MP86352770.", "entities": [{"sde_id": "SDE_62", "start": 19, "end": 29}, {"sde_id": "SDE_68", "start": 68, "end": 78}]}
+{"text": "Verified SSN 468-49-4471 for the member reachable on +1 929 733 6225.", "entities": [{"sde_id": "SDE_11", "start": 13, "end": 24}, {"sde_id": "SDE_82", "start": 53, "end": 68}]}
+{"text": "Card 4661664604434394 (exp 01-31) was used at the merchant.", "entities": [{"sde_id": "SDE_03", "start": 5, "end": 21}, {"sde_id": "SDE_35", "start": 27, "end": 32}]}
+{"text": "Wire to routing number 229533604, checking account 662244235633, same day.", "entities": [{"sde_id": "SDE_02", "start": 23, "end": 32}, {"sde_id": "SDE_02", "start": 51, "end": 63}]}
+{"text": "Statements go to john.smith14@aexp-test.net; the phone on file is (688) 673-8468.", "entities": [{"sde_id": "SDE_45", "start": 17, "end": 43}, {"sde_id": "SDE_82", "start": 66, "end": 80}]}
+{"text": "Amex card 375832351875318, cvv 1485, exp 12-26 — read back over the phone.", "entities": [{"sde_id": "SDE_01", "start": 10, "end": 25}, {"sde_id": "SDE_36", "start": 31, "end": 35}, {"sde_id": "SDE_35", "start": 41, "end": 46}]}
+{"text": "EIN 31-4195643 and the merchant id ACQ-45954754 are both on the vendor record.", "entities": [{"sde_id": "SDE_81", "start": 4, "end": 14}, {"sde_id": "SDE_84", "start": 35, "end": 47}]}
+{"text": "Mailing address 8759 Bayard Boulevard Unit 12; DOB 10/16/1960 confirmed at the same time.", "entities": [{"sde_id": "SDE_80", "start": 16, "end": 45}, {"sde_id": "SDE_40", "start": 51, "end": 61}]}
+{"text": "Employee id C6267833 logged in from 157.177.57.67 to reopen the case.", "entities": [{"sde_id": "SDE_48", "start": 12, "end": 20}, {"sde_id": "SDE_57", "start": 36, "end": 49}]}
+{"text": "Passport number 559652967 and driver's license D2882096 were both imaged.", "entities": [{"sde_id": "SDE_08", "start": 16, "end": 25}, {"sde_id": "SDE_05", "start": 47, "end": 55}]}
+{"text": "Membership rewards 4872926398 was merged into frequent flyer number AA650361769.", "entities": [{"sde_id": "SDE_62", "start": 19, "end": 29}, {"sde_id": "SDE_68", "start": 68, "end": 79}]}
