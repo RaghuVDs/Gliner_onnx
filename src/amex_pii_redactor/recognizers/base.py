@@ -253,6 +253,16 @@ class PatternRecognizer(Recognizer):
     ) -> None:
         if context_required and not context_words:
             raise ValueError(f"{sde_id}: context_required without context_words")
+        # The de-obfuscation view is a rewrite of the standard one, and the
+        # engine omits it entirely when no rule fired. A recognizer that read
+        # only the rewritten view would then see nothing at all, so it has to
+        # read the view the rewrite was derived from too.
+        if DEOBF_VIEW in views and STD_VIEW not in views:
+            raise ValueError(
+                f"{sde_id}: a recognizer reading {DEOBF_VIEW!r} must also read "
+                f"{STD_VIEW!r}; the de-obfuscated view is only present when a "
+                f"rewrite actually happened"
+            )
         # Aggressive OCR letter substitution (B/S/G/Z/q) may only be enabled
         # where a gate can reject the false positives it invites: either a
         # required context word, or a real structural/checksum validator

@@ -130,12 +130,19 @@ def test_deobf_view_finding_maps_to_full_original():
     r = PatternRecognizer(
         "SDE_45",
         [PatternDef(r"[a-z0-9.]+@[a-z0-9.]+\.[a-z]{2,}", 0.7)],
-        views=(DEOBF_VIEW,),
+        views=(STD_VIEW, DEOBF_VIEW),
     )
-    t = "write to john (at) gmail (dot) com today"
+    t = "write to john (at) gmail (dot) com today"  # no '@' until the rewrite
     fs = r.analyze(_views(t))
     assert len(fs) == 1
     assert t[fs[0].start:fs[0].end] == "john (at) gmail (dot) com"
+
+
+def test_a_recognizer_cannot_read_only_the_deobfuscated_view():
+    """The engine omits that view when nothing was rewritten, so a recognizer
+    that read it alone would silently see nothing on most documents."""
+    with pytest.raises(ValueError, match="must also read"):
+        PatternRecognizer("SDE_45", [PatternDef(r"x", 0.7)], views=(DEOBF_VIEW,))
 
 
 def test_zero_length_match_skipped():

@@ -149,7 +149,14 @@ class Redactor:
         std = normalize(text)
         views: dict[str, NormalizedText] = {STD_VIEW: std}
         if self._needs_deobf:
-            views[DEOBF_VIEW] = deobfuscate(std)
+            deobf = deobfuscate(std)
+            # Identity means no rule rewrote anything, so this view is `std`
+            # again and scanning it would repeat every pass to reach the same
+            # spans (which the recognizer's own dedup then collapses). Omitting
+            # it is safe because a recognizer that reads the de-obfuscated view
+            # must also read the standard one — enforced in PatternRecognizer.
+            if deobf is not std:
+                views[DEOBF_VIEW] = deobf
         return views
 
     def _sde_policy(self) -> dict[str, tuple[float, float, str]]:

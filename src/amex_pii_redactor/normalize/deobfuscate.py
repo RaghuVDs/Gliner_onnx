@@ -20,9 +20,15 @@ for a host to its right.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from re import Pattern
 
 from .normalizer import NormalizedText
+
+#: Brackets any of the bracketed rules must find. Checked with `str.__contains__`
+#: rather than a regex: three C substring scans cost 0.09 ms per 200 KB against
+#: the 5.7 ms of pattern passes they gate.
+_BRACKETS = ("(", "[", "{")
 
 #: A host with at least one label and an alphabetic TLD — what has to sit to
 #: the right of a bare " at " for it to be an address rather than a preposition.
@@ -36,24 +42,42 @@ _HOST = r"[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}(?![\w@-])"
 #: the second one, not the first.
 _LATER_AT = r"[\w.+-]+ +at +"
 
-_DEOBF_RULES: tuple[tuple[Pattern[str], str], ...] = (
+#: ``(pattern, replacement, required literals)``. At least one of the literals
+#: occurs in every match of that pattern, so a document containing none of them
+#: cannot be rewritten by that rule and the whole pass over it is skipped.
+#: ``" at "`` and ``" dot "`` are exact because the rules spell the separator as
+#: ``' '+``, not ``\\s``; and none of the literals carries a character on which
+#: ``str.lower`` and ``re.IGNORECASE`` disagree, so searching the lowered view
+#: is sound (see ``recognizers.base.compile_anchor`` for where that bites).
+_DEOBF_RULES: tuple[tuple[Pattern[str], str, tuple[str, ...]], ...] = (
     # "(dot)" / "[dot]" / " {.} " between word chars -> "."
     (
         re.compile(r"(?<=\w)\s*[(\[{]\s*(?:dot|\.)\s*[)\]}]\s*(?=\w)", re.IGNORECASE),
         ".",
+        _BRACKETS,
     ),
-    (re.compile(r"(?<=\w) +dot +(?=\w)", re.IGNORECASE), "."),
+    (re.compile(r"(?<=\w) +dot +(?=\w)", re.IGNORECASE), ".", (" dot ",)),
     # "(at)" / "[at]" / "{at}" / "(@)" between word chars -> "@"
     (
         re.compile(r"(?<=\w)\s*[(\[{]\s*(?:at|@)\s*[)\]}]\s*(?=\w)", re.IGNORECASE),
         "@",
+        _BRACKETS,
     ),
     # bare " at ", only where an address is plausible on both sides
     (
         re.compile(rf"(?<=\w) +at +(?!{_LATER_AT})(?={_HOST})", re.IGNORECASE),
         "@",
+        (" at ",),
     ),
 )
+
+
+def _applicable(norm: NormalizedText) -> Iterator[tuple[Pattern[str], str]]:
+    """The rules whose required literal is present, in declaration order."""
+    low = norm.text_lower
+    for pattern, repl, literals in _DEOBF_RULES:
+        if any(lit in low for lit in literals):
+            yield pattern, repl
 
 
 def deobfuscate(norm: NormalizedText) -> NormalizedText:
@@ -62,4 +86,4 @@ def deobfuscate(norm: NormalizedText) -> NormalizedText:
     Returns ``norm`` itself when no rule rewrote anything, so the caller can
     tell a view that adds nothing from one that does.
     """
-    return norm.derive(_DEOBF_RULES)
+    return norm.derive(_applicable(norm))

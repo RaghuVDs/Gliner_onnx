@@ -160,6 +160,32 @@ Differential over 355 documents — all four labeled corpora, the adversarial
 set and 14 de-obfuscation cases — changed exactly the two shown above, both
 from wrong to right. No corpus document changed.
 
+### Gating the de-obfuscation view
+
+The view was built for every document whether or not any rule could fire, at
+19.4 ms per 200 KB. Two skips, in order of how much they remove:
+
+- **Per rule.** Each rule declares a literal that every one of its matches must
+  contain — `" at "`, `" dot "`, or one of `([{`. Checked with
+  `str.__contains__` (0.03 ms) instead of a regex pass (2–3 ms). The bare rules
+  spell their separator `' '+` rather than `\s`, so the substring is exact.
+- **Per view.** `derive` returns the input unchanged when no rule matched, and
+  the engine then omits the view entirely. That also removes `EmailRecognizer`'s
+  second pass, which was scanning a byte-identical copy of the standard view
+  and having its duplicate spans thrown away by dedup.
+
+| document | before | after | |
+|---|---:|---:|---|
+| prose | 155 ms | **147 ms** | 1.05x |
+| camelCase field data | 186 ms | **164 ms** | 1.13x |
+| non-ASCII | 121 ms | **109 ms** | 1.11x |
+
+Omitting the view is safe only because a recognizer that reads the
+de-obfuscated view must also read the standard one; `PatternRecognizer`
+rejects any other combination at construction, so the invariant cannot decay.
+Differential with both gates disabled: identical findings on all 362
+documents.
+
 ## Pattern + ML mode (default)
 
 | doc size | cold (ms) | p50 (ms) | p95 (ms) | p99 (ms) |
