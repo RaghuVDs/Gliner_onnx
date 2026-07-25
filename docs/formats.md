@@ -275,6 +275,35 @@ byte for byte. `&amp;` round-trips exactly (escaping is its inverse); `&#65;`
 and `&nbsp;` return as the characters they denote, which renders identically.
 A run with no findings is never rewritten, so clean documents stay byte-exact.
 
+
+## What "did it work?" means for structured input
+
+Span-exact F1 cannot answer that here. Adapters that re-serialize (csv, json)
+have no stable document coordinates, so there are no spans to compare against
+gold. The operational question is stricter anyway: for every known value, is it
+still in the output?
+
+Measured on the 64-document tabular corpus (691 gold values), 2026-07-25:
+
+| path | gold values removed | |
+|---|---:|---|
+| scanned as plain text | 488 / 691 | 0.706 |
+| **through its adapter** | **663 / 691** | **0.959** |
+
+Per SDE, the difference is entirely the one that depends on a column header:
+bank/routing numbers go from **0.185 to 0.888**. SSNs, cards, emails and phones
+are 1.000 either way — they carry enough shape to stand alone, which is exactly
+why the header-dependent case is the one worth measuring.
+
+**csv and json leak nothing at all.** Every remaining survivor is fixed-width
+text, and that is a gap rather than a bug: a fixed-width table is a table, but
+nothing in the bytes says so — the same layout is produced by aligned prose, and
+guessing wrong attributes one column's name to another column's values. Until
+an adapter declares those boundaries, `.txt` is scanned as prose and only rows
+near the header get its context. The gap is pinned by a strict `xfail` in
+`tests/benchmarks/test_tabular_coverage.py`, so closing it shows up as a
+failing test rather than being forgotten.
+
 ## Optional extras
 
 ```
