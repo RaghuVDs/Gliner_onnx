@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from ..base import PatternDef, PatternRecognizer
 from ..charset import digit_class, digit_class_body
+from ..validators import contains_digit
 
 _D = digit_class(False)   # conservative O/o/l/I digit tolerance
 _B = digit_class_body(False)
@@ -26,6 +27,9 @@ class GuidRecognizer(PatternRecognizer):
 class ReferenceIdRecognizer(PatternRecognizer):
     """SDE_84: merchant id / token / PAR — generic shapes, context required."""
 
+    def validate(self, match):
+        return contains_digit(match.group(0))
+
     def __init__(self) -> None:
         super().__init__(
             "SDE_84",
@@ -44,6 +48,9 @@ class ReferenceIdRecognizer(PatternRecognizer):
 
 class OnlineIdentifierRecognizer(PatternRecognizer):
     """SDE_23: cookies / session / device / advertising identifiers."""
+
+    def validate(self, match):
+        return contains_digit(match.group(0))
 
     def __init__(self) -> None:
         super().__init__(

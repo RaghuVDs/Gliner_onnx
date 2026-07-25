@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from ...recognizers.base import PatternDef, PatternRecognizer
 from ...recognizers.charset import SEP_RUN, digit_class, digit_class_body
+from ...recognizers.validators import contains_digit
 
 _D = digit_class(False)   # conservative O/o/l/I tolerance (context-gated)
 _B = digit_class_body(False)
@@ -54,6 +55,9 @@ class GreenCardRecognizer(PatternRecognizer):
 
 class NationalIdRecognizer(PatternRecognizer):
     """SDE_07: national identification numbers referenced with context."""
+
+    def validate(self, match):
+        return contains_digit(match.group(0))
 
     def __init__(self) -> None:
         super().__init__(

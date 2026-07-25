@@ -145,3 +145,21 @@ def itin_valid(digits: str) -> bool:
         return False
     group = int(digits[3:5])
     return (70 <= group <= 88) or (90 <= group <= 92) or (94 <= group <= 99)
+
+
+def contains_digit(text: str) -> bool:
+    """Whether ``text`` holds any decimal digit.
+
+    The discriminator for the generic identifier shapes (SDE_07, SDE_23,
+    SDE_84), which match any long alphanumeric run and so, with a context word
+    nearby, will happily redact ordinary English. Measured before this guard,
+    the recognizers were redacting `merchant`, `transaction`, `settlement`,
+    `reference`, `onboarding`, `unusually` and `mid-afternoon` -- including
+    their own context words, which are long words sitting next to themselves.
+
+    Every one of the 18 SDE_07, 31 SDE_84 and 18 SDE_23 gold identifiers in the
+    coverage corpus contains a digit; no English word does. Expressed as a
+    validator rather than a regex lookahead so that a 64-character alphabetic
+    run cannot cost quadratic time.
+    """
+    return any(ch.isdigit() for ch in text)

@@ -79,6 +79,25 @@ Two deliberate limits:
   field into a redaction hole. A field name that mentions no context word
   already suppresses weak candidates by leaving them below threshold.
 
+### Why three recognizers require a digit
+
+SDE_07, SDE_23 and SDE_84 match any long alphanumeric run and require a context
+word nearby. In prose that combination turns on itself: the context word
+satisfies the requirement and the surrounding long words satisfy the pattern, so
+the recognizer redacts *the sentence describing the identifier* rather than the
+identifier. Measured on the coverage corpus, it produced 80 false positives —
+`merchant`, `transaction`, `settlement`, `reference`, `onboarding`, `unusually`,
+`mid-afternoon`, and the recognizers' own context words, which are long words
+sitting next to themselves.
+
+All 67 gold identifiers for these three SDEs contain a digit; no English word
+does. Requiring one took coverage precision from **0.882 to 0.982** with recall
+unchanged at 0.979, and cleared both false positives on the negatives corpus.
+
+The accepted cost is an all-letter identifier, which is indistinguishable from a
+word by shape alone. It is tested as a known gap rather than left to be
+discovered.
+
 ## Pattern recognizers
 
 | SDE | Element | Detection | Validator | Context words (sample) | Base / +boost |
@@ -97,15 +116,15 @@ Two deliberate limits:
 | SDE_05 | Driver's license | common state shapes, **context required** | — | driver's license, dl# | 0.40–0.50 / +0.40 |
 | SDE_08 | Passport | 9 digits / letter+8, **context required** | — | passport | 0.40–0.50 / +0.45 |
 | SDE_06 | Green card | 3 letters+10 digits / A+8–9, **context required** | — | green card, uscis, a-number | 0.50–0.55 / +0.40 |
-| SDE_07 | National ID | generic id shape, **context required** | — | national id, identity card | 0.45 / +0.40 |
+| SDE_07 | National ID | generic id shape, **context required** | must contain a digit | national id, identity card | 0.45 / +0.40 |
 | SDE_81 | Tax ID | `NN-NNNNNNN` EIN; `9NN-NN-NNNN` ITIN | EIN campus prefixes; ITIN group ranges | ein, tax id, itin | 0.60–0.70 / +0.25–0.30 |
 | SDE_10 | Geo coordinates | signed decimal pair, ≥3 decimals | lat ±90, lon ±180 | gps, coordinates | 0.80 / +0.20 |
 | SDE_40 | Date of birth | numeric + textual dates, **context required** | — | dob, born, birth date | 0.50 / +0.40 |
 | SDE_09 | Password / PIN | value after `password:` / `pin is` (self-contextual) | — | — | 0.90 |
 | SDE_04 | Security Q&A | value after `security question/answer:`; classic prompts | — | — | 0.80–0.85 |
 | SDE_84 | GUID | RFC-4122 shape | — | — | 0.90 |
-| SDE_84 | Merchant/token/PAR | generic id, **context required** | — | merchant id, token, par | 0.45 / +0.40 |
-| SDE_23 | Online identifier | 16–128 id chars, **context required** | — | cookie, session id, device id | 0.40 / +0.45 |
+| SDE_84 | Merchant/token/PAR | generic id, **context required** | must contain a digit | merchant id, token, par | 0.45 / +0.40 |
+| SDE_23 | Online identifier | 16–128 id chars, **context required** | must contain a digit | cookie, session id, device id | 0.40 / +0.45 |
 | SDE_48 | Employee ID | ≤2 letters + 5–9 digits, **context required** | — | employee id, badge number | 0.45 / +0.40 |
 | SDE_62 | MR number | 9–18 digits, **context required** | — | membership rewards | 0.45 / +0.45 |
 | SDE_68 | Partner/FF number | ≤2 letters + 6–12 digits, **context required** | — | frequent flyer, loyalty | 0.45 / +0.40 |
