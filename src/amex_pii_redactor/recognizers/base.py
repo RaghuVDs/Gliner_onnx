@@ -15,6 +15,83 @@ STD_VIEW = "std"
 DEOBF_VIEW = "deobf"
 
 
+#: Characters that ``re.IGNORECASE`` folds onto a lowercase ASCII letter but
+#: ``str.lower`` does not, so an anchor searched over ``text_lower`` has to
+#: spell them out or it would be stricter than the pattern it gates. Exhaustive
+#: over every code point — regenerated and checked by
+#: ``test_anchor_prefilter.py::test_the_case_equivalence_table_is_complete``.
+#: ``ſ`` is listed for completeness; NFKC already folds it to ``s`` upstream,
+#: but the anchor must not depend on the normalizer's inventory to be correct.
+_CASE_EQUIVALENTS = {"i": "ıİ", "s": "ſ"}
+_ANCHOR_CLASSES = {ch: f"[{ch}{extra}]" for ch, extra in _CASE_EQUIVALENTS.items()}
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorMatcher:
+    """A recognizer's mandatory literals, compiled for both alphabets.
+
+    ``ascii_only`` is a plain lowercase alternation; ``folded`` spells out the
+    characters ``re.IGNORECASE`` folds onto an ASCII letter that ``str.lower``
+    leaves alone. Every such character is non-ASCII, so a document whose
+    lowered view is pure ASCII — nearly all of them — cannot contain one, and
+    that is the version that runs. The character classes ``folded`` needs cost
+    5x, because they stop the engine using its literal prescan.
+
+    Same shape as :class:`~.context.ContextMatcher` and for the same reason:
+    one property of the whole document decides which matcher is correct *and*
+    which is cheap, so it is answered once rather than per candidate.
+    """
+
+    ascii_only: Pattern[str]
+    folded: Pattern[str]
+
+    def search(self, view: NormalizedText) -> bool:
+        text = view.text_lower
+        matcher = self.ascii_only if text.isascii() else self.folded
+        return matcher.search(text) is not None
+
+
+def compile_anchor(literals: Sequence[str]) -> AnchorMatcher | None:
+    """Compile a recognizer's mandatory literals into one skip probe.
+
+    An *anchor* is a literal that every one of a recognizer's patterns must
+    match — ``ending in`` for the partial-PAN pair, ``pass``/``pwd``/``pin``
+    for credentials. If it appears nowhere in a view, that view cannot yield a
+    single candidate, so one search replaces every pattern pass over it.
+
+    Deliberately **not** a :class:`~.context.ContextMatcher`, which would be
+    the wrong tool twice over. A context word is evidence *near* a candidate,
+    matched with word boundaries and separator flexibility so that
+    `account_number` and `accountNumber` both count; an anchor is a substring
+    of the candidate itself, and the recognizer's own pattern already says
+    where its boundaries are. Boundaries here could only make the probe
+    stricter than the pattern it gates, which is the one failure mode that
+    matters: a silent non-detection.
+
+    The patterns being gated are ``IGNORECASE``, but running the probe that way
+    costs 8 ms per 200 KB against the ~29 ms of scanning it saves — a
+    case-insensitive alternation cannot use the engine's literal prescan. So
+    the probe runs case-sensitively over the precomputed ``text_lower`` at
+    0.5 ms, and closes the gap between ``str.lower`` and ``re.IGNORECASE``
+    explicitly rather than assuming it away.
+    """
+    if not literals:
+        return None
+    plain, folded = [], []
+    for lit in sorted(literals):
+        low = lit.lower()
+        if len(low) != len(lit):
+            raise ValueError(
+                f"anchor {lit!r} changes length when lowercased; it cannot be "
+                f"searched over NormalizedText.text_lower"
+            )
+        plain.append(re.escape(low))
+        folded.append("".join(_ANCHOR_CLASSES.get(ch, re.escape(ch)) for ch in low))
+    return AnchorMatcher(
+        ascii_only=re.compile("|".join(plain)), folded=re.compile("|".join(folded))
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class RawFinding:
     """Recognizer output. Offsets are in ORIGINAL text coordinates."""
@@ -166,6 +243,7 @@ class PatternRecognizer(Recognizer):
         context_boost: float = 0.35,
         context_window: tuple[int, int] = (48, 24),
         context_required: bool = False,
+        anchors: Sequence[str] = (),
         negative_context_words: Sequence[str] = (),
         negative_context_window: tuple[int, int] = (24, 0),
         views: tuple[str, ...] = (STD_VIEW,),
@@ -191,6 +269,8 @@ class PatternRecognizer(Recognizer):
         self._compiled = tuple(p.compiled() for p in self.patterns)
         self.context_words = tuple(context_words)
         self._context_re = compile_context(context_words)
+        self.anchors = tuple(anchors)
+        self._anchor_re = compile_anchor(self.anchors)
         self.context_boost = context_boost
         self.context_window = context_window
         self.negative_context_window = negative_context_window
@@ -225,6 +305,12 @@ class PatternRecognizer(Recognizer):
         for view_name in self.views:
             view = scan.views.get(view_name)
             if view is None:
+                continue
+            if self._anchor_re is not None and not self._anchor_re.search(view):
+                # Per view, not per document, and ambient context is not
+                # consulted: an anchor is a substring the *pattern* needs, and
+                # a field name outside the text cannot supply one. Ambient can
+                # only promote a candidate that already matched.
                 continue
             for pat_def, pat in zip(self.patterns, self._compiled):
                 matches = (

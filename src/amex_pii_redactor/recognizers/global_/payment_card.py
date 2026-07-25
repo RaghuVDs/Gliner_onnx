@@ -94,6 +94,12 @@ class TrackDataRecognizer(PatternRecognizer):
 
     OCR-aggressive on the embedded PAN digits; gated by the rigid track
     framing plus the embedded-PAN Luhn check.
+
+    Deliberately *not* anchored, despite `%B` and `;` being mandatory: both
+    patterns begin with that literal, so the regex engine already prescans for
+    it and the whole recognizer costs 0.06 ms per 200 KB. An anchor here would
+    add a pass and save nothing. The literal has to be unreachable by the
+    prescan — behind an alternation or a lookbehind — for a probe to pay.
     """
 
     def __init__(self) -> None:
@@ -176,6 +182,13 @@ _PARTIAL_TAIL = (
     r"(\d{4,5})(?!\d)"
 )
 
+#: The disclosure wording above, spelled out as literals. Every partial-PAN
+#: pattern ends in `_PARTIAL_TAIL`, so a document without one of these cannot
+#: produce a candidate. Anchoring on the tail rather than on the brand names is
+#: what makes this worth doing: "card" is in every second servicing note,
+#: "ending in" is not.
+PARTIAL_ANCHORS = ("ending in", "ends in", "last four", "last 4", "last 5")
+
 
 class AmexPartialPanRecognizer(PatternRecognizer):
     """SDE_01: partial Amex PAN disclosures ("Amex ending in 10005").
@@ -198,6 +211,7 @@ class AmexPartialPanRecognizer(PatternRecognizer):
                     r"(?<![a-z])card(?! type)(?![a-z])" + _PARTIAL_TAIL, 0.75, re.IGNORECASE
                 ),
             ],
+            anchors=PARTIAL_ANCHORS,
             match_group=1,
         )
 
@@ -216,5 +230,6 @@ class OtherPartialPanRecognizer(PatternRecognizer):
                     re.IGNORECASE,
                 ),
             ],
+            anchors=PARTIAL_ANCHORS,
             match_group=1,
         )

@@ -79,6 +79,56 @@ Two of them rest on arguments worth stating:
   that predicate and `GlinerOnnxModel` filters its label list on it, so no raw
   finding can carry a disabled SDE id.
 
+### Literal-anchor prefilters
+
+The context prefilter only helps `context_required` recognizers. Five others
+carry a **mandatory literal** in every one of their patterns — no `ending in`,
+no partial-PAN disclosure; no `pass`/`pwd`/`pin`, no credential — and scanned
+the whole document to discover that. Declaring the literal turns each into one
+search. Per 200 KB of prose:
+
+| recognizer | anchors | without | with |
+|---|---|---:|---:|
+| `SecurityQa` | security, secret, challenge, maiden name, … | 10.13 ms | 0.51 ms |
+| `AmexPartialPan` | ending in, ends in, last four, last 4, last 5 | 3.69 ms | 0.55 ms |
+| `OtherPartialPan` | (same) | 2.86 ms | 0.54 ms |
+| `Password` | pass, pwd, pin | 1.74 ms | 0.05 ms |
+| `SsnPartial` | ending in, ends in, last four, last 4 | 0.92 ms | 0.51 ms |
+
+End to end: prose **1.17x**, camelCase **1.10x**, non-ASCII **1.11x**.
+
+Two things decide whether an anchor is worth declaring at all:
+
+- **The literal must be unreachable by the engine's own prescan.** `TrackData`
+  has a mandatory `%B`/`;` too, but both patterns *begin* with it, so `re`
+  already scans for it and the whole recognizer costs 0.06 ms. It is not
+  anchored. The wins above all come from literals sitting behind an
+  alternation or a lookbehind.
+- **The probe must not cost what it saves.** Run `IGNORECASE` over the cased
+  text — the obvious choice, since the patterns are `IGNORECASE` — and the
+  10-phrase `SecurityQa` probe costs **8.0 ms**, eating the entire saving; a
+  case-insensitive alternation cannot use the literal prescan. Run it over the
+  precomputed `text_lower` and it costs **0.5 ms**.
+
+That last one is a correctness question, not just a speed one: `str.lower` and
+`re.IGNORECASE` do not agree on every character. `re` folds `ı` (U+0131) and
+`İ` (U+0130) onto `i`, and `ſ` onto `s`, while `str.lower` leaves them alone —
+so `pın is 1234` matches the recognizer's pattern but not a naive lowercase
+probe. `AnchorMatcher` therefore holds two patterns, exactly as
+`ContextMatcher` does: a plain alternation for documents whose lowered view is
+pure ASCII, and one that spells those characters out for everything else. The
+divergent code points are enumerated exhaustively over all 1.1 M in
+`test_anchor_prefilter.py`, not by example.
+
+An anchor is hand-written, so unlike the context prefilter a wrong one is a
+silent non-detection with nothing to derive it from. Two generated tests guard
+that: every positive from all four labeled corpora, the adversarial set and
+**every string literal in the functional recognizer tests** must produce
+identical findings with the prefilter on and off; and every candidate an
+anchored pattern produces must literally contain one of its anchors, which is
+what makes the probe a necessary condition rather than a correlation with
+today's corpus.
+
 ## Pattern + ML mode (default)
 
 | doc size | cold (ms) | p50 (ms) | p95 (ms) | p99 (ms) |
