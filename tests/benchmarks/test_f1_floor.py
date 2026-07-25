@@ -108,16 +108,23 @@ def test_every_detectable_sde_has_gold_data():
 def test_coverage_corpus_floor(pattern_redactor):
     """All 25 pattern-detectable SDEs, in prose.
 
-    Measured 2026-07-25: exact P 0.882, R 0.979, F1 0.928 (599 tp / 80 fp /
-    13 fn on 612 gold). Precision is the low half and it is real: SDE_07 and
-    SDE_84 use near-unrestricted alphanumeric patterns that fire on ordinary
-    words once their context term appears anywhere nearby.
+    Measured 2026-07-25 when this corpus was built: P 0.882, R 0.979, F1 0.928
+    (599 tp / 80 fp / 13 fn on 612 gold). The five defects it exposed were then
+    fixed -- generic identifier shapes matching ordinary English, four
+    credential span bugs, and a CVV reaching inside an expiry date -- and it now
+    measures **612 tp, 0 fp, 0 fn**.
+
+    The floor is set just under that rather than at the old margin, because a
+    floor left at 0.90 would let every one of those defects come back
+    unnoticed. Note that 1.000 here is a regression lock on synthesized prose,
+    not a claim about production accuracy: the corpus was written to cover the
+    catalog, and it cannot contain the phrasings nobody thought of.
     """
     tallies = score_docs(pattern_redactor, load("corpus_coverage.jsonl"), "exact")
     total = aggregate(tallies)
-    assert total.recall >= 0.95, f"coverage recall {total.recall:.3f} < 0.95"
-    assert total.precision >= 0.85, f"coverage precision {total.precision:.3f} < 0.85"
-    assert total.f1 >= 0.90, f"coverage exact F1 {total.f1:.3f} < 0.90"
+    assert total.recall >= 0.99, f"coverage recall {total.recall:.3f} < 0.99"
+    assert total.precision >= 0.99, f"coverage precision {total.precision:.3f} < 0.99"
+    assert total.f1 >= 0.99, f"coverage exact F1 {total.f1:.3f} < 0.99"
 
 
 def test_no_pattern_sde_loses_half_its_recall(pattern_redactor):
@@ -149,14 +156,17 @@ def test_tabular_recall_floor(pattern_redactor):
 def test_negatives_produce_almost_no_findings(pattern_redactor):
     """Documents whose correct output is unchanged text.
 
-    Measured 2026-07-25: 2 findings across 86 documents, both SDE_84 on
-    ordinary words ('mid-afternoon', 'unusually') promoted by the merchant-id
-    context term 'mid'. Any growth here is over-redaction of clean text.
+    Measured 2026-07-25 when this corpus was built: 2 findings across 86
+    documents, both SDE_84 on ordinary words ('mid-afternoon', 'unusually')
+    promoted by the merchant-id context term 'mid'. Requiring a digit in the
+    generic identifier shapes removed both, so the floor is now zero: on
+    documents chosen to contain nothing sensitive, any finding at all is
+    over-redaction of clean text and should have to be argued for.
     """
     docs = load("corpus_negatives.jsonl")
     total = aggregate(score_docs(pattern_redactor, docs, "exact"))
     assert total.tp == 0 and total.fn == 0, "negatives corpus must have no gold"
-    assert total.fp <= 4, f"{total.fp} findings on {len(docs)} negative documents"
+    assert total.fp == 0, f"{total.fp} findings on {len(docs)} negative documents"
 
 
 def test_ocr_hard_recall_floor(pattern_redactor):

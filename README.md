@@ -188,28 +188,60 @@ unchanged text. Measured 2026-07-25:
 
 | corpus | what it measures | P | R | F1 |
 |---|---|---|---|---|
-| `coverage` | all 25 pattern-detectable SDEs, in prose | 0.882 | 0.979 | 0.928 |
+| `coverage` | all 25 pattern-detectable SDEs, in prose | 1.000 | 1.000 | 1.000 |  <!-- see the caveat below -->
+| `negatives` | 86 documents that must yield **0** findings | 0 findings | – | – |
 | `tabular` | CSV / JSON / fixed-width field spellings | 0.994 | 0.703 | 0.824 |
 | `ocr_hard` | OCR corruption on entity edges | 1.000 | 0.778 | 0.875 |
 | `ml_coverage` | the ten ML-only SDEs | 0.754 | 0.781 | 0.767 |
 | `multiwindow` | 2 400-word documents, 7 model windows | 0.773 | 0.864 | 0.816 |
-| `negatives` | 86 documents that must yield **0** findings | 2 findings | – | – |
+
+> **`coverage` reads 1.000 — treat that as a regression lock, not an accuracy
+> claim.** It measured 0.928 when the corpus was built; the five defects it
+> exposed were then fixed. A corpus written to cover the catalog cannot contain
+> the phrasings nobody thought of, which is exactly how the previous
+> "F1 = 1.000" came about. The rows below it are the honest ones.
+
+> The `tabular` row scores CSV and JSON **as if they were prose**, with no
+> ambient context — it is the wrong way to process those files and the number
+> reflects that. Routed through their adapters, 663 of 691 gold values are
+> removed (**0.959**), and csv and json leak nothing at all. See "Structured
+> input" below.
 
 Known weak spots, so they are not a surprise in production:
 
-- **`SDE_02` in multi-row tabular data: recall 0.185.** A column header only
-  reaches the rows within its character window, so row 1 is redacted and the
-  rest are not. Supply an `AmbientContext` (or a format adapter) for bulk data.
-- **`SDE_07` precision 0.273 and `SDE_84` precision 0.596.** Both use
-  near-unrestricted alphanumeric patterns; once their context word appears,
-  ordinary words nearby are redacted too.
-- **`SDE_46` (emergency contact) recall 0.000**, and `SDE_83` 0.556 / `SDE_64`
-  0.667 — the model rarely emits these labels above threshold.
-- **`SDE_66` (occupation) fires on role nouns** — 61 false positives across ten
-  long documents on words like `team lead` and `agent`.
+- **The ML-only SDEs are the weak half.** `SDE_46` (emergency contact) recall
+  **0.000**, `SDE_83` 0.556, `SDE_64` 0.667: the model rarely emits these
+  labels above threshold. `SDE_66` (occupation) fires on role nouns —
+  61 false positives on words like `team lead` and `agent`.
+- **Long documents cost recall, and window boundaries do not.** `SDE_55` scores
+  0.773 on 2 400-word documents against 0.917 on 12-word ones, but all 13
+  entities placed deliberately across a window seam were recovered. Length is
+  the problem; chunking is not.
+- **Fixed-width text leaks.** It has no adapter, because nothing in the bytes
+  distinguishes a fixed-width table from aligned prose, and guessing wrong
+  attributes one column's name to another's values. 28 of 249 account numbers
+  survive; pinned by a strict `xfail`.
 - **OCR'd leading/trailing digits are a documented recall gap**: `SDE_02` falls
-  to 0.400 and `SDE_01` to 0.667 when the corruption is allowed to hit an
-  entity's first or last character.
+  to 0.400 and `SDE_01` to 0.667 when corruption is allowed to hit an entity's
+  first or last character.
+- **An identifier containing no digit at all is not detected.** SDE_07/23/84
+  require one, because without it their patterns match ordinary English.
+
+### Structured input
+
+A column header sits one line above the first cell and thousands of characters
+above the last, so scanning a CSV as prose redacts the top of the file and
+leaves the bottom in the clear — the worst shape of failure, because the output
+looks redacted. `AmbientContext` attaches the header to the range its cells
+occupy, and the format adapters supply it.
+
+| path | gold values removed |
+|---|---|
+| scanned as plain text | 488 / 691 (0.706) |
+| **through its adapter** | **663 / 691 (0.959)** |
+
+The whole difference is the header-dependent SDE: bank and routing numbers go
+from 0.185 to **0.888**. SSNs, cards, emails and phones score 1.000 either way.
 
 The full per-SDE table, with 95% Wilson intervals and the placement analysis
 that shows chunking is *not* the recall problem, is in
