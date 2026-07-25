@@ -442,6 +442,20 @@ identical `(sde_id, start, end, score, source)`.
 | worst case, 400 000 distinct cells | 15.22 s | 14.87 s | 1.02x | 0.0% | 1.3 MB |
 | reprocess, same 8 documents twice | 1.053 s | **0.538 s** | **1.96x** | 50.0% | 1.8 MB |
 
+With the model on — which is the production configuration, and where a scanned
+cell costs ~21 ms rather than ~39 us:
+
+| workload | cache off | cache on | | hit rate |
+|---|---:|---:|---|---:|
+| tabular, 1 200 cells (356 distinct) | 23.89 s | **8.11 s** | **2.94x** | 70.3% |
+| prose, 2 × 40 KB, all distinct | 11.496 s | 11.506 s | 1.00x | 0.0% |
+| worst case, 1 200 distinct cells | 25.496 s | 25.497 s | 1.00x | 0.0% |
+| reprocess, same 2 documents twice | 22.04 s | **11.49 s** | **1.92x** | 50.0% |
+
+The worst case is exactly 1.00x here without the bail-out firing at all (1 200
+lookups is inside the 8 192 probe): against 21 ms of inference the key is free.
+The bail-out exists for the pattern path, where the ratio is 500x tighter.
+
 **The prose row is the honest one.** Every call is distinct, so every lookup is
 a miss and the key is pure overhead — 200 KB of blake2b against a 66 ms scan,
 which is why it does not show. The cache cannot win on prose and does not
