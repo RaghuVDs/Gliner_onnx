@@ -10,16 +10,19 @@ Typical use::
 """
 from .catalog import SDE, AxpClass, Category, Risk, SdeClass, all_sdes, detectable_sdes, get_sde
 from .config import RedactorConfig
+from .cores import CoreBudget, CoreBudgetClamped
 from .errors import ConfigError, InputTooLargeError, ModelNotFoundError, RedactorError
 from .result import DetectionSource, Finding, RedactionResult
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "SDE",
     "AxpClass",
     "Category",
     "ConfigError",
+    "CoreBudget",
+    "CoreBudgetClamped",
     "DetectionSource",
     "Finding",
     "InputTooLargeError",

@@ -7,7 +7,8 @@ text ──> normalize ──> views {std, deobf}
               │
               ├──> pattern recognizers (main thread)  ──┐
               │                                          ├──> threshold filter
-              └──> GLiNER ONNX predict (1 bg thread) ───┘         │
+              └──> GLiNER predict (bg thread)            │         │
+                     └──> N windows, 1 per session.run ──┘         │
                                                           resolve_overlaps
                                                                   │
                                                            build_redacted
@@ -18,8 +19,12 @@ text ──> normalize ──> views {std, deobf}
 `Redactor.analyze` submits ML inference to a persistent single-thread
 executor and scans all pattern recognizers on the calling thread while ONNX
 Runtime runs (ORT releases the GIL during `Run`, so the two genuinely
-overlap). Regex scanning itself is sequential — CPython's `re` holds the GIL,
-so threading it buys nothing.
+overlap). Inside that submission the model fans its windows out across
+`budget.ml_concurrency` threads, one window per `session.run` — batching
+windows together is not just slower but *incorrect* for this export, and
+`docs/performance.md` has the measurement. Results merge in window order, so
+concurrency never changes an answer. Regex scanning itself is sequential —
+CPython's `re` holds the GIL, so threading it buys nothing.
 
 ## Modules
 
@@ -27,12 +32,13 @@ so threading it buys nothing.
 |---|---|
 | `catalog/` | 85-SDE registry: dataclass model, literal data, validated lookup |
 | `config.py` | `RedactorConfig` — frozen, validated, picklable |
+| `cores.py` | `CoreBudget` — resolves `cores` into every parallel stage |
 | `normalize/` | `NormalizedText` with exact char-offset mapping; confusables; de-obfuscation view |
 | `recognizers/` | `PatternRecognizer` core, validators, context enhancement, global recognizers |
 | `regions/us/` | US-specific recognizers (SSN, NANP phone, ABA, DL, passport, tax, address) |
 | `ml/` | GLiNER ONNX pipeline: splitter, tokenizer, prompt tensors, chunking, decode |
 | `resolution.py` | Risk-hierarchy overlap resolution (sort + sweep, O(n log n)) |
-| `masking.py` | Single-pass segment-join redaction builder |
+| `masking.py` | `MaskPolicy` render modes + single-pass segment-join builder |
 | `engine.py` | `Redactor` facade orchestrating all of the above |
 | `parallel.py` | Lazy spawn-context process pool for large batches |
 | `adapters/` | Future file-format seam (`PlainTextAdapter` in v1) |
@@ -121,19 +127,27 @@ outrank ML on exact ties.
 
 - **Single doc:** zero pool overhead; one background thread overlaps ML with
   regex (see above).
+- **Budget:** `cores` (default 2, ceiling `cpu_count - 1`) resolves once at
+  `Redactor` construction into `CoreBudget(ml_threads, ml_concurrency,
+  pool_workers)`. Concurrency is capped at a measured memory-bandwidth
+  saturation point rather than at `cores`, and the cap is divided across pool
+  workers because the bus belongs to the machine, not to a process. See
+  `docs/performance.md` for the measurements behind the policy.
 - **Batch:** below breakeven (`len(texts) < workers×4` or total < 200 KB) the
   batch runs sequentially. Above it, a lazy `ProcessPoolExecutor`
   (spawn context — forking after an ORT session exists risks deadlock) with a
-  per-worker `Redactor` initializer processes the batch; ORT
-  `intra_op_num_threads` is auto-split as `cpu_count // workers` so total
-  threads never oversubscribe the machine. The pool stays alive on the
-  `Redactor` until `close()`.
+  per-worker `Redactor` initializer processes the batch. Each worker resolves
+  `budget.for_pool_worker()` and exports the matching `OMP/MKL/OPENBLAS`
+  thread counts before onnxruntime loads, so total threads never oversubscribe
+  the machine. The pool stays alive on the `Redactor` until `close()`.
 
 ## Error handling
 
 - `ConfigError` at construction for any invalid config value.
-- `ModelNotFoundError` on first ML use if model files are absent
-  (pattern-only mode never touches them).
+- `ModelNotFoundError` on first ML use if model files are absent.
+- `ConfigError` for the settings removed in 0.2 (`workers`,
+  `intra_op_threads`, `enable_ml`), naming the replacement — a
+  silently-ignored parallelism setting is worse than a crash.
 - Recognizers never raise on content: pathological inputs are bounded by
   design (bounded separator repeats, digit-boundary lookarounds) and covered
   by latency-ceiling tests.

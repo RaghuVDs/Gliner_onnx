@@ -45,11 +45,13 @@ def create_session(onnx_path: Path, config: RedactorConfig):
 
     so = ort.SessionOptions()
     so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-    if config.intra_op_threads > 0:
-        # explicit budget (parallel.py sets cpu_count // workers per pool
-        # worker); 0 leaves ORT's default of all physical cores, which is
-        # right for the single in-process session
-        so.intra_op_num_threads = config.intra_op_threads
+    budget = config.core_budget()
+    # Always explicit and always positive. ORT's "0 means every core"
+    # default is what let a cores=2 config spawn 24 threads.
+    so.intra_op_num_threads = budget.ml_threads
+    if budget.ml_concurrency > 1:
+        # Spinning threads burn cores other concurrent windows need.
+        so.add_session_config_entry("session.intra_op.allow_spinning", "0")
     so.inter_op_num_threads = 1
     so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
     so.enable_cpu_mem_arena = True

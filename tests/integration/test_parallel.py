@@ -16,7 +16,7 @@ def _doc(i: int, pad: int = 0) -> str:
 
 
 def test_small_batch_never_spawns_pool():
-    with Redactor(RedactorConfig(enable_ml=False, workers=2)) as r:
+    with Redactor(RedactorConfig.pattern_only(cores=2)) as r:
         out = r.redact_batch([_doc(i) for i in range(3)])
         assert len(out) == 3
         assert r._pool is None
@@ -26,7 +26,7 @@ def test_small_batch_never_spawns_pool():
 
 
 def test_workers_one_stays_sequential():
-    with Redactor(RedactorConfig(enable_ml=False, workers=1)) as r:
+    with Redactor(RedactorConfig.pattern_only(cores=1)) as r:
         texts = [_doc(i, pad=1500) for i in range(10)]
         assert sum(map(len, texts)) > MIN_TOTAL_CHARS
         out = r.redact_batch(texts)
@@ -37,7 +37,7 @@ def test_workers_one_stays_sequential():
 @pytest.mark.slow
 def test_pool_batch_correctness():
     """Above breakeven: results must be identical to sequential processing."""
-    cfg = RedactorConfig(enable_ml=False, workers=2)
+    cfg = RedactorConfig.pattern_only(cores=2)
     texts = [_doc(i, pad=1200) for i in range(12)]
     assert sum(map(len, texts)) > MIN_TOTAL_CHARS
     with Redactor(cfg) as r:
@@ -50,7 +50,7 @@ def test_pool_batch_correctness():
 
 @pytest.mark.slow
 def test_pool_reused_across_calls():
-    cfg = RedactorConfig(enable_ml=False, workers=2)
+    cfg = RedactorConfig.pattern_only(cores=2)
     texts = [_doc(i, pad=1200) for i in range(12)]
     with Redactor(cfg) as r:
         r.redact_batch(texts)
@@ -60,12 +60,12 @@ def test_pool_reused_across_calls():
 
 
 def test_run_batch_empty():
-    with Redactor(RedactorConfig(enable_ml=False)) as r:
+    with Redactor(RedactorConfig.pattern_only()) as r:
         assert run_batch(r, [], 2) == []
 
 
 def test_results_order_preserved():
-    with Redactor(RedactorConfig(enable_ml=False)) as r:
+    with Redactor(RedactorConfig.pattern_only()) as r:
         texts = [f"email a{i}@b.io" for i in range(8)]
         out = r.redact_batch(texts)
         assert len(out) == 8

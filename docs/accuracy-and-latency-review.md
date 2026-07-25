@@ -527,6 +527,18 @@ concurrent `Run` calls, so this is a change to `_run_batch` plus session
 options — no new dependency. Thread budget must stay coordinated with
 `parallel.py`, which already divides cores across process-pool workers.
 
+> **Follow-up (0.2): batching was not merely slow, it was incorrect.** While
+> implementing this item, a padded batch was found to be **row-dependent** —
+> two windows of different lengths in one `session.run` change each other's
+> logits. With row 0's six input tensors byte-identical, swapping only the
+> *content* of the neighbouring row moved row 0's logits by 1.57 (0.128 in
+> probability), enough to push a real person name under the 0.30 threshold.
+> Equal-length rows batch exactly, so the fault is padding, not the batch
+> dimension itself. On a 400-repetition document this cost real recall:
+> 758 of 1200 gold spans batched versus **973 unbatched**. Fixed in
+> `feat: core budget` by issuing one window per `session.run`; pinned by
+> `tests/integration/test_ml_windows.py`. See `docs/performance.md`.
+
 #### D7 [Medium] Non-context recognizers with mandatory literals also scan blindly
 
 D1 covers the 12 `context_required` recognizers. A further group is *not*

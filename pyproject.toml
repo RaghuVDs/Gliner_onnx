@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "amex-pii-redactor"
-version = "0.1.0"
+version = "0.2.0"
 description = "Enterprise PII redaction library driven by the Amex SDE catalog, backed by validated pattern recognizers and a GLiNER ONNX model"
 readme = "README.md"
 requires-python = ">=3.10"

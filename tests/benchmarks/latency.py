@@ -60,7 +60,7 @@ def main() -> None:
     run_batch = "--batch" in sys.argv
 
     modes: list[tuple[str, RedactorConfig]] = [
-        ("pattern-only", RedactorConfig(enable_ml=False)),
+        ("pattern-only", RedactorConfig.pattern_only()),
     ]
     if run_ml:
         modes.append(("pattern+ml", RedactorConfig()))
@@ -84,7 +84,7 @@ def main() -> None:
         print("\n== batch scaling (pattern-only, 100 docs x ~20KB) ==")
         docs = [make_doc(20_000) for _ in range(100)]
         for workers in (1, 2, 4):
-            cfg = RedactorConfig(enable_ml=False, workers=workers)
+            cfg = RedactorConfig.pattern_only(cores=workers)
             with Redactor(cfg) as r:
                 r.redact_batch(docs[:8])  # trigger/warm pool if it will be used
                 t0 = time.perf_counter()

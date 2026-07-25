@@ -11,7 +11,7 @@ from .f1_harness import aggregate, load, score_docs
 
 @pytest.fixture(scope="module")
 def pattern_redactor():
-    with Redactor(RedactorConfig(enable_ml=False)) as r:
+    with Redactor(RedactorConfig.pattern_only()) as r:
         yield r
 
 

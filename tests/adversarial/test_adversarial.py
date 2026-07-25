@@ -12,7 +12,7 @@ from amex_pii_redactor.engine import Redactor
 
 @pytest.fixture(scope="module")
 def redactor():
-    with Redactor(RedactorConfig(enable_ml=False)) as r:
+    with Redactor(RedactorConfig.pattern_only()) as r:
         yield r
 
 

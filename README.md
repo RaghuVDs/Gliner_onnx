@@ -40,20 +40,55 @@ from amex_pii_redactor import Redactor, RedactorConfig
 
 cfg = RedactorConfig(
     model_dir="/path/to/gliner-pii-base",   # or env AMEX_PII_MODEL_DIR
-    workers=2,                  # process-pool size for redact_batch (default 2)
-    enable_ml=False,            # pattern-only mode: no ONNX load at all
+    cores=2,                    # every parallel stage; default 2, max cpu_count-1
+    latency_mode=False,         # True: all cores on one window (single-window docs)
     ml_threshold=0.30,          # global ML confidence floor
     pattern_threshold=0.50,     # pattern findings below this are dropped
     per_label_thresholds={"SDE_66": 0.55},          # per-SDE overrides (see below)
     enabled_sdes=frozenset({"SDE_11", "SDE_45"}),   # restrict detection scope
     mask_template="[{mask}]",                       # default "<{mask}>"
-    mask_overrides={"SDE_11": "SOCIAL"},
+    mask_overrides={"SDE_11": "SOCIAL"},            # rename the SDE token itself
     regions=("us",),            # v1 ships the US region
     model_cache_dir="~/.cache/amex_pii_redactor",   # copy model off slow mounts
 )
 with Redactor(cfg) as r:
     ...
 ```
+
+### Cores
+
+`cores` is the only parallelism setting. One number governs ONNX Runtime's
+thread count, how many model windows run at once, and how many process-pool
+workers `redact_batch` spawns, so those can never drift out of step.
+
+It defaults to **2** and can never exceed **`cpu_count - 1`** — one core is
+always left to the OS and the calling application. A larger request is
+*clamped with a warning*, not rejected, so a config that is legal on a
+workstation still runs inside a two-core container. The detected core count
+respects `sched_getaffinity` and cgroup v1/v2 quotas, because `os.cpu_count()`
+reports the host's cores inside a container.
+
+More cores stop helping sooner than you would expect. Concurrent inferences
+share one memory bus and one L3, and the measured throughput knee on a 24-core
+box is at **8 concurrent windows** — past it, per-window latency rises faster
+than concurrency, so total throughput *falls*. `cores` above that point is
+therefore spent on whole documents in parallel rather than on more windows of
+the same one. `docs/performance.md` has the measurements.
+
+```python
+budget = cfg.core_budget()
+print(budget.describe())
+# cores=8/23 (detected 24) ml_threads=1 ml_concurrency=8 pool_workers=1 saturation=8
+```
+
+### ML detection is always on
+
+There is no way to turn the model off. Ten detectable SDEs — person names
+among them — have **no pattern detector at all**, so a pattern-only run
+silently under-redacts: measured overall F1 falls from 0.974 to 0.571 with the
+model disabled. `enable_ml`, `workers`, and `intra_op_threads` were removed in
+0.2 and now raise `ConfigError` naming their replacement, because a
+silently-ignored setting is worse than a crash.
 
 > **Raising an ML threshold can silently stop redacting an entity type.**
 > Measured person-name (`SDE_55`) confidences on the evaluation corpus run from
@@ -67,7 +102,7 @@ with Redactor(cfg) as r:
 
 ```python
 results = r.redact_batch(texts)              # list[RedactionResult]
-results = r.redact_batch(texts, workers=4)   # override pool size per call
+results = r.redact_batch(texts, workers=4)   # override the pool size for one call
 ```
 
 Small batches run sequentially (pool spawn + per-worker model load costs more

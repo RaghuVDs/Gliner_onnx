@@ -1,4 +1,4 @@
-"""Integration tests: full Redactor pipeline with enable_ml=False."""
+"""Integration tests: full Redactor pipeline on the pattern path only."""
 from __future__ import annotations
 
 import re
@@ -12,7 +12,7 @@ from amex_pii_redactor.engine import Redactor
 
 @pytest.fixture(scope="module")
 def redactor():
-    with Redactor(RedactorConfig(enable_ml=False)) as r:
+    with Redactor(RedactorConfig.pattern_only()) as r:
         yield r
 
 
@@ -61,19 +61,19 @@ def test_empty_and_clean_text(redactor):
 
 
 def test_mask_template_override():
-    with Redactor(RedactorConfig(enable_ml=False, mask_template="[[{mask}]]")) as r:
+    with Redactor(RedactorConfig.pattern_only(mask_template="[[{mask}]]")) as r:
         out = r.redact("ssn 123-45-6789").redacted_text
         assert "[[SSN]]" in out
 
 
 def test_mask_override_per_sde():
-    cfg = RedactorConfig(enable_ml=False, mask_overrides={"SDE_11": "SOCIAL"})
+    cfg = RedactorConfig.pattern_only(mask_overrides={"SDE_11": "SOCIAL"})
     with Redactor(cfg) as r:
         assert "<SOCIAL>" in r.redact("ssn 123-45-6789").redacted_text
 
 
 def test_enabled_sdes_filter():
-    cfg = RedactorConfig(enable_ml=False, enabled_sdes=frozenset({"SDE_45"}))
+    cfg = RedactorConfig.pattern_only(enabled_sdes=frozenset({"SDE_45"}))
     with Redactor(cfg) as r:
         out = r.redact("ssn 123-45-6789 email a@b.io").redacted_text
         assert "123-45-6789" in out          # SSN not enabled
@@ -114,7 +114,7 @@ def test_zero_width_evasion_defeated(redactor):
 
 def test_pattern_threshold_config():
     # raising pattern_threshold suppresses weak bare-number findings
-    strict = RedactorConfig(enable_ml=False, pattern_threshold=0.9)
+    strict = RedactorConfig.pattern_only(pattern_threshold=0.9)
     with Redactor(strict) as r:
         fs = r.analyze("num 5558675309")
         assert fs == []

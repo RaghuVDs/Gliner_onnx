@@ -31,11 +31,12 @@ def _init_worker(config: RedactorConfig) -> None:
     global _WORKER
     from .engine import Redactor
 
-    worker_cfg = config
-    if config.intra_op_threads == 0:
-        # split the machine's cores across workers so ORT threads don't oversubscribe
-        per_worker = max(1, (os.cpu_count() or 2) // max(1, config.workers))
-        worker_cfg = dataclasses.replace(config, intra_op_threads=per_worker)
+    # Each worker gets its share of the machine, including a divided
+    # saturation allowance: the memory ceiling is per machine, so N
+    # workers each at full concurrency would oversubscribe the bus.
+    per = config.core_budget().for_pool_worker()
+    os.environ.update(per.env())
+    worker_cfg = dataclasses.replace(config, cores=per.total)
     _WORKER = Redactor(worker_cfg)
 
 

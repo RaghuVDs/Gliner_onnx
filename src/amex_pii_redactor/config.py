@@ -7,50 +7,97 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .catalog.registry import SDE_REGISTRY
+from .cores import CoreBudget
 from .errors import ConfigError
 
 _DEFAULT_MODEL_DIR = str(Path(__file__).resolve().parents[2] / "gliner-pii-base")
 
 _KNOWN_REGIONS = ("us",)
 
+_REMOVED = {
+    "workers": "cores",
+    "intra_op_threads": "cores",
+}
+
 
 @dataclass(frozen=True)
 class RedactorConfig:
     """Configuration for :class:`amex_pii_redactor.Redactor`.
 
-    The object is frozen and picklable so it can be shipped to process-pool
-    workers unchanged.
+    Frozen and picklable so it can be shipped to process-pool workers
+    unchanged — which is why the mask callable is an import string rather than
+    a live function.
+
+    **Parallelism is one number.** ``cores`` sets the ONNX thread count, the
+    number of model windows evaluated at once, and the process-pool size; see
+    :class:`amex_pii_redactor.cores.CoreBudget`. It can never exceed
+    ``cpu_count - 1``; a larger request is clamped with a warning rather than
+    rejected, so a config that is legal on a workstation still runs in a
+    two-core container.
+
+    **ML detection is always on.** Ten SDEs — including person names — have no
+    pattern detector at all, so a pattern-only run silently under-redacts.
     """
 
     model_dir: str = field(
         default_factory=lambda: os.environ.get("AMEX_PII_MODEL_DIR", _DEFAULT_MODEL_DIR)
     )
+    cores: int = 2
+    latency_mode: bool = False
+    """Put every core on one window instead of running windows concurrently.
+
+    Only worth it for documents that produce a single window; concurrency wins
+    everywhere else.
+    """
     ml_threshold: float = 0.30
     pattern_threshold: float = 0.50
-    workers: int = 2
     regions: tuple[str, ...] = ("us",)
     enabled_sdes: frozenset[str] | None = None
     mask_template: str = "<{mask}>"
     mask_overrides: Mapping[str, str] = field(default_factory=dict)
-    enable_ml: bool = True
     per_label_thresholds: Mapping[str, float] = field(default_factory=dict)
     max_chunk_tokens: int = 464
     chunk_overlap_words: int = 24
-    intra_op_threads: int = 0
     deobfuscate: bool = True
     model_cache_dir: str | None = None
+    saturation: int | None = None
+    """Concurrent-inference ceiling; ``None`` uses the measured default."""
+
+    # Removed settings, kept as rejecting sentinels so a stale call site fails
+    # loudly instead of being silently ignored.
+    workers: int | None = None
+    intra_op_threads: int | None = None
+    enable_ml: bool | None = None
+
+    _pattern_only: bool = False
+    """Internal: disables the ML arm. Used by the pattern-path CI gates only —
+    not a supported production mode. Use :meth:`pattern_only` to build one."""
 
     def __post_init__(self) -> None:
+        for name, replacement in _REMOVED.items():
+            if getattr(self, name) is not None:
+                raise ConfigError(
+                    f"{name!r} was removed in 0.2 — use {replacement!r} instead, "
+                    f"which governs every parallel stage consistently."
+                )
+        if self.enable_ml is not None:
+            raise ConfigError(
+                "'enable_ml' was removed in 0.2 — ML detection is always on, "
+                "because ten SDEs (including person names) have no pattern "
+                "detector and a pattern-only run silently under-redacts. "
+                "For the internal pattern-path tests use "
+                "RedactorConfig.pattern_only()."
+            )
         if not 0.0 < self.ml_threshold <= 1.0:
             raise ConfigError(f"ml_threshold must be in (0, 1], got {self.ml_threshold}")
         if not 0.0 < self.pattern_threshold <= 1.0:
             raise ConfigError(
                 f"pattern_threshold must be in (0, 1], got {self.pattern_threshold}"
             )
-        if self.workers < 1:
-            raise ConfigError(f"workers must be >= 1, got {self.workers}")
-        if self.intra_op_threads < 0:
-            raise ConfigError(f"intra_op_threads must be >= 0, got {self.intra_op_threads}")
+        if self.cores < 1:
+            raise ConfigError(f"cores must be >= 1, got {self.cores}")
+        if self.saturation is not None and self.saturation < 1:
+            raise ConfigError(f"saturation must be >= 1, got {self.saturation}")
         if self.max_chunk_tokens < 32:
             raise ConfigError(f"max_chunk_tokens must be >= 32, got {self.max_chunk_tokens}")
         if self.chunk_overlap_words < 12:
@@ -76,6 +123,32 @@ class RedactorConfig:
                 )
             if not 0.0 < thr <= 1.0:
                 raise ConfigError(f"threshold for {sde_id} must be in (0, 1], got {thr}")
+
+    # ------------------------------------------------------------- factories
+
+    @classmethod
+    def pattern_only(cls, **kwargs: object) -> RedactorConfig:
+        """A config with the ML arm disabled — internal and test use only.
+
+        Production runs must keep ML on: ten detectable SDEs, person names
+        among them, have no pattern detector.
+        """
+        return cls(_pattern_only=True, **kwargs)  # type: ignore[arg-type]
+
+    # ------------------------------------------------------------- derived
+
+    @property
+    def ml_enabled(self) -> bool:
+        return not self._pattern_only
+
+    def core_budget(self) -> CoreBudget:
+        """Resolve ``cores`` against this machine's real limits."""
+        return CoreBudget.resolve(
+            self.cores,
+            latency_mode=self.latency_mode,
+            saturation=self.saturation,
+            ml=self.ml_enabled,
+        )
 
     def mask_for(self, sde_id: str) -> str:
         """Resolved mask token for an SDE (override wins over registry)."""

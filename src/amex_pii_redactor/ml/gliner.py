@@ -1,5 +1,16 @@
-"""GlinerOnnxModel: the full text -> RawFinding ML pipeline."""
+"""GlinerOnnxModel: the full text -> RawFinding ML pipeline.
+
+Windows are evaluated **concurrently, one per ``session.run``**, with a single
+ORT thread each. Both halves of that come from measurement (see
+`docs/performance.md`): threads inside one window return 3.1x for 24x the
+threads, while independent windows scale nearly linearly up to the memory-bus
+saturation point. `CoreBudget` decides how many run at once; this module only
+spends what it is given.
+"""
 from __future__ import annotations
+
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -15,8 +26,6 @@ from .session import create_session, resolve_model_files
 from .splitter import split_words
 from .tokenizer import GlinerTokenizer
 
-_RUN_BATCH = 8  # windows per session.run call
-
 
 class GlinerOnnxModel:
     def __init__(self, config: RedactorConfig) -> None:
@@ -24,6 +33,9 @@ class GlinerOnnxModel:
         self._onnx_path, tok_path = resolve_model_files(config)
         self._tokenizer = GlinerTokenizer(tok_path)
         self._session = None  # lazy: first predict pays the load
+        self._session_lock = threading.Lock()
+        self._concurrency = config.core_budget().ml_concurrency
+        self._executor: ThreadPoolExecutor | None = None
 
         pairs = [(lbl, sde) for lbl, sde in ML_LABELS.items() if config.is_enabled(sde)]
         self._labels = [lbl for lbl, _ in pairs]
@@ -69,46 +81,73 @@ class GlinerOnnxModel:
         if not windows:
             return []
 
+        if len(windows) == 1 or self._concurrency == 1:
+            per_window = [self._run_window(w, words, norm) for w in windows]
+        else:
+            pool = self._pool()
+            per_window = list(
+                pool.map(lambda w: self._run_window(w, words, norm), windows)
+            )
+
+        # Merged in window order, never as threads finish: overlapping windows
+        # can score the same span twice, and "highest score wins, first window
+        # breaks the tie" must not depend on scheduling.
         best: dict[tuple[str, int, int], RawFinding] = {}
-        for i in range(0, len(windows), _RUN_BATCH):
-            batch = windows[i:i + _RUN_BATCH]
-            self._run_batch(batch, words, norm, best)
+        for findings in per_window:
+            for f in findings:
+                key = (f.sde_id, f.start, f.end)
+                cur = best.get(key)
+                if cur is None or f.score > cur.score:
+                    best[key] = f
         return list(best.values())
+
+    def close(self) -> None:
+        """Release the window executor. The session is dropped with the model."""
+        if self._executor is not None:
+            self._executor.shutdown(wait=True)
+            self._executor = None
 
     # ------------------------------------------------------------------
 
-    def _run_batch(
-        self,
-        batch: list[tuple[int, int]],
-        words,
-        norm: NormalizedText,
-        best: dict[tuple[str, int, int], RawFinding],
-    ) -> None:
+    def _run_window(
+        self, window: tuple[int, int], words, norm: NormalizedText
+    ) -> list[RawFinding]:
+        """Score one window. Pure: no shared state, safe to run concurrently."""
+        w_start, w_end = window
         inputs = build_batch_inputs(
-            self._tokenizer, [[w.text for w in words[s:e]] for s, e in batch], self._labels
+            self._tokenizer, [[w.text for w in words[w_start:w_end]]], self._labels
         )
         (logits,) = self._get_session().run(None, inputs)
-        for row, (w_start, w_end) in enumerate(batch):
-            num_words = w_end - w_start
-            for s, e_incl, cls, prob in decode_logits(
-                logits[row], num_words, self._thresholds
-            ):
-                g_start = words[w_start + s].start
-                g_end = words[w_start + e_incl].end
-                o_start, o_end = norm.to_original(g_start, g_end)
-                sde_id = self._sde_ids[cls]
-                key = (sde_id, o_start, o_end)
-                cur = best.get(key)
-                if cur is None or prob > cur.score:
-                    best[key] = RawFinding(
-                        sde_id=sde_id,
-                        start=o_start,
-                        end=o_end,
-                        score=prob,
-                        source=DetectionSource.ML,
-                    )
+        out: list[RawFinding] = []
+        for s, e_incl, cls, prob in decode_logits(
+            logits[0], w_end - w_start, self._thresholds
+        ):
+            g_start = words[w_start + s].start
+            g_end = words[w_start + e_incl].end
+            o_start, o_end = norm.to_original(g_start, g_end)
+            out.append(
+                RawFinding(
+                    sde_id=self._sde_ids[cls],
+                    start=o_start,
+                    end=o_end,
+                    score=prob,
+                    source=DetectionSource.ML,
+                )
+            )
+        return out
+
+    def _pool(self) -> ThreadPoolExecutor:
+        if self._executor is None:
+            self._executor = ThreadPoolExecutor(
+                max_workers=self._concurrency, thread_name_prefix="amex-pii-window"
+            )
+        return self._executor
 
     def _get_session(self):
+        # Double-checked under a lock: concurrent windows would otherwise each
+        # build a 197 MB session on the first predict.
         if self._session is None:
-            self._session = create_session(self._onnx_path, self.config)
+            with self._session_lock:
+                if self._session is None:
+                    self._session = create_session(self._onnx_path, self.config)
         return self._session

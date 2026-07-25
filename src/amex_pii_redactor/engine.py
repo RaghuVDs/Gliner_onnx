@@ -30,6 +30,9 @@ class Redactor:
 
     def __init__(self, config: RedactorConfig | None = None) -> None:
         self.config = config or RedactorConfig()
+        # Resolved once: detect_cpus() reads cgroup files, and the clamp warning
+        # must fire on construction rather than on the first batch call.
+        self._budget = self.config.core_budget()
         self._recognizers = build_recognizers(self.config)
         self._needs_deobf = self.config.deobfuscate and any(
             DEOBF_VIEW in r.views for r in self._recognizers
@@ -48,7 +51,9 @@ class Redactor:
         if self._pool is not None:
             self._pool.close()
             self._pool = None
-        self._ml = None
+        if self._ml is not None:
+            self._ml.close()
+            self._ml = None
 
     def __enter__(self) -> Self:
         return self
@@ -71,7 +76,7 @@ class Redactor:
             return []
         views = self._build_views(text)
         ml_future = None
-        if self.config.enable_ml:
+        if self.config.ml_enabled:
             ml_future = self._ml_pool().submit(self._ml_model().predict, views[STD_VIEW])
 
         raw: list[RawFinding] = []
@@ -111,7 +116,8 @@ class Redactor:
         """Redact many texts; uses the process pool above the breakeven size."""
         from .parallel import run_batch
 
-        return run_batch(self, texts, workers or self.config.workers)
+        budget = self._budget
+        return run_batch(self, texts, workers or budget.pool_workers)
 
     def redact_file(
         self,

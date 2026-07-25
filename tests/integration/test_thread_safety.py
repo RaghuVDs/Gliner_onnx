@@ -18,7 +18,7 @@ DOCS = [
 
 
 def test_shared_redactor_across_threads_pattern_only():
-    with Redactor(RedactorConfig(enable_ml=False)) as r:
+    with Redactor(RedactorConfig.pattern_only()) as r:
         expected = [r.redact(d).redacted_text for d in DOCS]
         with ThreadPoolExecutor(max_workers=8) as pool:
             for _ in range(20):  # 20 rounds x 5 docs across 8 threads
