@@ -13,7 +13,12 @@ _I = re.IGNORECASE
 
 
 class PasswordRecognizer(PatternRecognizer):
-    """SDE_09: password / passcode / PIN value following its keyword."""
+    """SDE_09: password / passcode / PIN value following its keyword.
+
+    Anchors: every keyword arm below starts with ``pass`` (password, passwd,
+    pass code, pass phrase, passphrase) except ``pwd``, and the second pattern
+    needs ``pin``. No keyword, no match.
+    """
 
     def __init__(self) -> None:
         super().__init__(
@@ -39,12 +44,19 @@ class PasswordRecognizer(PatternRecognizer):
                     _I,
                 ),
             ],
+            anchors=("pass", "pwd", "pin"),
             match_group=1,
         )
 
 
 class SecurityQaRecognizer(PatternRecognizer):
-    """SDE_04: challenge/security question and answer values."""
+    """SDE_04: challenge/security question and answer values.
+
+    Anchors: the first two patterns need one of security/secret/challenge; the
+    third needs one of the seven canned prompts, of which ``mother's maiden
+    name`` contributes the literal ``maiden name`` (the apostrophe is
+    optional, the rest is not).
+    """
 
     def __init__(self) -> None:
         super().__init__(
@@ -82,5 +94,10 @@ class SecurityQaRecognizer(PatternRecognizer):
                     _I,
                 ),
             ],
+            anchors=(
+                "security", "secret", "challenge", "maiden name", "first pet",
+                "city of birth", "favorite teacher", "childhood friend",
+                "first car", "first school",
+            ),
             match_group=1,
         )

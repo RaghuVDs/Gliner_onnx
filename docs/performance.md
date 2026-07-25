@@ -17,14 +17,41 @@ looks like inside the default mode.
 
 | doc size | cold (ms) | p50 (ms) | p95 (ms) | p99 (ms) | throughput |
 |---------:|----------:|---------:|---------:|---------:|-----------:|
-| 1 KB | 1.1 | 0.89 | 1.00 | 1.83 | ~1.0 MB/s |
-| 10 KB | 8.7 | 8.1 | 9.1 | 9.5 | ~1.2 MB/s |
-| 100 KB | 94 | 83 | 88 | 91 | ~1.2 MB/s |
-| 1 MB | 860 | 854 | 889 | 899 | ~1.2 MB/s |
+| 1 KB | 0.9 | 0.59 | 0.72 | 0.86 | ~1.6 MB/s |
+| 10 KB | 5.6 | 5.02 | 5.35 | 5.47 | ~2.0 MB/s |
+| 100 KB | 51 | 49 | 52 | 54 | ~2.0 MB/s |
+| 1 MB | 545 | 558 | 620 | 647 | ~1.8 MB/s |
 
 Linear in input size (all scanning is single-pass; overlap resolution is
 O(n log n); redaction build is a single segment join). No model load, no
 ONNX dependency touched at runtime.
+
+### Where the pattern path stands
+
+`tests/benchmarks/pattern_latency.py` is the fixed set of documents every
+change to this path is judged on — prose, camelCase field data, accented text
+and 1 MB — median of 7 warm runs. Reproduce with:
+
+```
+python tests/benchmarks/pattern_latency.py
+```
+
+| document | after the context prefilter | now | |
+|---|---:|---:|---|
+| prose, 200 KB | 129.7 ms | **99.0 ms** | 1.31x |
+| camelCase field data, 200 KB | 190.5 ms | **150.9 ms** | 1.26x |
+| non-ASCII (7 % accented), 200 KB | 139.8 ms | **86.5 ms** | 1.62x |
+| prose, 1 MB | 695.6 ms | **539.7 ms** | 1.29x |
+
+Both columns measured back to back on the same machine, alternating the two
+trees so drift cancels. Together with the context prefilter that preceded
+them, prose is 177 ms → 99 ms, **1.78x**.
+
+Four changes got there, each with its own differential proof and each
+documented below: the mechanical scan shortcuts, the literal-anchor
+prefilters, the de-obfuscation gating, and `normalize()`'s non-ASCII path. The
+F1 gates are unchanged throughout — structured 1.000, messy 1.000, OCR
+0.986 — which is the point: none of these is allowed to be a recall trade.
 
 ### The context prefilter
 
@@ -45,6 +72,198 @@ vocabulary — or a document whose context arrived by the other channel would be
 skipped silently. Proven by differential run: identical findings on all 342
 labeled and adversarial documents (5 of them ambient-only) with the prefilter
 forced off, and the same assertion runs in CI.
+
+### Mechanical shortcuts on the scan path
+
+Four changes that provably cannot alter a finding, each proven by a
+differential run against a reimplementation of the code it replaced
+(`tests/unit/test_scan_shortcuts.py`), over all four labeled corpora plus 38
+adversarial strings:
+
+| change | what it removes | prose | camelCase |
+|---|---|---:|---:|
+| shared PAN candidate pass | one of two identical `finditer` passes | 1.02x | 1.01x |
+| single-pattern dedup shortcut | the `seen` dict for 20 of 32 recognizers | 1.00x | 1.01x |
+| fused canonicalization table | a per-character list comprehension | 1.03x | 1.03x |
+| precomputed per-SDE policy | 3 mapping lookups per finding | 1.01x | 1.00x |
+| **all four** | | **1.06x** | **1.05x** |
+
+Individually most of these sit at or under the run-to-run noise on this box;
+they are worth having together and as a group, not as separate levers.
+Measured by interleaving the two variants run-by-run so machine drift cancels.
+
+Two of them rest on arguments worth stating:
+
+- **The dedup dict is not always removable.** A recognizer with one pattern and
+  one view can still emit the same *original* span twice, because an expanding
+  normalization folds two normalized spans onto one original one (`ﬁ` -> `fi`).
+  What makes the shortcut sound is that `finditer` yields ordered
+  non-overlapping spans and `to_original` is monotonic, so a repeat can only
+  ever be the immediately preceding emission — which `out[-1]` answers. Two
+  patterns or two views interleave arbitrarily and keep the dict.
+- **The enablement check in `_to_findings` was dead, not redundant.** A
+  disabled SDE never gets a detector: `build_recognizers` filters on exactly
+  that predicate and `GlinerOnnxModel` filters its label list on it, so no raw
+  finding can carry a disabled SDE id.
+
+### Literal-anchor prefilters
+
+The context prefilter only helps `context_required` recognizers. Five others
+carry a **mandatory literal** in every one of their patterns — no `ending in`,
+no partial-PAN disclosure; no `pass`/`pwd`/`pin`, no credential — and scanned
+the whole document to discover that. Declaring the literal turns each into one
+search. Per 200 KB of prose:
+
+| recognizer | anchors | without | with |
+|---|---|---:|---:|
+| `SecurityQa` | security, secret, challenge, maiden name, … | 10.13 ms | 0.51 ms |
+| `AmexPartialPan` | ending in, ends in, last four, last 4, last 5 | 3.69 ms | 0.55 ms |
+| `OtherPartialPan` | (same) | 2.86 ms | 0.54 ms |
+| `Password` | pass, pwd, pin | 1.74 ms | 0.05 ms |
+| `SsnPartial` | ending in, ends in, last four, last 4 | 0.92 ms | 0.51 ms |
+
+End to end: prose **1.17x**, camelCase **1.10x**, non-ASCII **1.11x**.
+
+Two things decide whether an anchor is worth declaring at all:
+
+- **The literal must be unreachable by the engine's own prescan.** `TrackData`
+  has a mandatory `%B`/`;` too, but both patterns *begin* with it, so `re`
+  already scans for it and the whole recognizer costs 0.06 ms. It is not
+  anchored. The wins above all come from literals sitting behind an
+  alternation or a lookbehind.
+- **The probe must not cost what it saves.** Run `IGNORECASE` over the cased
+  text — the obvious choice, since the patterns are `IGNORECASE` — and the
+  10-phrase `SecurityQa` probe costs **8.0 ms**, eating the entire saving; a
+  case-insensitive alternation cannot use the literal prescan. Run it over the
+  precomputed `text_lower` and it costs **0.5 ms**.
+
+That last one is a correctness question, not just a speed one: `str.lower` and
+`re.IGNORECASE` do not agree on every character. `re` folds `ı` (U+0131) and
+`İ` (U+0130) onto `i`, and `ſ` onto `s`, while `str.lower` leaves them alone —
+so `pın is 1234` matches the recognizer's pattern but not a naive lowercase
+probe. `AnchorMatcher` therefore holds two patterns, exactly as
+`ContextMatcher` does: a plain alternation for documents whose lowered view is
+pure ASCII, and one that spells those characters out for everything else. The
+divergent code points are enumerated exhaustively over all 1.1 M in
+`test_anchor_prefilter.py`, not by example.
+
+An anchor is hand-written, so unlike the context prefilter a wrong one is a
+silent non-detection with nothing to derive it from. Two generated tests guard
+that: every positive from all four labeled corpora, the adversarial set and
+**every string literal in the functional recognizer tests** must produce
+identical findings with the prefilter on and off; and every candidate an
+anchored pattern produces must literally contain one of its anchors, which is
+what makes the probe a necessary condition rather than a correlation with
+today's corpus.
+
+### The bare " at " de-obfuscation rule
+
+`" at "` is ordinary English, and rewriting every one of them to `@` was both
+the largest wasted term in view construction and a source of wrong spans:
+
+```
+in : reach me at john dot smith at example dot com
+old: reach <EMAIL_ADDRESS> at example dot com     <- domain left in the clear
+new: reach me at <EMAIL_ADDRESS>
+
+in : contact me at john.smith@example.com
+old: contact <EMAIL_ADDRESS><EMAIL_ADDRESS>       <- a second @ spliced in
+new: contact me at <EMAIL_ADDRESS>
+```
+
+The bare form now fires only where an address is plausible: a word before it,
+a host with an alphabetic TLD after it, and no *later* `" at "` competing for
+the same address. The bracketed forms (`(at)`, `[dot]`) stay loose — prose
+does not contain them, so they cost nothing in precision.
+
+Rule order became load-bearing: the dot rules run first, so `example dot com`
+is already `example.com` when the at-rule looks for a host to its right.
+
+On 200 KB of servicing prose this removes 649 spurious rewrites per document,
+which is what lets the view be dropped entirely (below): `deobfuscate` falls
+from 19.4 ms to 9.9 ms, and the whole path from 121 ms to 105 ms.
+
+Differential over 355 documents — all four labeled corpora, the adversarial
+set and 14 de-obfuscation cases — changed exactly the two shown above, both
+from wrong to right. No corpus document changed.
+
+### Gating the de-obfuscation view
+
+The view was built for every document whether or not any rule could fire, at
+19.4 ms per 200 KB. Two skips, in order of how much they remove:
+
+- **Per rule.** Each rule declares a literal that every one of its matches must
+  contain — `" at "`, `" dot "`, or one of `([{`. Checked with
+  `str.__contains__` (0.03 ms) instead of a regex pass (2–3 ms). The bare rules
+  spell their separator `' '+` rather than `\s`, so the substring is exact.
+- **Per view.** `derive` returns the input unchanged when no rule matched, and
+  the engine then omits the view entirely. That also removes `EmailRecognizer`'s
+  second pass, which was scanning a byte-identical copy of the standard view
+  and having its duplicate spans thrown away by dedup.
+
+| document | before | after | |
+|---|---:|---:|---|
+| prose | 155 ms | **147 ms** | 1.05x |
+| camelCase field data | 186 ms | **164 ms** | 1.13x |
+| non-ASCII | 121 ms | **109 ms** | 1.11x |
+
+Omitting the view is safe only because a recognizer that reads the
+de-obfuscated view must also read the standard one; `PatternRecognizer`
+rejects any other combination at construction, so the invariant cannot decay.
+Differential with both gates disabled: identical findings on all 362
+documents.
+
+### `normalize()` on non-ASCII text
+
+`normalize()` used to walk the document run by run and allocate two NumPy
+arrays per ASCII *run*, so cost tracked how finely the non-ASCII characters
+chopped the document up rather than how many of them there were. Scattered
+accents are the worst case for that, and a customer with an accented name is
+not an edge case. It now walks only the characters that actually change:
+
+| input (1 MB) | ASCII runs | before | after | |
+|---|---:|---:|---:|---|
+| pure ASCII | — | 8.6 ms | 8.6 ms | 1.00x |
+| ASCII + one em-dash | 1 | 13.8 ms | 12.7 ms | 1.09x |
+| ASCII + one zero-width space | 1 | 7.6 ms | 10.2 ms | **0.75x** |
+| smart quotes (~1 in 60) | 6 493 | 26.9 ms | 14.8 ms | 1.85x |
+| ligature every 60 chars | 3 247 | 17.1 ms | 14.1 ms | 1.21x |
+| **7 % accented** | 47 057 | **138.9 ms** | **10.9 ms** | **12.8x** |
+
+The one regression is honest and bounded: finding the document's distinct
+characters is a flat `set(text)`, 2.8 ms/MB regardless of density, and a
+document with a single non-ASCII character has almost nothing for it to save.
+Building that set from the non-ASCII characters alone would be cheaper there
+and would materialize one string object per character on a document written in
+a non-Latin script, which is the worse failure. Break-even is around a thousand
+non-ASCII characters per MB.
+
+Three tiers, in order of how much work they avoid:
+
+1. **Pure ASCII** — returns immediately, as before.
+2. **Every character maps 1→1** — no drop, no expansion, so nothing shifts and
+   the offset map is exactly `arange(n)`. Accented text lands here and is not
+   rewritten at all (`é` is already NFKC), which is where the 12.8x comes from.
+3. **Something drops or expands** — the map is built, but unchanged stretches
+   are *views* into one shared `arange` rather than a fresh allocation each.
+
+> **The guard in tier 2 is "one character in, one character out", never
+> `len(normalized) == len(original)`.** Those are different conditions: a
+> dropped zero-width character and an expanding ligature cancel in total length
+> while shifting every offset between them. `"​ﬁ"` → `"fi"` has equal
+> length and maps to `[1, 1]`, not `[0, 1]`. Fuzzing found 183 of 477
+> equal-length cases with a non-identity map. A wrong map here does not
+> crash — it redacts the wrong characters, leaking the entity while the output
+> looks redacted.
+
+`tests/unit/test_normalize_offsets.py` is the deliverable, not the speedup:
+6 000 generated strings mixing zero-width characters, ligatures, bidi marks,
+homoglyphs, fullwidth forms and combining marks are asserted bit-identical
+against the previous implementation (text, lowercase, both offset arrays); the
+map invariants are checked on all of them; `original[f.start:f.end] ==
+f.matched_text` is checked for every finding; and 1 200 obfuscated entities are
+redacted and then re-scanned to prove the digits are actually gone rather than
+merely masked somewhere nearby.
 
 ## Pattern + ML mode (default)
 

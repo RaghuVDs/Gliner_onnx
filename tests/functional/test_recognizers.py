@@ -222,6 +222,22 @@ def test_email_bare_at_dot_words():
     assert spans(EmailRecognizer(), t) == [t]
 
 
+def test_email_obfuscated_span_covers_the_whole_address():
+    """The leftmost ` at ` used to win and leave the domain in the clear."""
+    t = "reach me at john dot smith at example dot com"
+    assert spans(EmailRecognizer(), t) == ["john dot smith at example dot com"]
+
+
+def test_email_prose_at_is_not_an_address():
+    t = "No further action required at this time; follow-up scheduled."
+    assert spans(EmailRecognizer(), t) == []
+
+
+def test_email_already_plain_address_after_at_is_not_doubled():
+    t = "contact me at john.smith@example.com"
+    assert spans(EmailRecognizer(), t) == ["john.smith@example.com"]
+
+
 def test_email_homoglyph_domain():
     t = "jоhn@gmаil.com"  # Cyrillic о/а
     assert spans(EmailRecognizer(), t) == [t]

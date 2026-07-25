@@ -64,7 +64,11 @@ class SsnRecognizer(PatternRecognizer):
 
 
 class SsnPartialRecognizer(PatternRecognizer):
-    """Last-4 disclosures: 'SSN ending in 6789'."""
+    """Last-4 disclosures: 'SSN ending in 6789'.
+
+    Anchors on the disclosure wording rather than on `ssn`, which appears in
+    any document that also carries a full SSN and so would gate nothing.
+    """
 
     def __init__(self) -> None:
         super().__init__(
@@ -80,5 +84,6 @@ class SsnPartialRecognizer(PatternRecognizer):
                     _I,
                 ),
             ],
+            anchors=("ending in", "ends in", "last four", "last 4"),
             match_group=1,
         )

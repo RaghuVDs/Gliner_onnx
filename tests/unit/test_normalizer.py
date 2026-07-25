@@ -125,6 +125,68 @@ def test_deobfuscate_no_change_is_same_content():
     assert n.text == t
 
 
+def test_deobfuscate_no_change_returns_the_same_object():
+    """Identity is the caller's signal that the view adds nothing to scan."""
+    std = normalize("nothing to rewrite here")
+    assert deobfuscate(std) is std
+
+
+# ---------- the bare " at " form: an address, not a preposition ----------
+#
+# " at " is ordinary English, so rewriting every one of them both wastes work
+# and mis-spans the real addresses. These pin the shape that has to be there.
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "No further action required at this time; follow-up scheduled.",
+        "call me at the office tomorrow",
+        "the meeting is at 3 dot 30 pm",          # numeric TLD is not a TLD
+        "please look at example for details",     # no dot at all
+        "escalate at tier2 support",              # host without a TLD
+    ],
+)
+def test_bare_at_is_not_rewritten_in_prose(text):
+    assert "@" not in deobfuscate(normalize(text)).text
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("jane at example dot org", "jane@example.org"),
+        ("j at example.com", "j@example.com"),
+        ("j at example (dot) com", "j@example.com"),
+        ("escalate at tier2 dot support dot amex dot com", "escalate@tier2.support.amex.com"),
+    ],
+)
+def test_bare_at_is_rewritten_where_an_address_is_plausible(text, expected):
+    assert expected in deobfuscate(normalize(text)).text
+
+
+def test_the_rightmost_at_wins():
+    """The mis-span this rule exists to fix.
+
+    `reach me at john dot smith at example dot com`: rewriting the leftmost
+    ` at ` produced `me@john.smith` and left the domain in the clear. The
+    address is the one whose ` at ` has no later ` at ` competing with it.
+    """
+    t = "reach me at john dot smith at example dot com"
+    got = deobfuscate(normalize(t)).text
+    assert got == "reach me at john.smith@example.com"
+
+
+def test_an_address_that_is_already_plain_is_left_alone():
+    """`me at john.smith@example.com` must not gain a second `@`."""
+    t = "contact me at john.smith@example.com"
+    assert deobfuscate(normalize(t)).text == t
+
+
+def test_dot_rules_run_before_at_rules():
+    """Order is load-bearing: the at-rule looks for a host that already has
+    its dot, so `example dot com` has to be `example.com` by then."""
+    assert "j@example.com" in deobfuscate(normalize("j at example dot com")).text
+
+
 def test_deobfuscate_composes_with_homoglyphs():
     # Cyrillic 'о' inside an obfuscated email
     t = "jоhn (at) dоmain (dot) cоm"

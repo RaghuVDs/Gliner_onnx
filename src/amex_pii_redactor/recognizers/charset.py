@@ -38,8 +38,19 @@ SEP = r"[ \t.\-_/\\!]"  # exactly one separator char
 SEP_RUN = r"[ \t.\-_/\\!]{0,3}"  # BOUNDED optional run (0..3) between digit groups
 SEP_REQ = r"[ \t.\-_/\\!]{1,3}"  # BOUNDED required run (1..3) — where a separator must exist
 
-_CONS_TT = str.maketrans(CONSERVATIVE_MAP)
-_AGGR_TT = str.maketrans({**CONSERVATIVE_MAP, **AGGRESSIVE_MAP})
+# Separator deletion and lookalike mapping fold into ONE table because the two
+# key sets are disjoint: no separator is a lookalike and no lookalike is a
+# separator. str.translate then does the whole canonicalization in C, on the
+# hot path of every checksum-gated recognizer.
+_DROP_SEPARATORS: dict[int, str | None] = dict.fromkeys(map(ord, SEPARATOR_CHARS))
+
+
+def _table(lookalikes: dict[str, str]) -> dict[int, str | None]:
+    return {**_DROP_SEPARATORS, **{ord(k): v for k, v in lookalikes.items()}}
+
+
+_CONS_TT = _table(CONSERVATIVE_MAP)
+_AGGR_TT = _table({**CONSERVATIVE_MAP, **AGGRESSIVE_MAP})
 
 
 def digit_class(aggressive: bool) -> str:
@@ -65,6 +76,5 @@ def canonicalize_digits(s: str, *, aggressive: bool = False) -> str | None:
     the pattern casts a wide net, and this plus a downstream checksum /
     length / structural gate is what makes the result strict.
     """
-    kept = [ch for ch in s if ch not in SEPARATOR_CHARS]
-    digits = "".join(kept).translate(_AGGR_TT if aggressive else _CONS_TT)
+    digits = s.translate(_AGGR_TT if aggressive else _CONS_TT)
     return digits if digits.isdigit() else None

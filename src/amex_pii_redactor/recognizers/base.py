@@ -15,6 +15,83 @@ STD_VIEW = "std"
 DEOBF_VIEW = "deobf"
 
 
+#: Characters that ``re.IGNORECASE`` folds onto a lowercase ASCII letter but
+#: ``str.lower`` does not, so an anchor searched over ``text_lower`` has to
+#: spell them out or it would be stricter than the pattern it gates. Exhaustive
+#: over every code point — regenerated and checked by
+#: ``test_anchor_prefilter.py::test_the_case_equivalence_table_is_complete``.
+#: ``ſ`` is listed for completeness; NFKC already folds it to ``s`` upstream,
+#: but the anchor must not depend on the normalizer's inventory to be correct.
+_CASE_EQUIVALENTS = {"i": "ıİ", "s": "ſ"}
+_ANCHOR_CLASSES = {ch: f"[{ch}{extra}]" for ch, extra in _CASE_EQUIVALENTS.items()}
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorMatcher:
+    """A recognizer's mandatory literals, compiled for both alphabets.
+
+    ``ascii_only`` is a plain lowercase alternation; ``folded`` spells out the
+    characters ``re.IGNORECASE`` folds onto an ASCII letter that ``str.lower``
+    leaves alone. Every such character is non-ASCII, so a document whose
+    lowered view is pure ASCII — nearly all of them — cannot contain one, and
+    that is the version that runs. The character classes ``folded`` needs cost
+    5x, because they stop the engine using its literal prescan.
+
+    Same shape as :class:`~.context.ContextMatcher` and for the same reason:
+    one property of the whole document decides which matcher is correct *and*
+    which is cheap, so it is answered once rather than per candidate.
+    """
+
+    ascii_only: Pattern[str]
+    folded: Pattern[str]
+
+    def search(self, view: NormalizedText) -> bool:
+        text = view.text_lower
+        matcher = self.ascii_only if text.isascii() else self.folded
+        return matcher.search(text) is not None
+
+
+def compile_anchor(literals: Sequence[str]) -> AnchorMatcher | None:
+    """Compile a recognizer's mandatory literals into one skip probe.
+
+    An *anchor* is a literal that every one of a recognizer's patterns must
+    match — ``ending in`` for the partial-PAN pair, ``pass``/``pwd``/``pin``
+    for credentials. If it appears nowhere in a view, that view cannot yield a
+    single candidate, so one search replaces every pattern pass over it.
+
+    Deliberately **not** a :class:`~.context.ContextMatcher`, which would be
+    the wrong tool twice over. A context word is evidence *near* a candidate,
+    matched with word boundaries and separator flexibility so that
+    `account_number` and `accountNumber` both count; an anchor is a substring
+    of the candidate itself, and the recognizer's own pattern already says
+    where its boundaries are. Boundaries here could only make the probe
+    stricter than the pattern it gates, which is the one failure mode that
+    matters: a silent non-detection.
+
+    The patterns being gated are ``IGNORECASE``, but running the probe that way
+    costs 8 ms per 200 KB against the ~29 ms of scanning it saves — a
+    case-insensitive alternation cannot use the engine's literal prescan. So
+    the probe runs case-sensitively over the precomputed ``text_lower`` at
+    0.5 ms, and closes the gap between ``str.lower`` and ``re.IGNORECASE``
+    explicitly rather than assuming it away.
+    """
+    if not literals:
+        return None
+    plain, folded = [], []
+    for lit in sorted(literals):
+        low = lit.lower()
+        if len(low) != len(lit):
+            raise ValueError(
+                f"anchor {lit!r} changes length when lowercased; it cannot be "
+                f"searched over NormalizedText.text_lower"
+            )
+        plain.append(re.escape(low))
+        folded.append("".join(_ANCHOR_CLASSES.get(ch, re.escape(ch)) for ch in low))
+    return AnchorMatcher(
+        ascii_only=re.compile("|".join(plain)), folded=re.compile("|".join(folded))
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class RawFinding:
     """Recognizer output. Offsets are in ORIGINAL text coordinates."""
@@ -104,6 +181,36 @@ class ScanInput:
 
     views: Mapping[str, NormalizedText]
     ambient: AmbientContext = NO_AMBIENT
+    _passes: dict[tuple[str, int, str], list[re.Match[str]]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+    """Memo for patterns that more than one recognizer holds — see
+    :meth:`shared_pass`. One scan's worth of state, so a shared ``Redactor``
+    stays thread-safe: each call builds its own ``ScanInput``."""
+
+    def shared_pass(
+        self, pattern: Pattern[str], view_name: str, text: str
+    ) -> list[re.Match[str]]:
+        """The matches of ``pattern`` over ``text``, computed at most once.
+
+        Two recognizers can legitimately need the identical candidate pass and
+        differ only in what they do with it — the Amex and other-network PAN
+        recognizers share one 13-19 digit candidate grammar and split on the
+        IIN. Running it twice is pure waste, and the second pass is guaranteed
+        to yield exactly the first one's matches, so the result is shared.
+        Opt in with ``share_scan=True``; anything else keeps the lazy iterator,
+        because materializing a list is only free when it is reused.
+
+        Keyed by regex *source* and flags rather than by the compiled object:
+        equal source and flags is what makes the two passes provably identical,
+        and ``re``'s compile cache — which is what happens to hand both
+        recognizers one object today — is not a guarantee it can rely on.
+        """
+        key = (pattern.pattern, pattern.flags, view_name)
+        hit = self._passes.get(key)
+        if hit is None:
+            hit = self._passes[key] = list(pattern.finditer(text))
+        return hit
 
 
 class Recognizer:
@@ -136,14 +243,26 @@ class PatternRecognizer(Recognizer):
         context_boost: float = 0.35,
         context_window: tuple[int, int] = (48, 24),
         context_required: bool = False,
+        anchors: Sequence[str] = (),
         negative_context_words: Sequence[str] = (),
         negative_context_window: tuple[int, int] = (24, 0),
         views: tuple[str, ...] = (STD_VIEW,),
         match_group: int | str = 0,
         ocr_aggressive: bool = False,
+        share_scan: bool = False,
     ) -> None:
         if context_required and not context_words:
             raise ValueError(f"{sde_id}: context_required without context_words")
+        # The de-obfuscation view is a rewrite of the standard one, and the
+        # engine omits it entirely when no rule fired. A recognizer that read
+        # only the rewritten view would then see nothing at all, so it has to
+        # read the view the rewrite was derived from too.
+        if DEOBF_VIEW in views and STD_VIEW not in views:
+            raise ValueError(
+                f"{sde_id}: a recognizer reading {DEOBF_VIEW!r} must also read "
+                f"{STD_VIEW!r}; the de-obfuscated view is only present when a "
+                f"rewrite actually happened"
+            )
         # Aggressive OCR letter substitution (B/S/G/Z/q) may only be enabled
         # where a gate can reject the false positives it invites: either a
         # required context word, or a real structural/checksum validator
@@ -160,6 +279,8 @@ class PatternRecognizer(Recognizer):
         self._compiled = tuple(p.compiled() for p in self.patterns)
         self.context_words = tuple(context_words)
         self._context_re = compile_context(context_words)
+        self.anchors = tuple(anchors)
+        self._anchor_re = compile_anchor(self.anchors)
         self.context_boost = context_boost
         self.context_window = context_window
         self.negative_context_window = negative_context_window
@@ -167,6 +288,14 @@ class PatternRecognizer(Recognizer):
         self.context_required = context_required
         self.views = views
         self.match_group = match_group
+        self.share_scan = share_scan
+        # One pattern over one view can still repeat an ORIGINAL span — an
+        # expanding normalization folds two normalized spans onto one original
+        # one ('fi' from a single ligature) — but only into the *immediately*
+        # preceding emission, because finditer's spans are ordered and
+        # non-overlapping and to_original is monotonic. Two patterns or two
+        # views interleave arbitrarily and need the dict.
+        self._interleaves = len(self.patterns) > 1 or len(views) > 1
 
     def validate(self, match: re.Match[str]) -> bool | float:
         return True
@@ -178,15 +307,28 @@ class PatternRecognizer(Recognizer):
             # scan is provably empty. One search replaces every pattern pass.
             return []
         out: list[RawFinding] = []
-        seen: dict[tuple[int, int], int] = {}  # orig span -> index into out
+        # orig span -> index into out; None when a repeat can only ever be the
+        # previous emission, which `out[-1]` answers without the bookkeeping.
+        seen: dict[tuple[int, int], int] | None = {} if self._interleaves else None
         before, after = self.context_window
         ambient = scan.ambient if self._context_re is not None else NO_AMBIENT
         for view_name in self.views:
             view = scan.views.get(view_name)
             if view is None:
                 continue
+            if self._anchor_re is not None and not self._anchor_re.search(view):
+                # Per view, not per document, and ambient context is not
+                # consulted: an anchor is a substring the *pattern* needs, and
+                # a field name outside the text cannot supply one. Ambient can
+                # only promote a candidate that already matched.
+                continue
             for pat_def, pat in zip(self.patterns, self._compiled):
-                for m in pat.finditer(view.text):
+                matches = (
+                    scan.shared_pass(pat, view_name, view.text)
+                    if self.share_scan
+                    else pat.finditer(view.text)
+                )
+                for m in matches:
                     s, e = m.span(self.match_group)
                     if s == e:
                         continue
@@ -208,12 +350,18 @@ class PatternRecognizer(Recognizer):
                     elif self.context_required:
                         continue
                     key = (o_start, o_end)
-                    prev = seen.get(key)
+                    if seen is not None:
+                        prev = seen.get(key)
+                    elif out and (out[-1].start, out[-1].end) == key:
+                        prev = len(out) - 1
+                    else:
+                        prev = None
                     if prev is not None:
                         if score > out[prev].score:
                             out[prev] = RawFinding(self.sde_id, o_start, o_end, score, source)
                         continue
-                    seen[key] = len(out)
+                    if seen is not None:
+                        seen[key] = len(out)
                     out.append(RawFinding(self.sde_id, o_start, o_end, score, source))
         return out
 
