@@ -38,13 +38,3 @@ def build_recognizers(config: RedactorConfig) -> list[Recognizer]:
         recognizers.extend(get_region_recognizers(region))
     return [r for r in recognizers if config.is_enabled(r.sde_id)]
 
-
-__all__ = [
-    "DEOBF_VIEW",
-    "STD_VIEW",
-    "PatternDef",
-    "PatternRecognizer",
-    "RawFinding",
-    "Recognizer",
-    "build_recognizers",
-]
