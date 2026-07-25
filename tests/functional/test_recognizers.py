@@ -3,13 +3,15 @@ from __future__ import annotations
 
 import pytest
 
+from amex_pii_redactor import RedactorConfig
+from amex_pii_redactor.engine import Redactor
 from amex_pii_redactor.normalize import deobfuscate, normalize
 from amex_pii_redactor.recognizers.base import (
-        DEOBF_VIEW,
-        STD_VIEW,
-        Recognizer,
-        ScanInput,
-    )
+    DEOBF_VIEW,
+    STD_VIEW,
+    Recognizer,
+    ScanInput,
+)
 from amex_pii_redactor.recognizers.global_ import (
     AmexPanRecognizer,
     CardExpirationRecognizer,
@@ -195,6 +197,33 @@ def test_cvv_context_required():
     assert spans(CardSecurityCodeRecognizer(), "cvv: 123") == ["123"]
     assert spans(CardSecurityCodeRecognizer(), "security code 4321") == ["4321"]
     assert spans(CardSecurityCodeRecognizer(), "room 123") == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["cvv 731, exp 12/2031", "cvv 731, exp 12/31", "cvc 456 expires 03/2028",
+     "security code 419 valid thru 07/2027"],
+)
+def test_cvv_does_not_reach_inside_an_expiry_date(text):
+    """A year is not a security code.
+
+    `2031` in `exp 12/2031` was taken as a second CVV, outscored the expiry it
+    sits inside, and left resolution trimming that date to `12/`. Nothing
+    leaked -- the date stayed covered -- but the audit trail was wrong, and a
+    mislabelled finding is a mis-tiered one.
+    """
+    found = spans(CardSecurityCodeRecognizer(), text)
+    assert len(found) == 1, found
+    assert found[0] in {"731", "456", "419"}
+
+
+def test_the_expiry_survives_the_cvv_beside_it():
+    """End to end, because the defect only appeared after overlap resolution."""
+    text = "Amex card 373547465295110, cvv 731, exp 12/2031 read back."
+    with Redactor(RedactorConfig.pattern_only()) as r:
+        by_sde = {f.sde_id: text[f.start:f.end] for f in r.analyze(text)}
+    assert by_sde["SDE_35"] == "12/2031"
+    assert by_sde["SDE_36"] == "731"
 
 
 # ---------------- Email ----------------

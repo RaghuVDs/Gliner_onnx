@@ -161,10 +161,16 @@ class CardSecurityCodeRecognizer(PatternRecognizer):
         # inside longer tokens that merely sit near the words "security code"
         # -- "550" inside a GUID, "602" inside 602-555-0143 -- and then wins
         # the overlap contest against them on risk.
+        #
+        # A slash counts as glue for the same reason. `cvv 731, exp 12/2031`
+        # had "2031" taken as a second CVV; it outscored the expiry date it
+        # sits inside, and resolution trimmed that date down to "12/". Nothing
+        # leaked -- the date was still covered -- but the audit trail called a
+        # year a security code.
         d = digit_class(False)
         super().__init__(
             "SDE_36",
-            [PatternDef(rf"(?<![-\w.]){d}{{3,4}}(?![-\w])(?!\.\d)", 0.50)],
+            [PatternDef(rf"(?<![-\w./]){d}{{3,4}}(?![-\w])(?!\.\d)(?!/\d)", 0.50)],
             context_words=(
                 "cvv", "cvc", "cvv2", "cvc2", "cid", "security code",
                 "card verification", "verification code", "card code",
