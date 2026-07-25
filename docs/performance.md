@@ -26,6 +26,26 @@ Linear in input size (all scanning is single-pass; overlap resolution is
 O(n log n); redaction build is a single segment join). No model load, no
 ONNX dependency touched at runtime.
 
+### The context prefilter
+
+Twelve of the thirty-two recognizers require a context word and emit nothing
+without one, yet they used to run every pattern over every document regardless.
+If no context word appears anywhere the recognizer can see, its whole scan is
+provably empty, so one search now replaces every pattern pass. Measured over
+200 KB:
+
+| document | before | after | |
+|---|---:|---:|---|
+| prose | 177 ms | **121 ms** | 1.46x |
+| camelCase field data | 246 ms | **180 ms** | 1.37x |
+
+The safety condition is that the prefilter must consult *every* channel the
+per-candidate check would later use — each scanned view and the ambient
+vocabulary — or a document whose context arrived by the other channel would be
+skipped silently. Proven by differential run: identical findings on all 342
+labeled and adversarial documents (5 of them ambient-only) with the prefilter
+forced off, and the same assertion runs in CI.
+
 ## Pattern + ML mode (default)
 
 | doc size | cold (ms) | p50 (ms) | p95 (ms) | p99 (ms) |

@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from bisect import bisect_right
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from re import Pattern
 
 from ..normalize import NormalizedText
@@ -59,8 +59,15 @@ class AmbientContext:
 
     bounds: tuple[tuple[int, int], ...] = ()
     texts: tuple[str, ...] = ()
+    vocabulary: str = field(init=False, default="", repr=False, compare=False)
+    """Every distinct blob, newline-joined — the whole-document trigger check.
+
+    A column name repeats once per row, so the deduplicated form is what the
+    recognizer prefilter searches: a 500-row file asks one question, not 500.
+    """
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "vocabulary", "\n".join(sorted(set(self.texts))))
         if len(self.bounds) != len(self.texts):
             raise ValueError(
                 f"AmbientContext has {len(self.bounds)} bounds and "
@@ -165,6 +172,11 @@ class PatternRecognizer(Recognizer):
         return True
 
     def analyze(self, scan: ScanInput) -> list[RawFinding]:
+        if self.context_required and not self._any_trigger(scan):
+            # A context-required recognizer emits nothing without a context
+            # word, so if none appears anywhere in the document, the entire
+            # scan is provably empty. One search replaces every pattern pass.
+            return []
         out: list[RawFinding] = []
         seen: dict[tuple[int, int], int] = {}  # orig span -> index into out
         before, after = self.context_window
@@ -204,6 +216,23 @@ class PatternRecognizer(Recognizer):
                     seen[key] = len(out)
                     out.append(RawFinding(self.sde_id, o_start, o_end, score, source))
         return out
+
+    def _any_trigger(self, scan: ScanInput) -> bool:
+        """Whether any context word occurs anywhere this recognizer can see.
+
+        The prefilter's safety condition. It must consider every source the
+        per-candidate check would later consult — each scanned view *and* the
+        ambient vocabulary — or a recognizer would be skipped over text whose
+        context arrived from the other channel.
+        """
+        matcher = self._context_re
+        assert matcher is not None  # context_required implies context_words
+        for view_name in self.views:
+            view = scan.views.get(view_name)
+            if view is not None and matcher.search(view, 0, len(view.text)):
+                return True
+        vocabulary = scan.ambient.vocabulary
+        return bool(vocabulary) and matcher.camel.search(vocabulary) is not None
 
     def _ambient_hit(self, ambient: AmbientContext, start: int, end: int) -> bool:
         """Whether the region containing this candidate names a context word.
