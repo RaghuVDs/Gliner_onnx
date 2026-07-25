@@ -17,14 +17,41 @@ looks like inside the default mode.
 
 | doc size | cold (ms) | p50 (ms) | p95 (ms) | p99 (ms) | throughput |
 |---------:|----------:|---------:|---------:|---------:|-----------:|
-| 1 KB | 1.1 | 0.89 | 1.00 | 1.83 | ~1.0 MB/s |
-| 10 KB | 8.7 | 8.1 | 9.1 | 9.5 | ~1.2 MB/s |
-| 100 KB | 94 | 83 | 88 | 91 | ~1.2 MB/s |
-| 1 MB | 860 | 854 | 889 | 899 | ~1.2 MB/s |
+| 1 KB | 0.9 | 0.59 | 0.72 | 0.86 | ~1.6 MB/s |
+| 10 KB | 5.6 | 5.02 | 5.35 | 5.47 | ~2.0 MB/s |
+| 100 KB | 51 | 49 | 52 | 54 | ~2.0 MB/s |
+| 1 MB | 545 | 558 | 620 | 647 | ~1.8 MB/s |
 
 Linear in input size (all scanning is single-pass; overlap resolution is
 O(n log n); redaction build is a single segment join). No model load, no
 ONNX dependency touched at runtime.
+
+### Where the pattern path stands
+
+`tests/benchmarks/pattern_latency.py` is the fixed set of documents every
+change to this path is judged on — prose, camelCase field data, accented text
+and 1 MB — median of 7 warm runs. Reproduce with:
+
+```
+python tests/benchmarks/pattern_latency.py
+```
+
+| document | after the context prefilter | now | |
+|---|---:|---:|---|
+| prose, 200 KB | 129.7 ms | **99.0 ms** | 1.31x |
+| camelCase field data, 200 KB | 190.5 ms | **150.9 ms** | 1.26x |
+| non-ASCII (7 % accented), 200 KB | 139.8 ms | **86.5 ms** | 1.62x |
+| prose, 1 MB | 695.6 ms | **539.7 ms** | 1.29x |
+
+Both columns measured back to back on the same machine, alternating the two
+trees so drift cancels. Together with the context prefilter that preceded
+them, prose is 177 ms → 99 ms, **1.78x**.
+
+Four changes got there, each with its own differential proof and each
+documented below: the mechanical scan shortcuts, the literal-anchor
+prefilters, the de-obfuscation gating, and `normalize()`'s non-ASCII path. The
+F1 gates are unchanged throughout — structured 1.000, messy 1.000, OCR
+0.986 — which is the point: none of these is allowed to be a recall trade.
 
 ### The context prefilter
 
