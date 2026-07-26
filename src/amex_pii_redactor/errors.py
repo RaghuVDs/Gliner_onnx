@@ -47,6 +47,17 @@ class MissingExtraError(FormatError):
     """This format needs an optional dependency that is not installed."""
 
 
+class AdapterUnavailableError(FormatError):
+    """The registry declares this format but no adapter implements it.
+
+    Distinct from :class:`MissingExtraError`, which the operator can fix with
+    a `pip install`. This one is a defect in *this* build — the spec names a
+    factory that is not there — and no action the operator takes will help, so
+    the message says so rather than surfacing a bare `ModuleNotFoundError`
+    naming a private module path.
+    """
+
+
 class MalformedDocumentError(FormatError):
     """The document is not well-formed for its declared format."""
 

@@ -42,8 +42,10 @@ from amex_pii_redactor.adapters.io.sink import AtomicTextSink, CollectingSink
 from amex_pii_redactor.adapters.options import RedactOptions, ReportOptions
 from amex_pii_redactor.adapters.report import DIGEST_PREFIX, ReportBuilder
 from amex_pii_redactor.errors import (
+    AdapterUnavailableError,
     ConfigError,
     DecodeError,
+    FormatError,
     FormatMismatchError,
     InputTooLargeError,
     MissingExtraError,
@@ -136,6 +138,27 @@ def test_building_a_missing_extra_names_the_pip_command():
         missing.build(None, None, RedactOptions())  # type: ignore[arg-type]
 
 
+def test_a_missing_extra_names_its_pip_command_in_any_environment():
+    """The same guarantee, not conditional on what happens to be installed.
+
+    The test above goes quiet on a machine with every extra present — which is
+    every developer machine that has run the format suites once — so the
+    message an operator actually sees would be unasserted exactly where it is
+    hardest to notice. A spec naming a module nobody ships pins it always.
+    """
+    spec = registry.AdapterSpec(
+        name="phantom",
+        extensions=(".phantom",),
+        extra="arrow",
+        modules=("pyarrow_but_not_really",),
+        factory="amex_pii_redactor.adapters.csv:CsvAdapter",
+    )
+    assert not spec.installed
+    with pytest.raises(MissingExtraError, match=r"pip install .*\[arrow\]") as caught:
+        spec.build(None, None, RedactOptions())  # type: ignore[arg-type]
+    assert "pyarrow_but_not_really" in str(caught.value)
+
+
 def test_every_spec_names_a_real_extra_and_a_factory():
     for spec in registry.SPECS:
         assert spec.factory.count(":") == 1, spec.name
@@ -147,6 +170,104 @@ def test_every_spec_names_a_real_extra_and_a_factory():
 def test_describe_lists_every_format():
     names = {row[0] for row in registry.describe()}
     assert {"csv", "json", "xml", "html", "parquet", "yaml"} <= names
+
+
+# ------------------------------------------- declared but not implemented
+
+
+def test_every_declared_format_loads_a_class_or_raises_a_format_error():
+    """No spec may reach an operator as a raw ``ModuleNotFoundError``.
+
+    `redact_file("x.yaml")` did exactly that: PyYAML was installed, so the
+    extras gate passed, and dispatch then imported an adapter module that had
+    never been written. The stack trace named a private module path and no
+    action. Every declared format now either loads a class or fails as a
+    documented :class:`FormatError`.
+    """
+    for spec in registry.SPECS:
+        try:
+            loaded = spec.load()
+        except AdapterUnavailableError as exc:
+            assert "defect in this build" in str(exc), spec.name
+            continue
+        assert isinstance(loaded, type), spec.name
+        assert hasattr(loaded, "units"), spec.name
+
+
+def test_a_spec_naming_a_module_that_does_not_exist_says_so():
+    spec = registry.AdapterSpec(
+        name="phantom",
+        extensions=(".phantom",),
+        factory="amex_pii_redactor.adapters.phantom:PhantomAdapter",
+    )
+    with pytest.raises(AdapterUnavailableError, match="does not exist"):
+        spec.load()
+
+
+def test_a_spec_naming_a_class_that_does_not_exist_says_so():
+    spec = registry.AdapterSpec(
+        name="phantom",
+        extensions=(".phantom",),
+        factory="amex_pii_redactor.adapters.csv:NoSuchAdapter",
+    )
+    with pytest.raises(AdapterUnavailableError, match="has no 'NoSuchAdapter'"):
+        spec.load()
+
+
+def test_a_spec_with_no_factory_at_all_says_so():
+    spec = registry.AdapterSpec(name="phantom", extensions=(".phantom",))
+    with pytest.raises(AdapterUnavailableError, match="declares no adapter factory"):
+        spec.load()
+
+
+def test_a_factory_that_is_not_a_class_is_refused():
+    spec = registry.AdapterSpec(
+        name="phantom",
+        extensions=(".phantom",),
+        factory="amex_pii_redactor.adapters.csv:SNIFF_CHARS",
+    )
+    with pytest.raises(AdapterUnavailableError, match="not a class"):
+        spec.load()
+
+
+def test_an_adapters_own_broken_import_is_not_relabelled(tmp_path, monkeypatch):
+    """The two failures must stay apart.
+
+    "this format was never implemented" and "this adapter's own dependency is
+    missing" send the reader to different files. Collapsing them would make a
+    genuine import bug look like an unbuilt format for as long as it took
+    someone to open the module and see that it was there all along.
+    """
+    (tmp_path / "probe_adapter.py").write_text(
+        "import definitely_not_a_real_module_xyz\n", encoding="utf-8"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    spec = registry.AdapterSpec(
+        name="probe", extensions=(".probe",), factory="probe_adapter:ProbeAdapter"
+    )
+    with pytest.raises(ModuleNotFoundError) as caught:
+        spec.load()
+    assert caught.value.name == "definitely_not_a_real_module_xyz"
+
+
+def test_an_unbuilt_format_fails_as_a_format_error_end_to_end(redactor, tmp_path):
+    """The user-visible half of the same bug, asserted through `redact_file`."""
+    unbuilt = [s for s in registry.SPECS if s.installed and _cannot_load(s)]
+    if not unbuilt:
+        pytest.skip("every declared format is implemented in this tree")
+    spec = unbuilt[0]
+    src = tmp_path / f"data{spec.extensions[0]}"
+    src.write_bytes(b"whatever\n")
+    with pytest.raises(FormatError):
+        redactor.redact_file(src, format=spec.name)
+
+
+def _cannot_load(spec) -> bool:
+    try:
+        spec.load()
+    except AdapterUnavailableError:
+        return True
+    return False
 
 
 # --------------------------------------------------------------- extras

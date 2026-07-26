@@ -35,6 +35,23 @@ The last six are declared but not implemented here. They are declared anyway so
 that handing over a `.parquet` says *"install the arrow extra"* rather than
 *"unknown format"*.
 
+A declared format can therefore fail in **two** ways, and they are different
+errors on purpose:
+
+- `MissingExtraError` — the adapter exists, its dependency does not. The
+  message carries the exact `pip install` that fixes it.
+- `AdapterUnavailableError` — the registry declares the format and this build
+  ships no adapter for it. No install helps; the message says so.
+
+Both are `FormatError`. The second one exists because the first one does not
+cover every case: `yaml` declares the `yaml` extra, PyYAML is commonly already
+installed, so the extras gate passed and dispatch imported an adapter module
+that had never been written — the operator got
+`ModuleNotFoundError: amex_pii_redactor.adapters.yaml`, a private path with no
+suggested action. `AdapterSpec.load()` closes that for every present and future
+spec, and a test walks the whole registry asserting each entry either loads a
+class or raises one of the two.
+
 **Fidelity is a promise, and each adapter's tests check the one it makes.**
 
 - **byte-exact** — every character the engine did not claim is written back
