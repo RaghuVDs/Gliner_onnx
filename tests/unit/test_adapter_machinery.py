@@ -8,6 +8,7 @@ leaves the file unredacted.
 from __future__ import annotations
 
 import codecs
+import dataclasses
 import warnings
 import zipfile
 
@@ -139,13 +140,27 @@ def test_not_installed_formats_are_declared_so_the_error_names_the_extra():
     assert spec.magic == (b"PAR1",)
 
 
-def test_building_a_missing_extra_names_the_pip_command():
-    """The failure has to say which install fixes it, not just what is absent."""
-    missing = next((s for s in registry.SPECS if s.extra and not s.installed), None)
-    if missing is None:
-        pytest.skip("every optional extra is installed in this environment")
-    with pytest.raises(MissingExtraError, match=rf"pip install .*\[{missing.extra}\]"):
-        missing.build(None, None, RedactOptions())  # type: ignore[arg-type]
+@pytest.mark.parametrize(
+    "name", sorted({s.name for s in registry.SPECS if s.extra}),
+)
+def test_building_a_missing_extra_names_the_pip_command(monkeypatch, name):
+    """The failure has to say which install fixes it, not just what is absent.
+
+    Forced rather than observed. This used to look for a spec whose extra
+    happened to be absent and skip when it found none — so the moment the
+    optional packages were installed to test the adapters, the message a user
+    *without* them sees stopped being tested at all. The environment that makes
+    the feature testable was the one that stopped testing its failure.
+    """
+    monkeypatch.setattr(registry, "have", lambda modules: False)
+    spec = registry.get(name)
+    with pytest.raises(MissingExtraError) as exc:
+        spec.build(None, None, RedactOptions())  # type: ignore[arg-type]
+    message = str(exc.value)
+    assert f"[{spec.extra}]" in message, message
+    assert "pip install" in message
+    for module in spec.modules:
+        assert repr(module) in message, message
 
 
 def test_a_missing_extra_names_its_pip_command_in_any_environment():
@@ -260,24 +275,38 @@ def test_an_adapters_own_broken_import_is_not_relabelled(tmp_path, monkeypatch):
     assert caught.value.name == "definitely_not_a_real_module_xyz"
 
 
-def test_an_unbuilt_format_fails_as_a_format_error_end_to_end(redactor, tmp_path):
-    """The user-visible half of the same bug, asserted through `redact_file`."""
-    unbuilt = [s for s in registry.SPECS if s.installed and _cannot_load(s)]
-    if not unbuilt:
-        pytest.skip("every declared format is implemented in this tree")
-    spec = unbuilt[0]
-    src = tmp_path / f"data{spec.extensions[0]}"
+def test_an_unbuilt_format_fails_as_a_format_error_end_to_end(
+    redactor, tmp_path, monkeypatch
+):
+    """The user-visible half of the same bug, asserted through `redact_file`.
+
+    Forced by pointing a real spec at a module that was never written, rather
+    than by hunting for one that happens to be unimplemented. Every declared
+    format has an adapter today, so searching would skip — and this is exactly
+    the assertion that has to survive the next format being declared ahead of
+    being built, which is how the yaml bug reached users.
+    """
+    spec = registry.get("text")
+    broken = dataclasses.replace(
+        spec, factory="amex_pii_redactor.adapters.not_written_yet:Adapter"
+    )
+    # Dispatch reads the name index, not SPECS -- patching the tuple alone
+    # would leave the real adapter in place and this test passing for nothing.
+    monkeypatch.setitem(registry._BY_NAME, "text", broken)
+    src = tmp_path / "data.txt"
     src.write_bytes(b"whatever\n")
-    with pytest.raises(FormatError):
-        redactor.redact_file(src, format=spec.name)
+    with pytest.raises(FormatError) as exc:
+        redactor.redact_file(src, format="text")
+    message = str(exc.value)
+    assert "not_written_yet" in message, message
+    assert "install" in message.lower(), "must say an install cannot fix it"
 
 
-def _cannot_load(spec) -> bool:
-    try:
-        spec.load()
-    except AdapterUnavailableError:
-        return True
-    return False
+def test_every_declared_format_actually_loads():
+    """The invariant behind the test above: no spec may be a dangling promise."""
+    for spec in registry.SPECS:
+        if spec.installed:
+            assert isinstance(spec.load(), type), spec.name
 
 
 # --------------------------------------------------------------- extras

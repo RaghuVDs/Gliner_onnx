@@ -202,14 +202,16 @@ def test_a_pdf_named_csv_names_what_it_actually_is(redactor, tmp_path):
         redactor.redact_file(src)
 
 
-def test_an_unimplemented_format_names_its_extra(redactor, tmp_path):
+def test_an_unimplemented_format_names_its_extra(redactor, tmp_path, monkeypatch):
     from amex_pii_redactor.adapters import registry
 
     src = write(tmp_path, "data.parquet", "PAR1not-really")
     spec = registry.resolve(path=src, head=src.read_bytes())
     assert spec.name == "parquet"
-    if spec.installed:
-        pytest.skip("the arrow extra is installed here")
+    # Forced, not observed: this used to skip whenever the extra was installed,
+    # which is precisely the environment the adapters are developed in. The
+    # message an operator without pyarrow sees was therefore untested.
+    monkeypatch.setattr(registry, "have", lambda modules: False)
     with pytest.raises(FormatError, match=r"pip install .*\[arrow\]"):
         redactor.redact_file(src)
 
