@@ -192,9 +192,76 @@ catastrophic backtracking, tolerated between digit groups. So
 
 **No-glue rule**: the first and last character of a numeric candidate stay
 strict `[0-9]`, so a stray lookalike from an adjacent word cannot glue on,
-and greedy separator runs backtrack to a real digit boundary. Cost: a number
-whose first or last digit is *itself* OCR'd as a letter is a documented
-recall gap.
+and greedy separator runs backtrack to a real digit boundary.
+
+### Edge tolerance, and why it is a second pattern
+
+The no-glue rule cost recall on scanned documents: a number whose first or
+last digit was itself read as a letter could not match at all. Measured on
+`corpus_ocr_hard.jsonl` (OCR corruption with the entity edges deliberately
+*not* protected) that was recall 0.778 — SDE_02 at 0.400, SDE_01 at 0.667,
+SDE_03 at 0.760, and every single miss an edge character.
+
+The three **checksum-gated** recognizers — `AmexPanRecognizer` and
+`OtherPanRecognizer` (Luhn + IIN + exact length) and `RoutingNumberRecognizer`
+(ABA prefix + weighted mod-10) — now also run an *edge-tolerant* candidate
+pattern. The other digit-bearing recognizers do not; see the gap list below.
+
+Three rules make the widening safe, and each one is a measured failure:
+
+- **A leading letter must begin a token** (`(?<![A-Za-z0-9])`) **and be joined
+  to the number** (`(?=[digit class])`). The first defeats `card no 4111…`,
+  where the `o` of "no" would otherwise become the leading digit. The second
+  defeats a standalone lookalike word — `O 021000021` is not a routing number
+  with an OCR'd leading zero.
+- **A trailing letter must be adjacent to the previous digit**
+  (`(?<=[digit class])`) **and end a token** (`(?![A-Za-z0-9])`). Adjacency is
+  the important half: it is what stops a greedy separator run crossing `". "`
+  and taking the `l` of "logged" or the `S` of "See".
+- **The tolerant pattern runs alongside the unchanged strict one**, and
+  requires at least one edge to be a letter so it re-finds none of its matches.
+
+That last rule is the one the first attempt at this missed. A regex that
+matches and *then* fails its validator is not free: `finditer` resumes past it,
+so an inflated candidate **deletes** the valid number inside it. Relaxing the
+last character to the plain digit class therefore showed up as false
+*negatives* — structured F1 1.000 → 0.998, OCR recall 0.986 → 0.871 — not as
+the precision drop one would expect. Keeping the strict pattern as pattern one
+makes the widening provably additive, and a differential test over all ten
+corpora plus the adversarial set asserts that subset relation in CI.
+
+Measured after: `corpus_ocr_hard.jsonl` recall **0.778 → 1.000** (70 → 90 tp,
+0 fp), every SDE at 1.000, with the four frozen locks, the coverage corpus
+(612 tp / 0 fp) and the negatives corpus (0 findings) byte-identical.
+
+**Leading-letter classes are narrowed by the validator, not by the pattern.**
+A leading letter has to stand for a digit the IIN or ABA prefix rules accept,
+so the PAN head class is `S G Z` (5, 6, 2) and the routing head class is
+`O o I l Z G B` (0, 1, 2, 6, 8). This costs nothing — the validator rejects the
+rest regardless — and it is why the aggressive `q` never appears at a head.
+
+**What edge tolerance still does not cover**, deliberately:
+
+- **An Amex PAN whose leading `3` was misread.** Amex IINs are 34 and 37, Visa
+  is 4, and *no* OCR letter stands for 3 or 4, so the leading digit of an Amex
+  or Visa card is unrecoverable by this route. Pinned as a test, not left to be
+  discovered.
+- **Recognizers with no checksum.** SSN (allocation rules), NANP phone,
+  EIN/ITIN (prefix ranges), bank account (length only), driver's licence,
+  passport, green card and the generic identifier shapes keep strict `[0-9]`
+  edges. Their gates reject far less of what a wider net collects, and none of
+  them lost a single entity to the edge rule on `corpus_ocr_hard.jsonl`
+  (SDE_11, SDE_81 and SDE_82 all measure 1.000 there). Widening them would be
+  paying precision risk for recall nothing has yet asked for.
+- **A letter glued to a number with no separator at all**, e.g.
+  `SO4111111111111111`. The tolerant pattern takes the whole run, fails Luhn on
+  17 digits, and the strict pattern cannot start inside a lookalike run either.
+  Unchanged from before this feature; still a gap.
+
+**Cost**: a second regex pass over each document for those three recognizers,
+measured at 1.08–1.15x on the pattern path (`tests/benchmarks/pattern_latency.py`,
+interleaved old/new). The tolerant pattern yields nothing on undamaged text, so
+no candidate is checksum-validated twice.
 
 Redaction always splices the **original** text — separators/lookalikes are
 matched, never deleted (offsets stay exact); canonicalization to digits

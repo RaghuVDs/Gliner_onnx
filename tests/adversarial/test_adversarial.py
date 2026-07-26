@@ -123,6 +123,12 @@ def test_csv_row(redactor):
         ("EIN 5Z-l234567 on record", "<TAX_ID>"),
         ("call (5S5) 8G7-53O9 today", "<PHONE_NUMBER>"),
         ("ѕѕn 4S6-12-7B90", "<SSN>"),                # Cyrillic homoglyph + OCR
+        # first / last character OCR'd as a letter — see
+        # tests/functional/test_ocr_edge_tolerance.py for the full sweep
+        ("card no 5575GB490l1OG19O. ", "<PAYMENT_CARD_NUMBER>"),
+        ("Amex card 377qOB9qS54760O on file", "<AMEX_ACCOUNT_NUMBER>"),
+        ("routing number GS844O1ZZ today", "<BANK_ACCOUNT_NUMBER>"),
+        ("ABA GqS236G6l. ", "<BANK_ACCOUNT_NUMBER>"),
     ],
 )
 def test_ocr_substitutions_caught(redactor, text, mask):
@@ -140,6 +146,11 @@ def test_ocr_substitutions_caught(redactor, text, mask):
         "SKU 8ZZ463 restocked this morning",
         "routing the SGZB shipment to the depot",   # 'routing' context, still clean
         "the ZZBS module failed its self-test",
+        # edge tolerance must not let a neighbouring word donate a character
+        "card no 4111111111111112 was declined",    # bad luhn, 'no' beside it
+        "reference 4486140357607863 logged for audit",
+        "SO the invoice 4486140357607863 lOOked wrong",
+        "routing 021000022 failed validation, ok",
     ],
 )
 def test_ocr_words_stay_clean(redactor, text):

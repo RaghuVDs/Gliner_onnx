@@ -172,15 +172,28 @@ def test_negatives_produce_almost_no_findings(pattern_redactor):
 def test_ocr_hard_recall_floor(pattern_redactor):
     """OCR corruption with the entity edges left unprotected.
 
-    Measured 2026-07-25: exact P 1.000, R 0.778, F1 0.875 (70 tp / 0 fp /
-    20 fn on 90 gold), against 1.000/0.986 on the edge-protected corpus. The
-    22-point recall gap is the no-glue rule's documented cost, sampled through
-    instead of around: SDE_02 falls to 0.400 and SDE_01 to 0.667.
+    Measured 2026-07-25 when this corpus was built: exact P 1.000, R 0.778,
+    F1 0.875 (70 tp / 0 fp / 20 fn on 90 gold). Every one of the 20 misses was
+    a checksum-gated number whose first or last digit had been read as a
+    letter, which the first-and-last-strict no-glue rule could not match:
+    SDE_02 0.400, SDE_01 0.667, SDE_03 0.760.
+
+    Re-measured 2026-07-25 after edge tolerance landed: **P 1.000, R 1.000,
+    F1 1.000** (90 tp / 0 fp / 0 fn), every SDE at 1.000. The floor is raised
+    to match, because the whole point of the change was that these are
+    reachable; leaving it at 0.70 would let them all come back unnoticed.
+
+    Precision is floored just as hard. This corpus is edge-corrupted on
+    purpose, so it is the one most able to reward an over-eager tolerance —
+    the hard negatives that would expose it (`GLASSES`, `1000S`, near-miss
+    checksums) live in the structured corpus, which is locked at 1.000.
     """
     tallies = score_docs(pattern_redactor, load("corpus_ocr_hard.jsonl"), "exact")
     total = aggregate(tallies)
-    assert total.recall >= 0.70, f"OCR-hard recall {total.recall:.3f} < 0.70"
-    assert total.precision >= 0.95, f"OCR-hard precision {total.precision:.3f} < 0.95"
+    assert total.recall >= 0.99, f"OCR-hard recall {total.recall:.3f} < 0.99"
+    assert total.precision >= 0.99, f"OCR-hard precision {total.precision:.3f} < 0.99"
+    weak = {sde: round(t.recall, 3) for sde, t in tallies.items() if t.recall < 0.99}
+    assert weak == {}, f"OCR-hard SDEs below 0.99 recall: {weak}"
 
 
 @pytest.mark.model

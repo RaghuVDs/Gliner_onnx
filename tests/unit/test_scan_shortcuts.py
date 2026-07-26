@@ -61,21 +61,31 @@ def _assert_same(redactor, texts, before, label):
 
 
 def test_pan_recognizers_hold_the_same_candidate_grammar(redactor):
-    """The premise of sharing: same regex source, same flags."""
+    """The premise of sharing: same regex sources, same flags, same order.
+
+    The pair carries two patterns each since edge tolerance landed — the strict
+    candidate and the edge-tolerant one — so what has to be identical is the
+    whole list, not a single regex. Two recognizers with the same grammar in a
+    different order would still share correctly, but they would not be the same
+    recognizer pair any more, and the memo would silently hold four entries.
+    """
     pans = [r for r in redactor._recognizers if type(r).__name__.endswith("PanRecognizer")]
-    shared = {(p.pattern, p.flags) for r in pans if r.share_scan for p in r._compiled}
-    assert len(shared) == 1, "the shared pass is only sound if the grammar is identical"
+    grammars = {tuple((p.pattern, p.flags) for p in r._compiled) for r in pans if r.share_scan}
+    assert len(grammars) == 1, "the shared pass is only sound if the grammar is identical"
 
 
 def test_shared_pass_is_computed_once_per_view(redactor):
+    """One memo entry per pattern, and the second recognizer adds none."""
     scan = ScanInput({STD_VIEW: normalize("card 4111111111111111 amex 378282246310005")})
+    sharing = [rec for rec in redactor._recognizers if rec.share_scan]
+    assert len(sharing) == 2, "the PAN pair is what share_scan exists for"
     calls = []
-    for rec in redactor._recognizers:
-        if not rec.share_scan:
-            continue
+    for rec in sharing:
         rec.analyze(scan)
         calls.append(len(scan._passes))
-    assert calls and set(calls) == {1}, "both PAN recognizers must reuse one memo entry"
+    assert calls == [len(sharing[0].patterns)] * 2, (
+        "one memo entry per pattern, and the second recognizer must add none"
+    )
 
 
 def test_sharing_the_pan_pass_changes_nothing(redactor, differential_texts, monkeypatch):
