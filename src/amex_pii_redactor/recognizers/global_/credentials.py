@@ -11,6 +11,64 @@ from ..base import PatternDef, PatternRecognizer
 
 _I = re.IGNORECASE
 
+#: A quoted value, matched as a *conditional* pair rather than two optional
+#: quotes. Transcripts write `the temporary password is: "Tr0p1cal#2026!"`, and
+#: the quotes are the sentence's punctuation, not part of the secret — masking
+#: them produces `password is: <PASSWORD>` where the reader can no longer see
+#: that a literal was quoted there.
+#:
+#: ``(?(q)...)`` requires the closing quote *only* when an opening one was
+#: taken, so an unterminated quote falls back to the bare grammar and keeps
+#: today's span instead of losing the value entirely. The closing set is a
+#: class rather than a backreference because a curly pair opens with ``“`` and
+#: closes with ``”``.
+_OPEN_QUOTE = "(?P<q>[\"'“‘])?"
+_CLOSE_QUOTE = "(?(q)[\"'”’])"
+
+#: An unquoted password may not be a bare run of lowercase letters.
+#:
+#: `password` is a word people write sentences about, and the connector is a
+#: verb, so the grammar reaches straight into ordinary English: `The password
+#: was changed yesterday` reported `changed`, `Your password is expired`
+#: reported `expired`, `password is not set` reported `not`. Six of twelve
+#: realistic password sentences produced a finding, every one of them a word
+#: from the sentence rather than a secret.
+#:
+#: A password is not shaped like a word. Every SDE_09 gold value in the corpora
+#: carries a digit, a capital or a separator — `Copper#Kettle9`, `Tr0ub4dor&3`,
+#: `correct-horse-battery` — and none of the six false positives carries any.
+#: That is read off the value, so it needs no list of English words.
+#:
+#: `(?-i:)` because the pattern is IGNORECASE, which would otherwise let
+#: `[a-z]` match `CHANGED` — and, far worse, `Copper#Kettle9`'s leading
+#: capital, silently deleting the recognizer. This is the same trap the
+#: maiden-name guard fell into; the test below is the one that catches it.
+#:
+#: Skipped inside quotes: `password: "sunflower"` is a literal by construction,
+#: because the writer marked where it starts and ends.
+_NOT_A_PLAIN_WORD = r"(?(q)|(?!(?-i:[a-z]{1,63})(?![^\s,;:.])))"
+
+#: What stands between a credential keyword and its value.
+#:
+#: `password: X` is what a config file writes. Speech does not: it says `the
+#: PIN is set to 4920`, `the passcode was reset to X`, `the password is:
+#: "X"` — a connector *and* a colon, where the old `(?:is|was|[:=])` accepted
+#: exactly one of the two and so matched nothing at all.
+#:
+#: Explicit phrases, each a fixed run of literal words. A general "any words"
+#: gap would let `password` reach a value three clauses away, and a bounded
+#: alternation of literals has nothing to backtrack into — the ReDoS tests
+#: below hold the ceiling.
+_AUX = r"(?:is|was|has\s+been|have\s+been|will\s+be)"
+_TO = r"(?:(?:re)?set|changed|updated|rotated)\s+to"
+_VERB = rf"(?:{_AUX}\s+{_TO}|{_TO}|{_AUX}\s+now|{_AUX})"
+
+#: Verb, punctuation, or verb-then-punctuation — never neither, so the keyword
+#: can still not run straight into an unrelated token. The punctuation run is
+#: bounded rather than `\s*` because two adjacent unbounded whitespace runs is
+#: the shape that backtracks quadratically on a long space run.
+_CONNECT = rf"\s*(?:{_VERB}(?:[^\S\n]{{0,4}}[:=])?|[:=])\s*"
+
 
 class PasswordRecognizer(PatternRecognizer):
     """SDE_09: password / passcode / PIN value following its keyword.
@@ -26,7 +84,7 @@ class PasswordRecognizer(PatternRecognizer):
             [
                 PatternDef(
                     r"(?:password|passwd|pwd|pass\s?code|pass\s?phrase|passphrase)"
-                    r"\s*(?:is|was|[:=])\s*"
+                    + _CONNECT + _OPEN_QUOTE + _NOT_A_PLAIN_WORD +
                     # A password may well end in '!' or '#', but not in the
                     # punctuation that ends a sentence — `passcode =
                     # m1dnight_Harbor!, valid for` was capturing the comma.
@@ -35,22 +93,26 @@ class PasswordRecognizer(PatternRecognizer):
                     # matched the ellipsis and reported `...` as the password,
                     # which both mangles the sentence and leaves the real
                     # passcode in the clear.
-                    r"((?=\S*[^\W_])\S{2,63}[^\s,;:.]|(?=\S*[^\W_])\S{3})",
+                    r"(?P<value>(?=\S*[^\W_])\S{2,63}[^\s,;:.]"
+                    r"|(?=\S*[^\W_])\S{3})"
+                    + _CLOSE_QUOTE,
                     0.90,
                     _I,
                 ),
                 PatternDef(
-                    r"\bpin(?:\s?(?:number|code))?\s*(?:is|was|[:=])\s*"
+                    r"\bpin(?:\s?(?:number|code))?"
+                    + _CONNECT + _OPEN_QUOTE +
                     # The OCR digit tolerance accepts O/o/I/l as digits, which
                     # let `pin is 4333 on the file` run into the next word and
                     # capture `4333 o`. The value must end at a word boundary.
-                    r"([0-9OoIl][0-9OoIl \-]{2,14}[0-9OoIl])(?!\w)",
+                    r"(?P<value>[0-9OoIl][0-9OoIl \-]{2,14}[0-9OoIl])(?!\w)"
+                    + _CLOSE_QUOTE,
                     0.90,
                     _I,
                 ),
             ],
             anchors=("pass", "pwd", "pin"),
-            match_group=1,
+            match_group="value",
         )
 
 

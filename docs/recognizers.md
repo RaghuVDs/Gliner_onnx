@@ -120,7 +120,7 @@ discovered.
 | SDE_81 | Tax ID | `NN-NNNNNNN` EIN; `9NN-NN-NNNN` ITIN | EIN campus prefixes; ITIN group ranges | ein, tax id, itin | 0.60–0.70 / +0.25–0.30 |
 | SDE_10 | Geo coordinates | signed decimal pair, ≥3 decimals | lat ±90, lon ±180 | gps, coordinates | 0.80 / +0.20 |
 | SDE_40 | Date of birth | numeric + textual dates, **context required** | — | dob, born, birth date | 0.50 / +0.40 |
-| SDE_09 | Password / PIN | value after `password:` / `pin is` (self-contextual) | — | — | 0.90 |
+| SDE_09 | Password / PIN | value after `password:` / `pin is`, quotes stripped (self-contextual) | — | — | 0.90 |
 | SDE_04 | Security Q&A | value after `security question/answer:`; classic prompts | — | — | 0.80–0.85 |
 | SDE_84 | GUID | RFC-4122 shape | — | — | 0.90 |
 | SDE_84 | Merchant/token/PAR | generic id, **context required** | must contain a digit | merchant id, token, par | 0.45 / +0.40 |
@@ -128,10 +128,150 @@ discovered.
 | SDE_48 | Employee ID | ≤2 letters + 5–9 digits, **context required** | — | employee id, badge number | 0.45 / +0.40 |
 | SDE_62 | MR number | 9–18 digits, **context required** | — | membership rewards | 0.45 / +0.45 |
 | SDE_68 | Partner/FF number | ≤2 letters + 6–12 digits, **context required** | — | frequent flyer, loyalty | 0.45 / +0.40 |
-| SDE_55 | Person name (labelled) | capitalised value after an explicit name label (self-contextual) | first token must be Capital+lowercase | — | 0.80 |
+| SDE_55 | Person name (labelled) | capitalised value after an explicit name label, written or spoken (self-contextual) | first token must be Capital+lowercase | — | 0.80 |
 | SDE_83 | Travel record locator | 6 mixed alphanumerics, **context required** | must hold a letter *and* a digit | record locator, booking reference, pnr | 0.45 / +0.45 |
 | SDE_64 | Mother's maiden name | capitalised word after the phrase + a connector (self-contextual) | — | — | 0.85 |
 | SDE_80 | Street address | number + street-suffix grammar; City, ST ZIP; ZIP+4 | — | address, ship to, zip | 0.55–0.75 / +0.20 |
+
+### Which conversational name frames are safe, and which are not
+
+Speech does not write `Name: X`; it says `my name is X`, `this is X`,
+`speaking with X`, `X here`. The field-label recognizer took SDE_55 from 0.833
+to 0.944, so the same approach looks like it should transfer. It does not
+transfer evenly, and the difference is measurable.
+
+Each candidate frame below is the *same* `_NAME` value grammar behind a
+different lead-in, so the table measures the frame and nothing else. Scored on
+12 sentences containing a person, 41 sentences of ordinary call-centre and
+enterprise English, and all 668 documents of the negatives and coverage
+corpora:
+
+| frame | people found | prose FPs | corpus FPs | what it captures instead |
+|---|---:|---:|---:|---|
+| `my/her/his … name is X` | 6/12 | **0** | **0** | — |
+| `this is X` | 1/12 | 7 | 0 | `Salesforce`, `American Express`, `Chase Bank`, `Monday's` |
+| `speaking with X` | 1/12 | 4 | 0 | `Compliance`, `Legal`, `Underwriting`, `Collections` |
+| `X here` | 1/12 | 3 | 0 | `Marketing`, `Compliance`, `Legal` |
+| `SPEAKER:` at line start | 1/12 | 7 | **3** | `Balance`, `Address`, `Notes`, `Status`, `Residence` |
+
+Only the first is shipped. The other four fail on the standard the field-label
+recognizer was built to meet, and they fail *structurally*: after `this is` the
+value is an unrestricted capitalised phrase, and `Salesforce`, `American
+Express` and `Chase Bank` are Capital-then-lowercase exactly like `Sarah
+Jenkins`. There is no rule over characters that separates them — the evidence
+is semantic, which is what the model is for. The last row is the worst of the
+four: every field label in every form is Capital-then-lowercase, so it takes
+`Balance`, `Address` and `Notes` and breaks the negatives gate outright.
+
+Those four frames are **already covered by the model**, measured on the
+sentences in the brief: `Am I speaking with Marcus Brody?` → 0.698,
+`This is Marcus Aurelius Brody.` → 0.578, `My name is Aisha Patel.` → 0.898,
+`AGENT_4912 (Sarah Jenkins)` → 0.667, against a 0.30 threshold. Adding a
+pattern that redacts `Salesforce` to reach names the model already scores at
+twice the threshold is a bad trade.
+
+**The shipped arm requires the word `name`**, which the field-label arms do not.
+A role noun followed by a copula is a sentence about status, not about a person:
+`the beneficiary is Trust`, `the applicant is Pending`, `the contact is
+Unknown`, `the employee is Active`. Dropping the requirement produced a finding
+on all eight such sentences. `Beneficiary:` heading a column is still a person
+field, so the punctuation arms are unchanged.
+
+The owner is a possessive pronoun or one of the same role words; `the` is not
+accepted, because `the name of the file is Report` is ordinary and nothing after
+`the` bounds how far the label can reach. Qualifiers between owner and `name`
+are an explicit bounded set (`full`, `legal`, `given`, `first`, `last`,
+`preferred`, `complete`), which is what stops `my file name is Report.xlsx`.
+
+### A password is not shaped like a word
+
+`password` is a word people write sentences about, and the connector between the
+keyword and the value is a verb, so the SDE_09 grammar reached straight into
+ordinary English. Measured on twelve realistic password sentences, six produced
+a finding and every one of them was a word from the sentence:
+
+| text | reported as the password |
+|---|---|
+| `The password was changed yesterday.` | `changed` |
+| `Your password is expired, please call back.` | `expired` |
+| `The passcode was reset by the branch team.` | `reset` |
+| `password is not set` | `not` |
+| `Password: unknown` | `unknown` |
+| `The password is set to expire in 30 days.` | `set` |
+
+An **unquoted** password value may therefore not be a bare run of lowercase
+letters. Every SDE_09 gold value in the corpora carries a digit, a capital or a
+separator — `Copper#Kettle9`, `Tr0ub4dor&3`, `correct-horse-battery`,
+`Zephyr-Quill-42` — and none of the six false positives carries any, so the rule
+is read off the value and needs no list of English words. Inside quotes the
+guard is skipped: `password: "sunflower"` is a literal because the writer marked
+where it starts and ends.
+
+The lookahead is written `(?-i:[a-z])`. The pattern is IGNORECASE, so a plain
+`[a-z]` would match `Copper`'s leading capital and reject **every** real
+password — a silent non-detection of the whole recognizer rather than a visible
+error. That is the same trap the maiden-name pattern fell into when `[A-Z]`
+captured the word `empty`, and `test_the_guard_does_not_reach_a_real_password`
+is what catches it from the other side.
+
+Two costs, both pinned as tests rather than left to be discovered:
+
+- `password: sunflower` is no longer found. It is indistinguishable by shape
+  from `password: expired`. Quoting it recovers it.
+- `password: TBD` is still found. `TBD` and `N/A` are shaped exactly like a
+  short all-caps password, and no structural rule separates them — the name
+  recognizer can reject them only because a name is Capital-then-lowercase.
+
+### Credential values as speech writes them
+
+`password: X` is the form a config file uses. A transcript writes the quotes,
+and puts a phrase where the config file puts a colon:
+
+```
+The temporary password is: "P@ssw0rd_May2026!"
+Your PIN is set to 4920.
+```
+
+The old connector was `(?:is|was|[:=])` — one alternative, exactly one token
+wide. So `password is:` matched **nothing at all**: `is` consumed the verb and
+the value grammar then started on the colon, which is not two non-space
+characters. The connector is now verb, punctuation, or verb-then-punctuation,
+never neither, over a bounded set of explicit phrases:
+
+| arm | example |
+|---|---|
+| `is` / `was` | `password is X` |
+| aux + `set to` | `PIN is set to 4920`, `passcode has been reset to X` |
+| bare `set to` | `password reset to X` |
+| aux + `changed`/`updated`/`rotated` + `to` | `passphrase was changed to X` |
+| aux + `now` | `pin number is now 442282` |
+| any of the above + `:` or `=` | `password is: "X"` |
+
+**Explicit phrases, not a gap.** A bounded run of any words — the shape the
+security-question label uses — would let `password` reach a value three clauses
+away, and it is the value guard above, not the connector, that has to hold the
+line once the connector is a verb. Every new arm is therefore paired with a
+sentence that ends in an ordinary word (`is set to expire in 30 days`,
+`was reset to the default`), and those eight sentences are in the negatives
+corpus, which grew 86 → 100 documents across this work and stays at 0 findings.
+
+The punctuation tail is a bounded whitespace run rather than `\s*`: two adjacent
+unbounded whitespace runs is the shape that backtracks quadratically, and the
+ReDoS ceiling is seven added cases, each 50 000 characters of the connector's
+own vocabulary repeated.
+
+The quotes belong to the sentence, not to the secret, so SDE_09 matches them as
+a **conditional pair** — `(?(q)…)` requires a closing quote only when an opening
+one was taken. Masking then produces `password is: "<PASSWORD>"`, which still
+shows the reader that a quoted literal stood there.
+
+The conditional is what makes the widening safe in the direction that matters. An
+optional closing quote would let a malformed pair drop the value entirely; with
+the conditional, an unterminated quote falls back to the bare grammar and keeps
+exactly the span it produced before. Over-redacting one punctuation character is
+cosmetic; losing a password because its quoting was malformed is a credential in
+the clear, so the fallback is the only acceptable failure direction and it is
+pinned by `test_an_unpaired_quote_never_loses_the_value`.
 
 ## ML recognizers (GLiNER)
 
@@ -577,3 +717,54 @@ threshold.** `diagnosis` (0.675) and `medical condition` (0.611) both roughly
 double that margin, but each costs multiwindow precision and negatives-corpus
 findings, so neither was adopted. It is a known thin spot rather than a fixed
 one; re-check it whenever the model is requantized.
+### Partial name spans, and why they are not extended
+
+A partial span is a real hazard rather than a cosmetic one. Identity propagation
+searches the document for every finding's *text*, so a finding of `Sarah` where
+the page says `Sarah Jenkins` does not mislabel one span — it redacts every
+`Sarah` in the document. `Sarah Jenkins` recurring is evidence about a person;
+`Sarah` recurring is a common first name.
+
+The obvious repair is to extend a partial into the capitalised word that follows
+it, before propagation runs. It is **not** done, for two measured reasons.
+
+**The premise no longer holds.** Partial spans were a property of the
+`"person name"` label, which returned `'Eleanor'` for `Eleanor Vance` and
+`'(Sarah'` for `(Sarah Jenkins)`. Under `"name"`, across `corpus_ml`,
+`corpus_ml_coverage` and `corpus_multiwindow`:
+
+| | ML SDE_55 spans | partial | exact | rule would fire |
+|---|---:|---:|---:|---:|
+| `"name"` (shipped) | 137 | **0** | 124 | **0** |
+| `"person name"` (reverted, counterfactual) | 154 | 1 | 143 | 1 |
+
+Reverting the label reproduces partials — one, `'Elena'` for `Elena Duarte`,
+which the rule does complete. One case is not an evidence base, and the shipped
+label has none at all.
+
+**Where the construction actually occurs, the rule is wrong every time.** A
+complete name followed by a capitalised word does not appear anywhere in the
+three corpora, so they score the rule 0/0 and make it look free. On sixteen
+call-centre sentences that *do* contain it, the model returned the complete name
+sixteen times out of sixteen, and the rule would have absorbed `Monday`,
+`American`, `Tuesday`, `Fraud`, `Compliance`, `Level`, `Regarding`, `January`,
+`Branch`, `Springfield`, `Visa`, `Tier`, `Wednesday`, `Legal`, `Boston` and
+`Phoenix` — a day, a city, a department and a card network, none of them part of
+anybody's name. **1 help against 16 harms**, and the help is unreachable under
+the shipped label.
+
+The deeper objection is that the rule overrides the model with a regex. GLiNER's
+decoder scores *every* (start, width) span up to `max_width` and greedily takes
+the highest-scoring non-overlapping ones, so a returned `Sarah` means
+`Sarah Jenkins` was already scored and ranked lower. A character rule that
+reverses that comparison is not adding information.
+
+The one defensible route, if partials ever return, is to re-score the extended
+span rather than assert it — `GlinerOnnxModel._score_span` already does exactly
+that for near-misses, and `docs/performance.md` records that a single narrow
+re-score inflates every score and needs two window widths to be trusted. That is
+`rescore`-shaped work, off by default, not a span rewrite.
+
+`tests/integration/test_name_span_completeness.py` pins all of it, so a future
+attempt fails against the sixteen sentences instead of measuring 0/0 against
+corpora that cannot see the cost.

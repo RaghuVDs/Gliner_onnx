@@ -304,9 +304,22 @@ def test_password_forms():
     r = PasswordRecognizer()
     assert spans(r, "password: hunter2!") == ["hunter2!"]
     assert spans(r, "my passwd = Tr0ub4dor&3") == ["Tr0ub4dor&3"]
-    assert spans(r, "the password is swordfish") == ["swordfish"]
+    assert spans(r, "the password is Swordfish9") == ["Swordfish9"]
     assert spans(r, "PIN is 1234") == ["1234"]
     assert spans(r, "pin code: 9 8 7 6") == ["9 8 7 6"]
+
+
+def test_a_bare_lowercase_word_is_no_longer_taken_as_a_password():
+    """This case used to read `the password is swordfish` -> `swordfish`.
+
+    The same grammar read `the password was changed` -> `changed` and `your
+    password is expired` -> `expired`, on six of twelve realistic password
+    sentences. An unquoted value that is nothing but lowercase letters is now
+    refused; quoting it says it is a literal and recovers it.
+    """
+    r = PasswordRecognizer()
+    assert spans(r, "the password is swordfish") == []
+    assert spans(r, 'the password is "swordfish"') == ["swordfish"]
 
 
 def test_password_keyword_alone_no_match():
