@@ -180,6 +180,35 @@ def test_negatives_produce_almost_no_findings(pattern_redactor):
     assert total.fp == 0, f"{total.fp} findings on {len(docs)} negative documents"
 
 
+@pytest.mark.model
+def test_negatives_with_the_model_on(ml_redactor):
+    """The same corpus with the model on -- previously ungated entirely.
+
+    The gate above runs pattern-only, so for as long as it has existed the
+    findings the *model* invents on documents whose correct output is unchanged
+    text were never counted. They numbered **23**.
+
+    Measured 2026-07-26 after the prompt-label sweep: **8**. The whole drop is
+    label wording. `"username"` alone accounted for six -- it scored driver's
+    licences and ordinary given names as logins -- and `"occupation"` for five.
+    Rewording them to `"login name"` and `"job title"` removed those without
+    costing recall anywhere (see docs/recognizers.md).
+
+    Floored at 12 rather than 8: unlike the pattern path, these are model scores
+    near a threshold, and pinning a model tally to its exact value makes the
+    gate fire on quantization noise instead of on a regression. Twelve still
+    catches any wording that reopens the hole, since the smallest one measured
+    cost 10 on its own.
+    """
+    docs = load("corpus_negatives.jsonl")
+    total = aggregate(score_docs(ml_redactor, docs, "exact"))
+    assert total.tp == 0 and total.fn == 0, "negatives corpus must have no gold"
+    assert total.fp <= 12, (
+        f"{total.fp} ML findings on {len(docs)} documents that contain nothing "
+        "sensitive (was 23 before the label sweep, 8 after)"
+    )
+
+
 def test_ocr_digit_confusion_floor(pattern_redactor):
     """OCR damage a checksum cannot see through.
 
