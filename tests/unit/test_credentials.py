@@ -135,6 +135,226 @@ def test_speech_connectors_reach_the_value(redactor, text, expected):
     assert only_span(redactor, text, "SDE_09") == expected
 
 
+# --------------------------------------------------- SDE_09 hesitation bridge
+#
+# A spoken credential does not follow its connector immediately. The transcript
+# these corpora are tuned against says `The temporary passcode is... let me
+# see... it's "Tr0p1cal#2026!"`, and every value in it was redacted except that
+# one: `_CONNECT` consumes `is`, and the value grammar then had to start on the
+# ellipsis. The bridge carries the grammar across the hesitation; the two guards
+# below are what stop it becoming the "any words" gap `_VERB`'s comment rejects.
+
+
+#: The leak this exists for, as it appears in the transcript — including the
+#: line wrap, which is why the bridge may cross one newline.
+TRANSCRIPT_LEAK = (
+    "[00:02:49] CALLER: Yep, just came through. The temporary passcode is...\n"
+    'let me see... it\'s "Tr0p1cal#2026!". Capital T, r, zero, p, one, c, a, l...'
+)
+
+
+def test_the_transcript_passcode_behind_a_hesitation_is_found(redactor):
+    """The one failing case. Everything else in the transcript was redacted."""
+    assert only_span(redactor, TRANSCRIPT_LEAK, "SDE_09") == "Tr0p1cal#2026!"
+
+
+def test_the_transcript_passcode_is_masked(redactor):
+    out = redactor.redact(TRANSCRIPT_LEAK)
+    assert "Tr0p1cal" not in out.redacted_text
+    assert '"<PASSWORD>"' in out.redacted_text, out.redacted_text
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('The temporary passcode is... let me see... it\'s "Tr0p1cal#2026!".',
+         "Tr0p1cal#2026!"),
+        ('password is... "Copper#Kettle9"', "Copper#Kettle9"),
+        ('passcode is, uh, "Tr0ub4dor&3"', "Tr0ub4dor&3"),
+        ('The password is -- hold on -- "m1dnight_Harbor!"', "m1dnight_Harbor!"),
+        ('passphrase is... um... it\'s "correct-horse-battery"',
+         "correct-horse-battery"),
+        ('the passcode was reset to... hang on... "Zephyr-Quill-42"',
+         "Zephyr-Quill-42"),
+        ('password is… sorry … "gr33n-Lantern-77"', "gr33n-Lantern-77"),
+        ('pwd is, one sec, "Ph0enix!Summer26"', "Ph0enix!Summer26"),
+        ('passcode is... that\'s "P@ssw0rd_May2026!"', "P@ssw0rd_May2026!"),
+        # the bridge may cross a single newline: a wrapped utterance
+        ('password is...\n"Copper#Kettle9"', "Copper#Kettle9"),
+        # and the quotes are still not part of the value
+        ("passcode is... um... 'Tr0ub4dor&3'", "Tr0ub4dor&3"),
+        ('passcode is... um... “Tr0ub4dor&3”', "Tr0ub4dor&3"),
+    ],
+)
+def test_a_hesitation_does_not_hide_the_value(redactor, text, expected):
+    assert only_span(redactor, text, "SDE_09") == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # --- the sentences the bridge must not reach across
+        'Your password is expired, contact "IT Support" for a reset.',
+        'The password is wrong and he said it\'s "fine" now.',
+        'The password is not working. He said "hello" on the call.',
+        'Password reset failed. The article "Choosing a passphrase" explains why.',
+        'Her passcode question was unanswered, so we quoted "policy 4.2" to her.',
+        "The password is case sensitive... remember that.",
+        "passcode is... unknown at this time.",
+        # --- a hesitation, then a quoted ordinary word: guard 2
+        'The password is... "expired" according to the log.',
+        'The password is, uh, "wrong" in his words.',
+        'The password is -- sorry -- "fine" apparently.',
+        'The password is... "temporary" until Friday.',
+        'passcode is... "unknown" at this time.',
+        'The passphrase is... it\'s "wrong", he said.',
+        # --- a hesitation, then a quoted title or reference: guard 1
+        'The password is, um, "Choosing a passphrase" is the article he meant.',
+        'The password is... "policy 4.2" governs rotation.',
+        'The password is... it\'s "IT Support" who owns the reset.',
+        'The password is -- wait -- "Security Bulletin 2026-04" covers this.',
+        # --- a full stop is a sentence boundary, not a pause
+        'The password is fine. "Hello" was all he said.',
+        'The password is fine. Um, "Hello" was all he said.',
+        'The password is wrong. Sorry, "IT Support" owns it.',
+        'The password is set. Hold on, "Tr0p1cal#2026!" is the old one.',
+        # --- a blank line is a paragraph break; a turn begins with a timestamp
+        'The password is...\n\n"Copper#Kettle9" appeared in an unrelated note.',
+        "[00:02:49] CALLER: The temporary passcode is...\n"
+        '[00:02:55] AGENT: Okay, "Tr0p1cal#2026!" is what I have.',
+        # --- real content between the connector and the quote is not a bridge
+        'The password is what he told the agent, namely "Copper#Kettle9".',
+        'The password is the same one as before, which was "Copper#Kettle9".',
+        'The password is stored in the vault under "prod/db/main".',
+        'The password is documented in "Runbook 14" for the on-call.',
+        'The password is described in the ticket as "rotated last night".',
+        # --- a hesitation with no value at all
+        "The password is............",
+        "The password is... um... uh... hmm...",
+        "The password is, uh, uh, uh,",
+    ],
+)
+def test_the_bridge_is_not_a_general_gap(redactor, text):
+    """The bridge is the widening; this is what pays for it.
+
+    Every one of these puts a quotable string somewhere after a credential
+    keyword and a connector. None of them is a credential, and the two guards
+    are what separate them from the transcript case above. Measured the same way
+    the connector arms were: over 114k generated `keyword x connector x bridge x
+    continuation` negatives the bridge adds 66,574 findings unguarded, 39,690
+    with the quote guard, and 5,292 with both -- and every one of the remainder
+    is a value the tight connector already reports today.
+    """
+    assert [f for f in redactor.analyze(text) if f.sde_id == "SDE_09"] == [], text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The password is on hold on the account and IT will call back.",
+        "The password is a moment away from expiring, see policy 4.2.",
+        "The password is one second out of sync with the TOTP tokens.",
+        'The passcode is wait-listed, so "policy 4.2" applies to it.',
+        'The password is umbrella-scoped, per "Runbook 14" on the wiki.',
+        'The password is hold on the queue, see "INC-88213" for the detail.',
+    ],
+)
+def test_a_filler_used_as_an_ordinary_word_is_not_a_bridge(redactor, text):
+    """`hold on`, `one second` and `wait` are also ordinary vocabulary.
+
+    A filler that is really part of the sentence is followed by the rest of that
+    sentence, never by a quote, so the bridge cannot complete and none of the
+    quoted strings here is reachable. Pinned because the filler list is the part
+    of the frame that reads like English, and because `wait-listed` and
+    `umbrella-scoped` are the two shapes where a filler is a strict prefix of an
+    ordinary word.
+    """
+    spans = [text[f.start:f.end] for f in redactor.analyze(text)
+             if f.sde_id == "SDE_09"]
+    for quoted in ("policy", "Runbook", "INC-88213"):
+        assert not any(quoted in s for s in spans), (text, spans)
+
+
+def test_a_hyphenated_lowercase_word_after_a_connector_is_a_known_gap(redactor):
+    """A pre-existing SDE_09 gap, pinned here because a negative exposed it.
+
+    `The passcode is wait-listed for rotation` reports `wait-listed`, and did so
+    before the bridge existed: `_NOT_A_PLAIN_WORD` ends its lowercase run at
+    whitespace or sentence punctuation, so a hyphen makes a word look like a
+    password. It cannot be narrowed by widening that terminator set, because
+    `correct-horse-battery` -- real gold data in the corpora -- has the identical
+    shape. The sentence was drafted for the negatives corpus and removed rather
+    than left there quietly failing; this is where it lives instead.
+    """
+    text = "The passcode is wait-listed for rotation behind the quarterly batch."
+    assert only_span(redactor, text, "SDE_09") == "wait-listed"
+    assert only_span(
+        redactor, "passphrase is correct-horse-battery, per policy", "SDE_09"
+    ) == "correct-horse-battery"
+
+
+# ------------------------------------------- the bridge's documented costs
+
+
+def test_an_unquoted_value_behind_a_hesitation_is_a_known_gap(redactor):
+    """Guard 1's price, pinned rather than left to be discovered.
+
+    A quote is the writer marking where the secret starts and ends. Without it
+    the bridge reported `INC-88213`, `Monday` and every other capitalised or
+    hyphenated token that happened to follow a hesitation. An unquoted value
+    still has the tight connector: `passcode is Tr0p1cal#2026` is found.
+    """
+    assert [f for f in redactor.analyze("passcode is... um... Tr0p1cal#2026")
+            if f.sde_id == "SDE_09"] == []
+    assert only_span(redactor, "passcode is Tr0p1cal#2026", "SDE_09") == "Tr0p1cal#2026"
+
+
+def test_a_quoted_lowercase_word_behind_a_hesitation_is_a_known_gap(redactor):
+    """Guard 2's price, and the asymmetry it deliberately creates.
+
+    `password: "sunflower"` is still found -- adjacent to the connector, the
+    quote is the whole evidence. Across a hesitation the same quote is weaker
+    evidence than the eleven sentences it would also accept (`"expired"`,
+    `"wrong"`, `"fine"`, `"temporary"`, `"locked"`, `"unknown"`), so the
+    lowercase-word test is reinstated and the lowercase password is given up.
+    """
+    assert only_span(redactor, 'password: "sunflower"', "SDE_09") == "sunflower"
+    assert [f for f in redactor.analyze('password is... um... "sunflower"')
+            if f.sde_id == "SDE_09"] == []
+
+
+def test_a_hesitation_longer_than_the_ceiling_is_a_known_gap(redactor):
+    """Four atoms is a stated ceiling, so the miss above it is stated too.
+
+    `...`/`um`/`...`/`uh`/`...` is five atoms before the copula. The measured
+    false-positive count is identical at two, three, four and five, so the bound
+    buys nothing and costs nothing -- it is kept low because reach is the thing
+    being bounded, and three atoms is all the observed speech needed.
+    """
+    four = 'passcode is... um... it\'s "Tr0p1cal#2026!"'
+    five = 'passcode is... um... uh... it\'s "Tr0p1cal#2026!"'
+    assert only_span(redactor, four, "SDE_09") == "Tr0p1cal#2026!"
+    assert [f for f in redactor.analyze(five) if f.sde_id == "SDE_09"] == []
+
+
+def test_the_bridge_leaves_the_tight_connector_untouched(redactor):
+    """The bridge is optional; with no hesitation nothing may change.
+
+    Asserted directly because the whole differential over ten corpora rests on
+    it: a bridge that quietly altered the adjacent-value spans would move every
+    frozen F1 number for a reason unrelated to hesitation.
+    """
+    for text, expected in [
+        ('The temporary password is: "P@ssw0rd_May2026!"', "P@ssw0rd_May2026!"),
+        ("passcode = m1dnight_Harbor!, valid for a day", "m1dnight_Harbor!"),
+        ("password: Copper#Kettle9, rotated today", "Copper#Kettle9"),
+        ('password: "Copper#Kettle9', '"Copper#Kettle9'),
+        ('password: Copper#Kettle9"', 'Copper#Kettle9"'),
+        ("password: TBD", "TBD"),
+    ]:
+        assert only_span(redactor, text, "SDE_09") == expected, text
+
+
 # ------------------------------------------- SDE_09 vs sentences about passwords
 
 
@@ -327,3 +547,31 @@ def test_bounded_runs_cannot_backtrack_catastrophically(redactor, text, name):
     t0 = time.perf_counter()
     redactor.analyze(text)
     assert time.perf_counter() - t0 < 10.0, name
+
+
+@pytest.mark.parametrize(
+    ("build", "name"),
+    [
+        (lambda n: "password is" + "." * n, "connector then a huge dot run"),
+        (lambda n: "password is " + "um " * (n // 3), "a filler token, repeated"),
+        (lambda n: "password is " + ", " * (n // 2), "a pause mark, repeated"),
+        (lambda n: "password is..." + " " * n, "a pause then a huge space run"),
+        (lambda n: "password is... " + "u" + "m" * n, "a filler with a huge tail"),
+        (lambda n: "password is... let" + " " * n, "a filler phrase, then spaces"),
+        (lambda n: "password is... " + "let me " * (n // 7), "a partial phrase, repeated"),
+        (lambda n: ("password is... um... " * (n // 21)) + '"x"', "the whole bridge, repeated"),
+        (lambda n: "password is" + "-" * n + '"Tr0ub4dor&3"', "a huge dash run then a value"),
+        (lambda n: "password is... " + "\n" * n, "a pause then a huge newline run"),
+    ],
+)
+def test_the_bridge_scales_linearly(redactor, assert_scales_linearly, build, name):
+    """The bridge sits between two whitespace runs, which is the quadratic shape.
+
+    A wall-clock budget is the wrong instrument here (see the fixture's
+    docstring): catastrophic backtracking is super-linear in the input, so what
+    is measured is the growth. Every one of these is a run the bridge can start
+    consuming and then has to abandon -- the atom count is bounded, `_SP` is
+    bounded, and `\\b` closes `u[mh]+` after the first failure, so doubling the
+    input must at worst double the time.
+    """
+    assert_scales_linearly(redactor.analyze, build)

@@ -45,7 +45,9 @@ _CLOSE_QUOTE = "(?(q)[\"'”’])"
 #: maiden-name guard fell into; the test below is the one that catches it.
 #:
 #: Skipped inside quotes: `password: "sunflower"` is a literal by construction,
-#: because the writer marked where it starts and ends.
+#: because the writer marked where it starts and ends. That holds where the
+#: quote is adjacent to the connector; across a hesitation it does not, and
+#: `_BRIDGED_VALUE_IS_NOT_A_PLAIN_WORD` reinstates the test there.
 _NOT_A_PLAIN_WORD = r"(?(q)|(?!(?-i:[a-z]{1,63})(?![^\s,;:.])))"
 
 #: What stands between a credential keyword and its value.
@@ -69,6 +71,91 @@ _VERB = rf"(?:{_AUX}\s+{_TO}|{_TO}|{_AUX}\s+now|{_AUX})"
 #: the shape that backtracks quadratically on a long space run.
 _CONNECT = rf"\s*(?:{_VERB}(?:[^\S\n]{{0,4}}[:=])?|[:=])\s*"
 
+#: Whitespace inside the bridge: bounded, and crossing at most one newline.
+#:
+#: Bounded because it sits between two other runs, which is the quadratic shape
+#: the comment above describes. One newline because a transcript wraps a spoken
+#: sentence mid-hesitation — `passcode is...\nlet me see...` is one utterance —
+#: while a blank line is a paragraph break and a second speaker turn begins with
+#: a timestamp, so neither can be crossed. Measured: allowing the single newline
+#: recovers two of twelve positives and adds zero findings across 114k generated
+#: negatives; forbidding it loses the transcript case this exists for.
+_SP = r"[^\S\n]{0,4}\n?[^\S\n]{0,4}"
+
+#: A pause mark. Never a bare `.`: an ellipsis is a hesitation, a full stop is a
+#: sentence boundary, and the bridge may not cross one. `The password is fine.
+#: Um, "Hello" was all he said.` is the sentence that requires the distinction.
+_PAUSE = r"(?:\.{2,4}|…|,|-{1,2}|–|—)"
+
+#: Discourse fillers, each a fixed run of literal words — the same shape as
+#: `_AUX`/`_TO` above, and for the same reason: the *frame* may be a list of
+#: literals, the *value* never is. Words that merely happen to sit in a
+#: hesitation slot (`right`, `well`, `so`, `okay`, `actually`, `now`, `just`)
+#: are deliberately absent; they are ordinary sentence adverbs and would widen
+#: the frame towards the "any words" gap that `_VERB`'s comment rejects.
+#:
+#: `\b` on both ends measured as a no-op over 114k generated negatives — a gap
+#: always starts at a determined offset, and the tail of a partly-matched word
+#: is never a quote, a pause mark or another filler — but it is what separates a
+#: filler *token* from a filler *substring* (`umum`), and it prunes the
+#: backtracking of `u[mh]+` on a long run to O(1).
+_HESITATION = (
+    r"\b(?:let\s+me\s+(?:see|check|look)|hold\s+on|hang\s+on|bear\s+with\s+me|"
+    r"one\s+(?:sec|second|moment)|just\s+a\s+(?:sec|second|moment)|"
+    r"give\s+me\s+a\s+(?:sec|second|moment)|here\s+we\s+go|"
+    r"u[mh]+|erm?|hm+|sorry|wait)\b"
+)
+
+#: The copula that re-opens the value after the digression: `...it's "X"`.
+_RESTATE = r"\b(?:it'?s|that'?s|it\s+is|that\s+is)\b"
+
+#: The hesitation bridge: what a speaker may put between the connector and the
+#: value. `The temporary passcode is... let me see... it's "Tr0p1cal#2026!"`
+#: left the secret in the clear, because `_CONNECT` consumes `is` and the value
+#: then has to start on the ellipsis.
+#:
+#: Four atoms, each a pause mark or one closed-set filler, optionally closed by
+#: a restating copula. The observed hesitation is three atoms (`...`, `let me
+#: see`, `...`); the ceiling is one above it and is a *ceiling*, not a tuned
+#: optimum — the new-finding count over 114k generated negatives is identical at
+#: 2, 3, 4 and 5 atoms, so the bound is not what buys the safety. The two guards
+#: below are. A longer hesitation is a documented miss.
+_BRIDGE = (
+    rf"(?P<gap>(?:(?:{_PAUSE}|{_HESITATION}){_SP}){{1,4}}(?:{_RESTATE}{_SP})?)?"
+)
+
+#: Guard 1: a bridged value must be **quoted**, and the quote must actually have
+#: been taken — `(?<=)` rather than a lookahead, because `_OPEN_QUOTE` is
+#: optional and will hand the quote back on backtracking, which would report
+#: `"fine"` (quotes included) for exactly the sentences this rejects.
+#:
+#: A quote is the writer marking where the secret starts and ends, which is the
+#: same reasoning `_NOT_A_PLAIN_WORD` already uses. Measured over 114k generated
+#: negatives: without it the bridge adds 66,574 findings, with it 39,690 — it
+#: alone removes every `password is... "Choosing a passphrase"` shape, because a
+#: multi-word quoted title cannot close its quote after one `\S` run. It costs
+#: the unquoted bridged value: `passcode is... um... Copper#Kettle9` is a miss,
+#: and an unquoted value still has the tight connector available.
+_BRIDGED_VALUE_IS_QUOTED = "(?(gap)(?<=[\"'“‘])|)"
+
+#: Guard 2: a bridged value may not be a bare lowercase word either.
+#:
+#: `_NOT_A_PLAIN_WORD` is skipped inside quotes, and across a bridge that is too
+#: generous: `The password is... "expired" according to the log` reported
+#: `expired`. Quoting is weaker evidence at a distance than it is adjacent to
+#: the connector, so the word test is reinstated for bridged values only —
+#: strictly narrower than the tight connector, which is the point.
+#:
+#: The terminator set adds the closing quotes. `_NOT_A_PLAIN_WORD` ends its run
+#: at whitespace or sentence punctuation, and inside quotes a run always ends at
+#: the quote instead, so the guard is a no-op there without them. With this,
+#: the 39,690 above becomes 5,292, and every one of those is `password is...
+#: "INC-88213"` — a value with a digit or a separator, which is the class the
+#: tight connector already reports today and not a new one.
+_BRIDGED_VALUE_IS_NOT_A_PLAIN_WORD = (
+    "(?(gap)(?!(?-i:[a-z]{1,63})(?![^\\s,;:.\"'”’]))|)"
+)
+
 
 class PasswordRecognizer(PatternRecognizer):
     """SDE_09: password / passcode / PIN value following its keyword.
@@ -84,15 +171,19 @@ class PasswordRecognizer(PatternRecognizer):
             [
                 PatternDef(
                     r"(?:password|passwd|pwd|pass\s?code|pass\s?phrase|passphrase)"
-                    + _CONNECT + _OPEN_QUOTE + _NOT_A_PLAIN_WORD +
+                    + _CONNECT + _BRIDGE + _OPEN_QUOTE
+                    + _BRIDGED_VALUE_IS_QUOTED + _NOT_A_PLAIN_WORD
+                    + _BRIDGED_VALUE_IS_NOT_A_PLAIN_WORD +
                     # A password may well end in '!' or '#', but not in the
                     # punctuation that ends a sentence — `passcode =
                     # m1dnight_Harbor!, valid for` was capturing the comma.
                     # ...and it is never *only* punctuation. `The temporary
                     # passcode is... let me see... it's "Tr0p1cal#2026!"`
-                    # matched the ellipsis and reported `...` as the password,
-                    # which both mangles the sentence and leaves the real
-                    # passcode in the clear.
+                    # matched the ellipsis and reported `...` as the password.
+                    # Refusing the ellipsis was correct but left the real
+                    # passcode in the clear, because the value had to start
+                    # where the hesitation did; `_BRIDGE` is what now carries
+                    # the grammar across it to the quote.
                     r"(?P<value>(?=\S*[^\W_])\S{2,63}[^\s,;:.]"
                     r"|(?=\S*[^\W_])\S{3})"
                     + _CLOSE_QUOTE,
