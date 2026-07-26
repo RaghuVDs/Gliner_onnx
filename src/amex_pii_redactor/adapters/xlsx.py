@@ -3,10 +3,16 @@
 A spreadsheet is a CSV with three things a CSV does not have, and each one is a
 way to get this wrong:
 
-* **Cells have types.** A cell holding the integer 1000 is not a cell holding
-  `"1000"`, and rewriting one into the other changes what every formula, pivot
-  and downstream import sees. Only string cells become units; numbers, dates,
-  booleans and errors are left exactly as they were found.
+* **Cells have types**, and a type is not a hiding place. An SSN exported to a
+  spreadsheet is very often a *number*, because that is what Excel makes of nine
+  digits. So every cell is scanned by its displayed value, including numeric and
+  date cells — leaving PII in a workbook because of its cell type would be the
+  worst kind of miss, silent and systematic.
+
+  Rewriting is the part that costs something: a redacted number becomes a
+  string, which changes what a formula reading it sees. That trade is only paid
+  where there is a finding. A cell with nothing in it is never touched and keeps
+  its type, its value and its number format exactly.
 * **Cells can hold formulas.** `=CONCATENATE(A1," ",B1)` is a *string* to
   anything that reads `cell.value` naively, and splicing a mask into it
   produces a workbook Excel refuses to open. Formula cells are skipped, and
@@ -31,6 +37,7 @@ from __future__ import annotations
 import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import IO, TYPE_CHECKING, Any
 
 from ..errors import MalformedDocumentError
@@ -47,6 +54,7 @@ if TYPE_CHECKING:
 #: `d` a date, `b` a boolean, `e` an error, and `f` a formula.
 STRING_TYPE = "s"
 FORMULA_TYPE = "f"
+ERROR_TYPE = "e"
 
 #: Where a redaction goes back: sheet title, row, column, uid.
 Slot = tuple[str, int, int, int]
@@ -141,7 +149,7 @@ class XlsxAdapter:
                     units.append(
                         TextUnit(
                             uid=uid,
-                            text=cell.value,
+                            text=cell_text(cell),
                             address=(
                                 f"sheet {sheet.title}, row {row_number}, column "
                                 f"{name or cell.column_letter}"
@@ -181,19 +189,44 @@ class XlsxAdapter:
 
 
 def _is_scannable(cell: Any) -> bool:
-    """Whether this cell's value is text we may rewrite.
+    """Whether this cell's displayed value is worth reading.
 
-    Two separate refusals. A formula cell's `.value` is its formula source, so
-    splicing a mask into it writes `=CONCATENATE(<SSN>,...)` and Excel then
-    refuses to open the file. And a non-string cell is not ours to retype:
-    turning the number 1000 into the string "1000" changes every formula that
-    reads it.
+    Formulas are excluded because a formula cell's `.value` is its source, and
+    splicing a mask into it writes `=CONCATENATE(<SSN>,...)`, which Excel then
+    refuses to open. Error cells (`#REF!`) are not data. Everything else is
+    scanned — a nine-digit SSN arrives as a *number* far more often than as
+    text, and a detector that cannot see it is a detector that misses the
+    common case.
     """
-    if cell.data_type == FORMULA_TYPE:
+    if cell.data_type in (FORMULA_TYPE, ERROR_TYPE):
         return False
-    if cell.data_type != STRING_TYPE:
-        return False
-    return isinstance(cell.value, str) and bool(cell.value)
+    return bool(cell_text(cell))
+
+
+def cell_text(cell: Any) -> str:
+    """A cell's value as the text a reader would see.
+
+    Booleans are excluded rather than rendered: `TRUE` carries nothing, and
+    scanning it only invites a false positive on a column called `name`.
+
+    A midnight datetime is rendered as a bare date, because that is what the
+    cell shows and what a date recognizer can read. `str()` on it would append
+    `00:00:00`, which no date pattern matches — a date of birth would then be
+    invisible for the sake of a time nobody entered.
+    """
+    value = cell.value
+    if isinstance(value, str):
+        return value
+    if value is None or isinstance(value, bool):
+        return ""
+    if isinstance(value, datetime):
+        return (
+            value.date().isoformat()
+            if (value.hour, value.minute, value.second, value.microsecond)
+            == (0, 0, 0, 0)
+            else value.isoformat(sep=" ")
+        )
+    return str(value)
 
 
 def _header_name(cell: Any) -> str:

@@ -602,3 +602,31 @@ The runtime dependency set stays exactly `onnxruntime`, `tokenizers`, `numpy`.
 Every optional module is imported inside the function that uses it, and
 `tests/unit/test_runtime_dependencies.py` parses every source file to prove
 none of them is imported at module scope.
+
+## Cell types are not a hiding place
+
+Nine digits typed into a spreadsheet become a **number**, not text. An SSN or
+account number exported to Excel therefore arrives as a numeric cell far more
+often than as a string one, and an adapter that scans only strings misses the
+common case — silently, and systematically.
+
+So every cell is scanned by its displayed value: numbers, dates and text alike.
+Formulas are excluded (splicing a mask into `=CONCATENATE(...)` produces a file
+Excel refuses to open) and so are error cells and booleans.
+
+Rewriting is where the cost is. A redacted number becomes a string, which
+changes what a formula reading it sees — and that price is paid **only where
+there is a finding**. A cell with nothing in it keeps its type, its value and
+its number format exactly, which is what the fidelity tests assert.
+
+Precision comes from the same place it does for text: the column header. An
+SSN-shaped value under `ssn` is redacted; the identical digits under `qty` are
+left alone and stay numeric.
+
+> **Known gap — the columnar formats.** parquet, orc and avro still scan string
+> columns only. The same nine digits in an `int64` column under an `ssn` header
+> are **not** detected. Closing it collides with schema preservation: a mask is
+> not an `int64`, so a finding in a numeric column means either changing the
+> column's type or nulling the value, and both are choices a caller should make
+> rather than discover. Pinned by a strict `xfail` in
+> `tests/integration/test_columnar_numeric_gap.py`.
