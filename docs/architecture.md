@@ -3,7 +3,7 @@
 ## Pipeline
 
 ```
-text ──> normalize ──> views {std, deobf}
+text ──> normalize ──> views {std, dictation, deobf}
               │
               ├──> pattern recognizers (main thread)  ──┐
               │                                          ├──> threshold filter
@@ -33,7 +33,7 @@ CPython's `re` holds the GIL, so threading it buys nothing.
 | `catalog/` | 85-SDE registry: dataclass model, literal data, validated lookup |
 | `config.py` | `RedactorConfig` — frozen, validated, picklable |
 | `cores.py` | `CoreBudget` — resolves `cores` into every parallel stage |
-| `normalize/` | `NormalizedText` with exact char-offset mapping; confusables; de-obfuscation view |
+| `normalize/` | `NormalizedText` with exact char-offset mapping; confusables; de-obfuscation and dictation views |
 | `recognizers/` | `PatternRecognizer` core, validators, context enhancement, global recognizers |
 | `recognizers/base.py` | `ScanInput` (views + `AmbientContext`) — what a recognizer scans |
 | `regions/us/` | US-specific recognizers (SSN, NANP phone, ABA, DL, passport, tax, address) |
@@ -53,9 +53,18 @@ redaction splices the **original** string. Invariants (property-tested):
 
 - `len(to_orig_start) == len(text)`; both arrays monotonic; O(1) lookup.
 - ASCII input takes a vectorized identity fast path (`np.arange`).
-- The de-obfuscation view (`(at)`→`@`) is derived FROM the standard view and
-  composes its mapping through it, so `john (at) gmail (dot) com` redacts the
-  full original phrase.
+- Derived views compose their mapping through the one they came from, so
+  `john (at) gmail (dot) com` redacts the full original phrase. The chain is
+  `std → dictation → deobf`: de-obfuscation is derived from the **dictation**
+  view, not from the standard one, because `e-l-e-a-n-o-r dot v-a-n-c-e at
+  example dot c-o-m` is only an address once both rewrites have run.
+- A rewrite that matched nothing returns the view it was handed, by identity.
+  `_build_views` tests `is` and omits the view entirely, which is what makes
+  every derived view provably inert on text that lacks its construct.
+- A derived character may map to a span **wider** than one original character,
+  so `to_orig_end == to_orig_start + 1` holds for `normalize()` but *not* after
+  a rewrite. Coverage — monotonic, in bounds, `end > start` — is the invariant
+  redaction actually rides on.
 
 Digit obfuscation (`1 2 3 - 4 5`, `O`/`0`, `l`/`1`) is handled inside
 recognizer patterns (separator-tolerant digit atoms whose validators strip
@@ -80,6 +89,33 @@ a global normalizer rewrite. Two reasons, both load-bearing:
    `12345`) and manufacture digit-runs before any validator sees them. The
    aggressive letter map (`B S G Z q`) is therefore excluded from the global
    `CONFUSABLES` table and lives only inside checksum/context-gated patterns.
+
+### How the dictation view does not contradict this
+
+The dictation view *does* delete separators, so it is worth being exact about
+why it is not the rewrite this section rejects. Both objections are about a
+**global, replacing** rewrite; the dictation view is neither.
+
+- It is **additive, not replacing.** The standard view is still scanned, and
+  `PatternRecognizer` de-duplicates the overlap by original span. So no
+  downstream consumer is forced onto a different string — every recognizer that
+  reads the dictation view reads `std` too, and a construction-time invariant
+  enforces it. Offsets are not new code either: it uses `NormalizedText.derive`,
+  the same mechanism the de-obfuscation view has always used.
+- The **ML tokenizer never sees it.** GLiNER runs on `std` only. A rewritten
+  view re-cuts the document into different windows, and a span's score depends
+  on the window it was cut into (`docs/performance.md`).
+- It is **not the rule described.** "Delete separators between digits" would
+  indeed glue `"paid 12, owe 345"`. The dictation rule refuses that string three
+  times over: the groups are two digits, not three; the run contains no dot; and
+  a comma is not in its separator class. It fires only on a run of 4+ dot-bearing
+  characters between two 3-digit groups, which `SEP_RUN` cannot already cross.
+
+The general principle is unchanged and worth keeping: **precision comes from the
+validator, and a widened net is only safe where one exists.** That is why the
+dictation view is read by exactly the checksum-gated numeric recognizers
+(`SDE_01`, `SDE_03`, `SDE_02` routing) and by nothing else. See
+`docs/recognizers.md`.
 
 The ASCII fast path in `normalize()` is intentionally left in place: all
 ASCII messiness (spaces, tabs, `!`, `..`, and the OCR letters `O l I B S G Z

@@ -125,6 +125,14 @@ class RedactorConfig:
     :mod:`amex_pii_redactor.propagate` for the guards.
     """
     deobfuscate: bool = True
+    dictation: bool = True
+    """Detect over a view that undoes how people read data aloud.
+
+    Spelled-out letter runs (`e-l-e-a-n-o-r`) collapse before the recognizers
+    see them. The de-obfuscation view is derived from this one, so a dictated
+    address reaches the email grammar only when both are on. See
+    :mod:`amex_pii_redactor.normalize.dictation`.
+    """
     model_cache_dir: str | None = None
     saturation: int | None = None
     """Concurrent-inference ceiling; ``None`` uses the measured default."""

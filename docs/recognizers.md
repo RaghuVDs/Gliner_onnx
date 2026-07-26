@@ -165,6 +165,118 @@ corpora in `tests/fixtures/`. Override any of them via
 - Zero-width / bidi control stripping
 - Curly quotes, dash variants, middle-dot → ASCII
 - Email obfuscation view: `(at)`/`[at]`/` at ` → `@`, `(dot)`/` dot ` → `.`
+- Dictation view: spelled-out letter runs (`e-l-e-a-n-o-r` → `eleanor`) and
+  interrupted digit groups (`3782... 822463... 10005`)
+
+## The dictation view
+
+Call transcripts and dictated records spell things out, and a value spelled
+letter by letter matches no grammar written for typed text. `normalize/
+dictation.py` derives a view through `NormalizedText.derive`, the same
+mechanism the de-obfuscation view uses, so findings keep original-text offsets
+and a collapsed run redacts in full.
+
+**The views chain.** De-obfuscation is derived from the dictation view rather
+than from the standard one, because the two constructs arrive in the same
+breath and each leaves the other's input unreadable:
+
+```
+e-l-e-a-n-o-r dot v-a-n-c-e at example dot c-o-m   (original)
+eleanor dot vance at example dot com               (dictation view)
+eleanor.vance@example.com                          (de-obfuscated view)
+```
+
+Neither view reaches that address alone. `SDE_45` reads all three, because a
+spelled-out-but-not-obfuscated address (`e l e a n o r@example.com`) builds no
+de-obfuscated view at all.
+
+### What collapses, and what deliberately does not
+
+A run of **three or more** single letters joined by one `-`, `.` or space.
+Three is the threshold because two single letters is every hyphenated word in
+the language:
+
+| collapses | left alone | why |
+|---|---|---|
+| `e-l-e-a-n-o-r` | `e-mail`, `X-Ray`, `T-Mobile` | second token is a word |
+| `V-A-N-C-E` | `Coca-Cola`, `Mendez-Ortiz` | both tokens are words |
+| `E L E A N O R` | `A-1`, `F-16`, `3-D`, `U-2` | not two letters |
+| `e.l.e.a.n.o.r` | `DL-83920194-OR` | two-letter tokens, digits between |
+| `a-b-c` | `a-b`, `A-B` | a run of two is not a run |
+| | `1-2-3`, `a-1-b` | a digit breaks the run |
+
+Two rules beyond the three-letter minimum, and each is a measured over-collapse
+rather than a precaution:
+
+- **The third letter must itself be lone.** Counting any letter made the `d` of
+  `and` the third member of a run, so `and a T-Mobile` collapsed to
+  `and aT-Mobile` — two ordinary words and a brand, rewritten because one
+  article stood between them.
+- **An apostrophe glues.** Without that, the `s` of a possessive reads as a lone
+  letter and `That's E-L-E-A-N-O-R` collapsed to `That'sELEANOR`, swallowing the
+  word in front of the run. `O'Rourke` is the same shape from the other side.
+
+Deliberately **not** handled:
+
+- **A two-character separator**, e.g. `E. L. E. A. N. O. R.` The lookarounds
+  that decide whether a separator sits inside a run must be fixed-width. Pinned
+  as a known gap, not left to be discovered.
+- **A spelled name with no label and no address around it** —
+  `That's E-L-E-A-N-O-R... Vance`. The view collapses it to `ELEANOR`, but
+  `SDE_55`'s pattern arm needs an explicit field label and the ML path
+  deliberately runs on the standard view only: feeding a rewritten view to
+  GLiNER re-cuts the document into different windows, and a span's score depends
+  on the window it was cut into (`docs/performance.md`). Recovering this name
+  means giving the model a second pass over different text, which is the change
+  that has already been rejected three times.
+
+### Interrupted digit groups, and why not in `SEP_RUN`
+
+`3782... 822463... 10005` is a card number a speaker paused inside. `SEP_RUN`
+already tolerates `.` but caps a run at three characters, and `"... "` is four.
+
+**Widening the separator class is what caused an earlier leak**, and it is worth
+being precise about the shape of it, because it is not the failure one expects.
+A greedy run crossed `". logged"`, built an over-long candidate, and failed
+Luhn — and a regex that matches and then fails its validator is not free:
+`finditer` resumes past it, so the inflated candidate *deleted* the valid PAN
+inside it. The symptom was false **negatives**, not false positives. Recall got
+worse.
+
+A view cannot do that, and the reason is structural rather than careful: the
+standard view is scanned as well, so every span found before is still found at
+the same score, and `PatternRecognizer` de-duplicates the overlap by original
+span. A rewritten view can only ever *add* candidates. It is the same argument
+as the two-pattern edge tolerance above, and a test asserts the subset relation
+over all ten corpora. `card 4111111111111111. Logged 1111 at 14:32` is pinned
+directly.
+
+The rule collapses a run to a single space — inside `SEP_RUN`, so the existing
+candidate grammar crosses it unchanged — under three conditions, each of which
+is a false positive that would otherwise be invited:
+
+| condition | rejects |
+|---|---|
+| four or more characters | `3782...822463` — already handled by `SEP_RUN` |
+| a dot in the run | `1234    5678` — column alignment, not a pause |
+| three digits either side | `14:32... 5551234` a clock, `1.2.3... 456` a version |
+
+Newlines are excluded deliberately: a line break between two numbers says they
+are different numbers, which is the opposite of a pause. The `…` character needs
+no rule of its own — NFKC has already expanded it to `...` in the standard view.
+
+**Only the checksum-gated recognizers read this view**: `SDE_01`/`SDE_03` (Luhn
++ IIN + exact length) and `SDE_02` routing (ABA weighted mod-10). That is the
+same condition as aggressive OCR letters and edge tolerance, and for the same
+reason — a rewritten view widens the net, and only a checksum closes it tightly
+enough to pay for it. SSN, phone, EIN/ITIN and the bank-account shapes keep the
+standard view alone; their gates reject far less of what a wider net collects,
+and nothing has yet asked for the recall.
+
+Every rule only ever **removes or shortens a separator**; none invents a
+character. That bounds the damage a wrong rewrite can do — gluing two values
+together produces a candidate the validators reject, but no rewrite can
+manufacture the digits or the `@` that an entity is made of.
 
 ## OCR letter↔digit tolerance (transcript / scanned text)
 

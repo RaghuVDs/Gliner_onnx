@@ -3,7 +3,12 @@ from __future__ import annotations
 
 import re
 
-from ...recognizers.base import PatternDef, PatternRecognizer
+from ...recognizers.base import (
+    DICTATION_VIEW,
+    STD_VIEW,
+    PatternDef,
+    PatternRecognizer,
+)
 from ...recognizers.charset import (
     DIGIT_CONS,
     SEP_RUN,
@@ -77,6 +82,10 @@ class RoutingNumberRecognizer(PatternRecognizer):
             ),
             context_boost=0.50,
             ocr_aggressive=True,
+            # Also scans the dictation view, which rejoins a routing number the
+            # speaker paused inside. Checksum-gated, which is the condition for
+            # reading a rewritten view at all -- see payment_card._NUMERIC_VIEWS.
+            views=(STD_VIEW, DICTATION_VIEW),
         )
 
     def validate(self, match: re.Match[str]) -> bool | float:

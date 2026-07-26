@@ -30,7 +30,7 @@ import pytest
 
 from amex_pii_redactor import RedactorConfig
 from amex_pii_redactor.engine import Redactor
-from amex_pii_redactor.normalize import normalize
+from amex_pii_redactor.normalize import deobfuscate, dictate, normalize
 from amex_pii_redactor.normalize.confusables import CONFUSABLES, STRIP_CHARS
 from amex_pii_redactor.normalize.normalizer import _normalize_char
 
@@ -115,6 +115,13 @@ ASCII_BITS = [
     "SSN 123-45-6789", "card 3782 822463 10005", "j@example.com",
     "routing 021000021", " ", "\n", "abc", "0", "-", ".", "Case note: ",
     "accountNumber", "cvv 419", "192.168.1.77",
+    # Dictated forms. The dictation view deletes separators, so these are the
+    # fragments that make the offset map non-identity in a *second* way -- a
+    # rewrite of a rewrite -- and they have to be fuzzed against the same
+    # invariants as the ligatures and the zero-width drops.
+    "e-l-e-a-n-o-r", "V-A-N-C-E", "e l e a n o r", "a-b-c",
+    "Coca-Cola", "T-Mobile", "e-mail", "That's ",
+    " dot ", " at ", "example",
 ]
 ALPHABET = (
     ZERO_WIDTH + LIGATURES + HOMOGLYPHS + FULLWIDTH + COMBINING + ACCENTED
@@ -177,6 +184,48 @@ def test_offset_map_invariants_hold_on_every_fuzz_case():
             assert n.text[i] in _normalize_char(source) or source.isascii(), (
                 f"{n.text[i]!r} at {i} does not come from {source!r} in {text!r}"
             )
+
+
+def test_derived_view_offset_invariants_hold_on_every_fuzz_case():
+    """The same invariants for the *rewritten* views, which are weaker in one
+    specific way: a derived character may map to a span WIDER than one original
+    character, because ``derive`` points every character of a replacement at the
+    whole match it came from. ``to_orig_end == to_orig_start + 1`` is therefore
+    the one assertion above that must NOT be carried over -- asserting it would
+    be asserting that no rewrite ever collapsed anything.
+
+    What has to hold instead is coverage: the map stays monotonic and in bounds,
+    so a finding's span still contains every original character that produced
+    it. That is the property redaction rides on, and the dictation view is the
+    first thing in the codebase to exercise it with a multi-character match.
+    """
+    for text in CASES:
+        std = normalize(text)
+        for view in (dictate(std), deobfuscate(dictate(std))):
+            length = len(view.text)
+            assert len(view.to_orig_start) == length, repr(text)
+            assert len(view.to_orig_end) == length, repr(text)
+            if not length:
+                continue
+            starts, ends = view.to_orig_start, view.to_orig_end
+            assert np.all(np.diff(starts) >= 0), f"starts not monotonic: {text!r}"
+            assert np.all(np.diff(ends) >= 0), f"ends not monotonic: {text!r}"
+            assert np.all(ends > starts), f"empty source span: {text!r}"
+            assert starts[0] >= 0 and ends[-1] <= len(text), repr(text)
+            # And the public accessor agrees with the arrays it reads.
+            assert view.to_original(0, length) == (int(starts[0]), int(ends[-1]))
+
+
+def test_a_collapsed_run_maps_back_to_all_of_its_source():
+    """The direction that would leak if it were wrong: too little, not too much.
+
+    A finding over `eleanor` must cover every character of `e-l-e-a-n-o-r`.
+    """
+    text = "mail e-l-e-a-n-o-r@example.com now"
+    view = dictate(normalize(text))
+    i = view.text.index("eleanor")
+    assert view.to_original(i, i + 7) == (5, 18)
+    assert text[5:18] == "e-l-e-a-n-o-r"
 
 
 def test_the_equal_length_shortcut_is_unsafe_and_is_not_used():
