@@ -291,6 +291,13 @@ def messy_docs() -> list[dict]:
 
 # Digit -> canonical OCR letter lookalike (the aggressive map, reversed).
 OCR_SUBST = {"0": "O", "1": "l", "2": "Z", "5": "S", "6": "G", "8": "B", "9": "q"}
+#: Digits a scanner reads as *other digits*. Unlike the lookalike letters above,
+#: nothing in the text marks these as damaged: `5589...` is a perfectly well
+#: formed number that simply is not the one on the page. They are therefore
+#: unrecoverable by construction -- the checksum that makes these recognizers
+#: safe is exactly what rejects them -- and `corpus_ocr_digit.jsonl` exists to
+#: measure where that boundary sits rather than to be driven to 1.000.
+DIGIT_CONFUSION = {"3": "8", "8": "3", "5": "6", "6": "5", "1": "7", "7": "1"}
 # Messy inter-group separators an OCR / transcript pipeline emits.
 OCR_SEPS = ["!", "..", "\t", " ", "-"]
 
@@ -340,6 +347,23 @@ def ocr_corrupt(text: str, entities: list[dict], *, protect_edges: bool = True) 
         for e in entities
     ]
     return {"text": "".join(new_chars), "entities": new_entities}
+
+
+def digit_confuse(doc: dict, rate: float) -> dict:
+    """Misread digits as other digits, leaving offsets and length untouched."""
+    text = doc["text"]
+    out = [
+        DIGIT_CONFUSION[ch]
+        if ch in DIGIT_CONFUSION and rng.random() < rate
+        else ch
+        for ch in text
+    ]
+    return {"text": "".join(out), "entities": doc["entities"]}
+
+
+def ocr_digit_docs(n: int = 90, rate: float = 0.08) -> list[dict]:
+    """OCR documents whose damage a checksum cannot see through."""
+    return [digit_confuse(d, rate) for d in ocr_docs(n, protect_edges=True)]
 
 
 def ocr_docs(n: int = 70, *, protect_edges: bool = True) -> list[dict]:
@@ -1360,6 +1384,10 @@ def main() -> None:
     _write("corpus_ocr_hard.jsonl", ocr_docs(90, protect_edges=False))
     _write("corpus_ml_coverage.jsonl", ml_coverage_docs())
     _write("corpus_multiwindow.jsonl", multiwindow_docs())
+    # Generated last, and only last: every corpus above draws from the same
+    # seeded RNG, so inserting a new one earlier silently rewrites all of them
+    # and invalidates the numbers already published against them.
+    _write("corpus_ocr_digit.jsonl", ocr_digit_docs())
 
 
 if __name__ == "__main__":

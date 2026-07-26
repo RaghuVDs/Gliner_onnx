@@ -266,3 +266,37 @@ no candidate is checksum-validated twice.
 Redaction always splices the **original** text — separators/lookalikes are
 matched, never deleted (offsets stay exact); canonicalization to digits
 happens only inside the validator.
+
+## What OCR tolerance can and cannot recover
+
+Two failure modes, and only one of them is reachable.
+
+**Lookalike letters are solved.** A `0` read as `O`, a `1` as `l`, a `5` as `S`
+— these leave a trace, because a letter inside a digit run is visibly damage.
+After edge tolerance landed, `corpus_ocr_hard` moved from recall 0.778 to
+**1.000**, and raising the corruption rate does not bring it back down: a burst
+model that corrupts every eligible character still measures 0.978. That corpus
+is now a regression lock rather than a gradient.
+
+**Digit-to-digit confusion is not recoverable, by construction.** A `3` read as
+an `8`, a `5` as a `6`: `5589736149465062` is a perfectly well formed card
+number that simply is not the one on the page. Nothing in the text says it was
+damaged.
+
+The checksum is what lets these recognizers cast a wide net safely — and the
+same checksum is what rejects a number whose digits changed. `corpus_ocr_digit`
+measures where that boundary sits, and the result follows the validator exactly:
+
+| SDE | recall | what validates it |
+|---|---:|---|
+| SDE_03 other PAN | 0.444 | Luhn |
+| SDE_01 Amex | 0.500 | Luhn |
+| SDE_02 routing | 0.714 | ABA weighted checksum |
+| SDE_82 phone | 0.933 | area/exchange range rules |
+| SDE_11 SSN | 1.000 | allocation rules, no digit checksum |
+| SDE_81 tax id | 1.000 | prefix rules, no digit checksum |
+
+Driving that corpus to 1.000 would mean removing the validators, trading a
+recall gap for a precision collapse. It is floored at 0.65 recall / 0.95
+precision so it can move, and so that a *rise* without a corresponding
+validator change gets looked at rather than celebrated.

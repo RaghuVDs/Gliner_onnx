@@ -169,6 +169,49 @@ def test_negatives_produce_almost_no_findings(pattern_redactor):
     assert total.fp == 0, f"{total.fp} findings on {len(docs)} negative documents"
 
 
+def test_ocr_digit_confusion_floor(pattern_redactor):
+    """OCR damage a checksum cannot see through.
+
+    `corpus_ocr_hard` reads 1.000 now, so it is a regression lock rather than a
+    gradient — something still has to show where the detectors actually break.
+    This corpus misreads digits as *other digits* (3<->8, 5<->6, 1<->7), which
+    is the one OCR failure mode that leaves no trace: `5589...` is a perfectly
+    well formed number that simply is not the one on the page.
+
+    It is unrecoverable **by construction**, and that is the point. The checksum
+    is what lets these recognizers cast a wide net safely; the same checksum
+    rejects a number whose digits were changed. Driving this corpus to 1.000
+    would mean removing the validator, which trades a recall gap for a
+    precision collapse.
+
+    Measured 2026-07-25 at an 8% per-digit rate: P 0.985, R 0.722 (65 tp / 1 fp
+    / 25 fn on 90 gold). The split is the interesting part, and it follows the
+    validator exactly:
+
+        SDE_03 other PAN   0.444    Luhn
+        SDE_01 Amex        0.500    Luhn
+        SDE_02 routing     0.714    ABA weighted checksum
+        SDE_82 phone       0.933    range rules only
+        SDE_11 SSN         1.000    allocation rules, no digit checksum
+        SDE_81 tax id      1.000    prefix rules, no digit checksum
+
+    A drop here means the recognizers got narrower; a *rise* without a
+    corresponding validator change means one got looser and precision should be
+    checked before celebrating.
+    """
+    tallies = score_docs(pattern_redactor, load("corpus_ocr_digit.jsonl"), "exact")
+    total = aggregate(tallies)
+    assert total.precision >= 0.95, f"digit-OCR precision {total.precision:.3f} < 0.95"
+    assert total.recall >= 0.65, f"digit-OCR recall {total.recall:.3f} < 0.65"
+    # The SDEs with no digit-level checksum must not degrade at all.
+    for sde in ("SDE_11", "SDE_81"):
+        if sde in tallies:
+            assert tallies[sde].recall >= 0.95, (
+                f"{sde} has no digit checksum and should be unaffected: "
+                f"{tallies[sde].recall:.3f}"
+            )
+
+
 def test_ocr_hard_recall_floor(pattern_redactor):
     """OCR corruption with the entity edges left unprotected.
 
