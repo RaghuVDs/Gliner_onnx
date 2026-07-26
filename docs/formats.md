@@ -25,15 +25,44 @@ with Redactor() as r:
 | `xml` | `.xml` | semantic | no | — |
 | `html` | `.html` `.htm` `.xhtml` | byte-exact | no | — |
 | `yaml` | `.yaml` `.yml` | semantic | yes (per document) | `yaml` |
-| `xlsx` | `.xlsx` `.xlsm` | — | — | `xlsx` |
+| `xlsx` | `.xlsx` `.xlsm` | semantic | no | `xlsx` |
 | `xls` | `.xls` | — | — | `xls` |
 | `parquet` | `.parquet` | — | — | `arrow` |
 | `orc` | `.orc` | — | — | `arrow` |
 | `avro` | `.avro` | — | — | `avro` |
 
-The last five are declared but not implemented here. They are declared anyway so
+The last four are declared but not implemented here. They are declared anyway so
 that handing over a `.parquet` says *"install the arrow extra"* rather than
 *"unknown format"*.
+
+### Binary formats
+
+`xlsx` and the other container formats are **binary**: the spec says so, and
+three things follow from that flag.
+
+- The output goes to a **bytes sink**, with the same temp-file-then-`os.replace`
+  guarantee. Half a zip is not a spreadsheet missing some rows; it is a file no
+  reader will open.
+- **No encoding is probed.** A workbook has no document encoding to detect — the
+  text inside it is decoded by the format's own reader, to its own rules — so
+  probing one answers "undecodable" to a question nobody asked. The result
+  reports `encoding="binary"` rather than a plausible-looking `"utf-8"`.
+- **No newline policy is applied.** Translating line endings across a zip would
+  rewrite `0x0d` bytes inside compressed data.
+
+The redacted document comes back as `result.redacted_bytes`;
+`result.redacted_text` is `None`. They are separate attributes so that a caller
+reaching for the text of a binary format gets nothing rather than a decoded
+approximation that looks like it worked.
+
+**Compressed containers get an expansion cap** before their reader is allowed
+near them (`limits.max_archive_expansion`, default 200). It is read from the
+archive *directory*, so a 42 KB zip that declares 4.5 PB is refused without a
+byte being decompressed. The cap is much looser than the entity-expansion cap of
+10 because it guards a different thing: OOXML is XML in a zip and deflates
+20-50x as a matter of course, while a bomb is three orders of magnitude past
+this. The absolute `max_bytes` bound applies to the expanded total as well,
+because a modest ratio is still a bomb if the file is large enough.
 
 A declared format can therefore fail in **two** ways, and they are different
 errors on purpose:
@@ -278,6 +307,37 @@ scanned. And a **duplicate key** is a `MalformedDocumentError`: PyYAML keeps the
 last one and drops the rest in silence, so redacting such a file would delete
 data as well as secrets. A `<<` merge that an explicit key overrides is not a
 duplicate and is not refused.
+
+### `xlsx` / `xlsm`
+
+One unit per non-empty **string** cell, one group per row. The header row names
+its column and **the sheet name is context too** — a tab called `Routing
+Numbers` says what its column holds when the header only says `value`.
+
+**Formula cells are skipped.** `cell.value` on a formula cell hands back the
+formula *source* as an ordinary `str`, so the naive loop splices a mask into
+`=CONCATENATE(...)` and produces a workbook Excel refuses to open. They are
+skipped by openpyxl's `data_type`, not by "starts with `=`": a user can type
+`=not a formula` into a text cell and that is data.
+
+**Non-string cells are left exactly as found.** A cell holding the integer 1000
+is not a cell holding `"1000"`, and retyping one into the other changes what
+every formula, pivot and downstream import sees. That does mean an account
+number stored as a *number* is not scanned — it is not in the clear as text
+either, and the alternative corrupts the workbook.
+
+Fidelity is semantic: same sheets in the same order, same dimensions, same
+non-string values, same number formats, merged ranges and column widths.
+openpyxl is what reproduces the workbook, so what it does not carry over —
+charts, images, pivot caches — is not carried over here. The workbook is
+**materialized**, and that is a deliberate trade: openpyxl's `read_only`
+workbook cannot be written back at all, and its `write_only` workbook cannot
+carry a cell's number format, so a date column would return as five-digit
+serial numbers. `limits.max_bytes` and the archive-expansion cap are what bound
+memory instead.
+
+`.xlsm` is loaded with `keep_vba=True`, so a macro workbook is not silently
+demoted to one without macros.
 
 ### `xml`
 

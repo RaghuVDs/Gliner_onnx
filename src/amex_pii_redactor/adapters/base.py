@@ -23,7 +23,7 @@ import io
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, TextIO
+from typing import IO, TYPE_CHECKING, Protocol, TextIO
 
 from ..errors import DecodeError
 from .io.encoding import decode_bytes, probe_encoding
@@ -37,6 +37,13 @@ if TYPE_CHECKING:
 #: enough for a CSV dialect sniff and an HTML `<head>`, small enough that a
 #: 40 GB file costs nothing to reject.
 HEAD_BYTES = 65_536
+
+#: The ``encoding`` a binary container reports. A spreadsheet or a Parquet file
+#: has no document encoding to detect — the text inside it is decoded by the
+#: format's own reader, to its own rules — so probing one answers
+#: "undecodable" to a question that was never asked. Named rather than left as
+#: ``"utf-8"`` so a report cannot be read as claiming a detection happened.
+BINARY_ENCODING = "binary"
 
 
 class Fidelity(str, enum.Enum):
@@ -135,7 +142,12 @@ class Source:
 
     @classmethod
     def from_path(
-        cls, path: str | Path, *, encoding: str | None = None, limits=None
+        cls,
+        path: str | Path,
+        *,
+        encoding: str | None = None,
+        limits=None,
+        binary: bool = False,
     ) -> Source:
         p = Path(path)
         size = p.stat().st_size
@@ -147,7 +159,11 @@ class Source:
             origin=str(p),
             head=head,
             size=size,
-            encoding=probe_encoding(head, origin=str(p), encoding=encoding),
+            encoding=(
+                BINARY_ENCODING
+                if binary
+                else probe_encoding(head, origin=str(p), encoding=encoding)
+            ),
             path=p,
         )
 
@@ -160,9 +176,18 @@ class Source:
         encoding: str | None = None,
         errors: str = "strict",
         limits=None,
+        binary: bool = False,
     ) -> Source:
         if limits is not None:
             check_size(len(data), limits, origin=origin)
+        if binary:
+            return cls(
+                origin=origin,
+                head=data[:HEAD_BYTES],
+                size=len(data),
+                encoding=BINARY_ENCODING,
+                data=data,
+            )
         decoded = decode_bytes(data, origin=origin, encoding=encoding, errors=errors)
         return cls(
             origin=origin,
@@ -171,6 +196,18 @@ class Source:
             encoding=decoded.encoding,
             data=data,
         )
+
+    def open_binary(self) -> IO[bytes]:
+        """The document's raw bytes as a seekable stream.
+
+        Binary formats read their own containers — a zip directory, a Parquet
+        footer — and every one of those readers seeks. An in-memory source is
+        wrapped rather than written to disk so the two cases behave alike.
+        """
+        if self.path is None:
+            assert self.data is not None
+            return io.BytesIO(self.data)
+        return open(self.path, "rb")
 
     def open_text(self, *, errors: str = "strict") -> TextIO:
         """A decoded, newline-untranslated stream over the whole document.

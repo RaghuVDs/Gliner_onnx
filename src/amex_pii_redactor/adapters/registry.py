@@ -21,7 +21,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ..errors import (
     AdapterUnavailableError,
@@ -33,8 +33,6 @@ from .base import Fidelity
 from .extras import EXTRAS, have
 
 if TYPE_CHECKING:
-    from typing import TextIO
-
     from .base import Adapter, Source
     from .options import RedactOptions
 
@@ -56,12 +54,16 @@ class AdapterSpec:
     """``"package.module:ClassName"``, imported on use and never before."""
     fidelity: Fidelity = Fidelity.SEMANTIC
     streaming: bool = False
+    binary: bool = False
+    """The document is a binary container, so it gets a bytes sink and no
+    encoding probe. Probing a zip archive for a text encoding answers
+    "undecodable" to a question nobody asked."""
 
     @property
     def installed(self) -> bool:
         return self.extra is None or have(self.modules)
 
-    def build(self, source: Source, out: TextIO, options: RedactOptions) -> Adapter:
+    def build(self, source: Source, out: Any, options: RedactOptions) -> Adapter:
         if not self.installed:
             assert self.extra is not None
             raise MissingExtraError(
@@ -203,6 +205,7 @@ SPECS: tuple[AdapterSpec, ...] = (
         extra="xlsx",
         modules=("openpyxl",),
         factory=f"{_PKG}.xlsx:XlsxAdapter",
+        binary=True,
     ),
     AdapterSpec(
         name="xls",

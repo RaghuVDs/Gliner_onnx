@@ -13,14 +13,20 @@ from __future__ import annotations
 
 import dataclasses
 from pathlib import Path
-from typing import TYPE_CHECKING, TextIO
+from typing import TYPE_CHECKING, Any, TextIO
 
 from . import registry
 from .base import HEAD_BYTES, Source
 from .driver import FileRedactionResult, drive
 from .io.limits import check_size
 from .io.newline import NewlinePolicy, NewlineWriter
-from .io.sink import AtomicTextSink, CollectingSink
+from .io.sink import (
+    AtomicBinarySink,
+    AtomicTextSink,
+    CollectingBytesSink,
+    CollectingSink,
+    Sink,
+)
 from .options import DEFAULT_OPTIONS, RedactOptions
 
 if TYPE_CHECKING:
@@ -48,20 +54,29 @@ def redact_path(
         media_type=media_type,
         trust_extension=options.trust_extension,
     )
-    source = Source.from_path(src, encoding=options.encoding, limits=options.limits)
+    source = Source.from_path(
+        src, encoding=options.encoding, limits=options.limits, binary=spec.binary
+    )
 
     collect = options.collect_output
     if collect is None:
         collect = output_path is None
-    collector = CollectingSink() if collect and output_path is None else None
-    sink = (
-        AtomicTextSink(output_path, encoding=source.encoding)
-        if output_path is not None
-        else (collector if collector is not None else CollectingSink())
-    )
+    make = CollectingBytesSink if spec.binary else CollectingSink
+    collector = make() if collect and output_path is None else None
+    sink: Sink
+    if output_path is not None:
+        sink = (
+            AtomicBinarySink(output_path)
+            if spec.binary
+            else AtomicTextSink(output_path, encoding=source.encoding)
+        )
+    else:
+        sink = collector if collector is not None else make()
 
     with sink as raw_out:
-        out = _wrap_newlines(raw_out, options.newline)
+        # A newline policy is a statement about text. Applying one to a zip
+        # would rewrite 0x0d bytes inside compressed data.
+        out = raw_out if spec.binary else _wrap_newlines(raw_out, options.newline)
         adapter = spec.build(source, out, options)
         result = drive(
             redactor,
@@ -74,17 +89,17 @@ def redact_path(
             out.close()
         document_length = getattr(adapter, "document_length", None)
 
-    text = collector.text if collector is not None else None
     return dataclasses.replace(
         result,
-        redacted_text=text,
+        redacted_text=getattr(collector, "text", None),
+        redacted_bytes=getattr(collector, "data", None),
         original_length=(
             document_length if document_length is not None else source.size
         ),
     )
 
 
-def _wrap_newlines(stream: TextIO, policy: NewlinePolicy) -> TextIO:
+def _wrap_newlines(stream: Any, policy: NewlinePolicy) -> TextIO:
     """Apply the output newline policy as bytes are written, not afterwards.
 
     PRESERVE returns the stream untouched — a byte-exact adapter must not have

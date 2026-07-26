@@ -31,14 +31,24 @@ from amex_pii_redactor.adapters.driver import (
 from amex_pii_redactor.adapters.extras import EXTRAS, find_module, have, require
 from amex_pii_redactor.adapters.fieldctx import blob, path
 from amex_pii_redactor.adapters.io.encoding import decode_bytes, probe_encoding, sniff_bom
-from amex_pii_redactor.adapters.io.limits import Limits, check_depth, check_size
+from amex_pii_redactor.adapters.io.limits import (
+    Limits,
+    check_archive,
+    check_depth,
+    check_size,
+)
 from amex_pii_redactor.adapters.io.newline import (
     NewlinePolicy,
     NewlineWriter,
     apply_newline,
     dominant_newline,
 )
-from amex_pii_redactor.adapters.io.sink import AtomicTextSink, CollectingSink
+from amex_pii_redactor.adapters.io.sink import (
+    AtomicBinarySink,
+    AtomicTextSink,
+    CollectingBytesSink,
+    CollectingSink,
+)
 from amex_pii_redactor.adapters.options import RedactOptions, ReportOptions
 from amex_pii_redactor.adapters.report import DIGEST_PREFIX, ReportBuilder
 from amex_pii_redactor.errors import (
@@ -423,6 +433,45 @@ def test_atomic_sink_writes_on_clean_exit(tmp_path):
     assert dst.read_text(encoding="utf-8") == "done"
 
 
+def test_atomic_binary_sink_replaces_only_on_success(tmp_path):
+    """Half a zip is not a spreadsheet with some rows missing — it is a file
+    no reader will open."""
+    dst = tmp_path / "out.xlsx"
+    dst.write_bytes(b"previous content")
+    with pytest.raises(RuntimeError), AtomicBinarySink(dst) as fh:
+        fh.write(b"PK\x03\x04half")
+        raise RuntimeError("boom")
+    assert dst.read_bytes() == b"previous content"
+    assert list(tmp_path.glob(".*tmp")) == []
+
+
+def test_atomic_binary_sink_writes_on_clean_exit(tmp_path):
+    dst = tmp_path / "sub" / "out.xlsx"
+    with AtomicBinarySink(dst) as fh:
+        fh.write(b"\x00\x01\x02")
+    assert dst.read_bytes() == b"\x00\x01\x02"
+
+
+def test_collecting_bytes_sink_publishes_only_on_clean_exit():
+    sink = CollectingBytesSink()
+    with sink as fh:
+        fh.write(b"\xff\xfe")
+    assert sink.data == b"\xff\xfe"
+
+    failed = CollectingBytesSink()
+    with pytest.raises(RuntimeError), failed as fh:
+        fh.write(b"partial")
+        raise RuntimeError("boom")
+    assert failed.data is None
+
+
+def test_the_two_collecting_sinks_do_not_share_an_attribute():
+    """`redact_path` reads `text` or `data` off whichever it built. If both
+    carried both, a binary format would hand back a plausible-looking string."""
+    assert not hasattr(CollectingBytesSink(), "text")
+    assert not hasattr(CollectingSink(), "data")
+
+
 def test_collecting_sink_publishes_only_on_clean_exit():
     sink = CollectingSink()
     with sink as fh:
@@ -447,6 +496,32 @@ def test_size_cap_raises_with_the_knob_to_raise():
 def test_depth_cap_raises():
     with pytest.raises(UnsafeDocumentError, match="max_depth"):
         check_depth(11, Limits(max_depth=10), origin="deep.json")
+
+
+def test_archive_cap_reads_the_directory_and_never_decompresses():
+    """A 42 KB zip claiming 4.5 PB is refused from its directory entries
+    alone — the sizes are declared there, so the bomb costs nothing to spot."""
+    limits = Limits()
+    check_archive([("sheet.xml", 1_000, 20_000)], limits, origin="ok.xlsx")
+    with pytest.raises(UnsafeDocumentError, match="max_archive_expansion"):
+        check_archive([("bomb.xml", 1_000, 10_000_000)], limits, origin="b.xlsx")
+
+
+def test_archive_cap_also_bounds_the_absolute_size():
+    """A modest ratio is still a bomb if the file is big enough."""
+    limits = Limits(max_bytes=1_000_000)
+    with pytest.raises(UnsafeDocumentError, match="max_bytes"):
+        check_archive([("big.xml", 500_000, 2_000_000)], limits, origin="b.xlsx")
+
+
+def test_the_archive_cap_is_looser_than_the_entity_cap_on_purpose():
+    """OOXML deflates 20-50x routinely; max_expansion=10 would refuse real
+    spreadsheets."""
+    assert Limits().max_archive_expansion > Limits().max_expansion * 10
+
+
+def test_an_empty_archive_is_not_a_division_by_zero():
+    check_archive([], Limits(), origin="empty.xlsx")
 
 
 def test_limits_reject_nonsense():
