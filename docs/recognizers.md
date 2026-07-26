@@ -146,7 +146,7 @@ discovered.
 | SDE_64 | mother's maiden name | 0.30 |
 | SDE_46 | emergency contact | 0.30 |
 | SDE_77 | social media profile | 0.30 |
-| SDE_85 | username | 0.30 |
+| SDE_85 | login name | 0.30 |
 | SDE_83 | travel record locator | 0.30 |
 
 Threshold guidance from the model card: 0.2 = high recall, 0.3 = production

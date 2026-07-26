@@ -31,7 +31,7 @@ ML_LABELS: dict[str, str] = {
     "mother's maiden name": "SDE_64",
     "emergency contact": "SDE_46",
     "social media profile": "SDE_77",
-    "username": "SDE_85",
+    "login name": "SDE_85",
     "travel record locator": "SDE_83",
 }
 
