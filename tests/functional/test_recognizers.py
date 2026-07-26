@@ -38,6 +38,7 @@ from amex_pii_redactor.regions.us import (
     ItinRecognizer,
     NanpPhoneRecognizer,
     PassportRecognizer,
+    PrefixedDriversLicenseRecognizer,
     RoutingNumberRecognizer,
     SsnPartialRecognizer,
     SsnRecognizer,
@@ -606,3 +607,45 @@ def test_insurance_policy_needs_a_letter_and_a_digit():
 def test_insurance_policy_scores_below_threshold_without_context():
     fs = run(InsurancePolicyRecognizer(), "policy number INS-POL-881920-A")
     assert fs and fs[0].score == pytest.approx(0.85)
+
+
+# ---------------- Prefixed driver's licence ----------------
+
+def test_prefixed_dl_needs_no_context():
+    """Both arms fire and both are above threshold; the longer wins later.
+
+    The suffix arm and the bare arm are separate patterns on purpose (see the
+    recognizer), so at this level there are two overlapping candidates. Overlap
+    resolution collapses them -- `test_engine_pattern_only` asserts that half.
+    """
+    fs = run(PrefixedDriversLicenseRecognizer(), "he read out DL-83920194-OR then")
+    by_len = sorted(fs, key=lambda f: f.end - f.start, reverse=True)
+    assert [f.score for f in by_len] == [pytest.approx(0.80), pytest.approx(0.70)]
+    assert (by_len[0].start, by_len[0].end) == (12, 26)
+
+
+def test_prefixed_dl_state_suffix_is_optional_but_the_hyphen_is_not():
+    """`DL66778899` is a Delta frequent-flyer number (SDE_68), which the
+    coverage corpus proved by losing three of them to an earlier draft."""
+    r = PrefixedDriversLicenseRecognizer()
+    assert spans(r, "x DL-83920194 y") == ["DL-83920194"]
+    assert spans(r, "x DL83920194 y") == []
+    assert spans(r, "x DL 83920194 y") == []
+
+
+def test_prefixed_dl_suffix_must_be_a_real_jurisdiction():
+    r = PrefixedDriversLicenseRecognizer()
+    assert "DL-83920194-OR" in spans(r, "x DL-83920194-OR y")
+    # ZZ is not a state, so only the shorter arm survives -- the digits are
+    # never lost to a rejected candidate.
+    assert spans(r, "x DL-83920194-ZZ y") == ["DL-83920194"]
+
+
+def test_prefixed_dl_prefix_must_begin_a_token():
+    r = PrefixedDriversLicenseRecognizer()
+    assert spans(r, "part MDL-83920194 here") == []
+    assert spans(r, "code DLX-83920194 here") == []
+
+
+def test_prefixed_dl_needs_at_least_five_digits():
+    assert spans(PrefixedDriversLicenseRecognizer(), "tag DL-2024 here") == []

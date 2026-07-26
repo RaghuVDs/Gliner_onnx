@@ -123,8 +123,8 @@ def test_coverage_corpus_floor(pattern_redactor):
     (599 tp / 80 fp / 13 fn on 612 gold). The five defects it exposed were then
     fixed -- generic identifier shapes matching ordinary English, four
     credential span bugs, and a CVV reaching inside an expiry date -- and it now
-    measures **675 tp, 0 fp, 0 fn** (612 before the IBAN, MAC and insurance
-    gold landed).
+    measures **693 tp, 0 fp, 0 fn** (612 before the IBAN, MAC, insurance and
+    prefixed-licence gold landed).
 
     The floor is set just under that rather than at the old margin, because a
     floor left at 0.90 would let every one of those defects come back

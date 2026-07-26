@@ -652,10 +652,21 @@ _POLICY_VALUES = (
     "POL-88192-04-B", "BCBS-4471902",
 )
 
+#: The `DL-` prefixed licence form, with and without a state suffix. The
+#: hyphen is always present -- see the recognizer for why `DL66778899` is a
+#: Delta frequent-flyer number and not a licence. Fixed and cycled for the same
+#: RNG reason as the lists above.
+_PREFIXED_DL_VALUES = (
+    "DL-83920194-OR", "DL-56473829-WA", "DL-90817263-TX", "DL-21436587-FL",
+    "DL-97531864-AZ", "DL-44556677-NY", "DL-83920194", "DL-66778899",
+    "DL-11223344-CA", "DL-55667788-IL",
+)
+
 gen_iban = _cycler(_IBAN_VALUES)
 gen_iban_shape = _cycler(_IBAN_SHAPE_VALUES)
 gen_mac = _cycler(_MAC_VALUES)
 gen_policy = _cycler(_POLICY_VALUES)
+gen_prefixed_dl = _cycler(_PREFIXED_DL_VALUES)
 
 
 # ------------------------------------------------------- coverage corpus
@@ -952,6 +963,15 @@ _COVERAGE_SPEC: list[CoverageSpec] = [
         "The insurer listed policy id {v} against the claim.",
         "policyholder record shows {v} as the active coverage.",
     ]),
+    ("SDE_05", gen_prefixed_dl, [
+        # No context word in four of the six: the `DL-` prefix is the evidence.
+        "He read out {v} and then confirmed the address.",
+        "Driver's license number {v} is also logged on the account.",
+        "The agent noted {v} against the verification step.",
+        "{v} was quoted back to the caller for confirmation.",
+        "License on file reads {v} and expires next spring.",
+        "Identification supplied was {v} at the branch counter.",
+    ]),
 ]
 
 
@@ -1132,6 +1152,11 @@ _STATIC_NEGATIVES = [
     "Policy number review is a mid-afternoon, follow-up-style task every week.",
     "Policy number effective 2026-07-24 and reviewed 2026-08-01 as usual here.",
     "Group number assignments are handled by benefits, not by the helpdesk now.",
+    # Prefixed driver's licence: too few digits, and `DL` inside a token.
+    "DL-2024 is the document library release tag for this quarter and beyond.",
+    "Model MDL-83920194 is the part listed on the maintenance order sheet.",
+    "Handling code DLX-83920194 routes to the overflow queue automatically.",
+    "The download link expired, so please request a fresh one again today.",
 ]
 
 

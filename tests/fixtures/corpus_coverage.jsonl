@@ -589,6 +589,24 @@
 {"text": "Certificate number AET-77213904 appears on the enrollment form.", "entities": [{"sde_id": "SDE_56", "start": 19, "end": 31}]}
 {"text": "The insurer listed policy id CIG-2026-88192-C against the claim.", "entities": [{"sde_id": "SDE_56", "start": 29, "end": 45}]}
 {"text": "policyholder record shows UHC0044719 as the active coverage.", "entities": [{"sde_id": "SDE_56", "start": 26, "end": 36}]}
+{"text": "He read out DL-83920194-OR and then confirmed the address.", "entities": [{"sde_id": "SDE_05", "start": 12, "end": 26}]}
+{"text": "Driver's license number DL-56473829-WA is also logged on the account.", "entities": [{"sde_id": "SDE_05", "start": 24, "end": 38}]}
+{"text": "The agent noted DL-90817263-TX against the verification step.", "entities": [{"sde_id": "SDE_05", "start": 16, "end": 30}]}
+{"text": "DL-21436587-FL was quoted back to the caller for confirmation.", "entities": [{"sde_id": "SDE_05", "start": 0, "end": 14}]}
+{"text": "License on file reads DL-97531864-AZ and expires next spring.", "entities": [{"sde_id": "SDE_05", "start": 22, "end": 36}]}
+{"text": "Identification supplied was DL-44556677-NY at the branch counter.", "entities": [{"sde_id": "SDE_05", "start": 28, "end": 42}]}
+{"text": "He read out DL-83920194 and then confirmed the address.", "entities": [{"sde_id": "SDE_05", "start": 12, "end": 23}]}
+{"text": "Driver's license number DL-66778899 is also logged on the account.", "entities": [{"sde_id": "SDE_05", "start": 24, "end": 35}]}
+{"text": "The agent noted DL-11223344-CA against the verification step.", "entities": [{"sde_id": "SDE_05", "start": 16, "end": 30}]}
+{"text": "DL-55667788-IL was quoted back to the caller for confirmation.", "entities": [{"sde_id": "SDE_05", "start": 0, "end": 14}]}
+{"text": "License on file reads DL-83920194-OR and expires next spring.", "entities": [{"sde_id": "SDE_05", "start": 22, "end": 36}]}
+{"text": "Identification supplied was DL-56473829-WA at the branch counter.", "entities": [{"sde_id": "SDE_05", "start": 28, "end": 42}]}
+{"text": "He read out DL-90817263-TX and then confirmed the address.", "entities": [{"sde_id": "SDE_05", "start": 12, "end": 26}]}
+{"text": "Driver's license number DL-21436587-FL is also logged on the account.", "entities": [{"sde_id": "SDE_05", "start": 24, "end": 38}]}
+{"text": "The agent noted DL-97531864-AZ against the verification step.", "entities": [{"sde_id": "SDE_05", "start": 16, "end": 30}]}
+{"text": "DL-44556677-NY was quoted back to the caller for confirmation.", "entities": [{"sde_id": "SDE_05", "start": 0, "end": 14}]}
+{"text": "License on file reads DL-83920194 and expires next spring.", "entities": [{"sde_id": "SDE_05", "start": 22, "end": 33}]}
+{"text": "Identification supplied was DL-66778899 at the branch counter.", "entities": [{"sde_id": "SDE_05", "start": 28, "end": 39}]}
 {"text": "Verified SSN 290-50-0866 for the member reachable on 513.737.2531.", "entities": [{"sde_id": "SDE_11", "start": 13, "end": 24}, {"sde_id": "SDE_82", "start": 53, "end": 65}]}
 {"text": "Card 4580634729826764 (exp 05/2027) was used at the merchant.", "entities": [{"sde_id": "SDE_03", "start": 5, "end": 21}, {"sde_id": "SDE_35", "start": 27, "end": 34}]}
 {"text": "Wire to routing number 088305691, checking account 788652736, same day.", "entities": [{"sde_id": "SDE_02", "start": 23, "end": 32}, {"sde_id": "SDE_02", "start": 51, "end": 60}]}

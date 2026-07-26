@@ -38,6 +38,10 @@
 {"text": "Policy number review is a mid-afternoon, follow-up-style task every week.", "entities": []}
 {"text": "Policy number effective 2026-07-24 and reviewed 2026-08-01 as usual here.", "entities": []}
 {"text": "Group number assignments are handled by benefits, not by the helpdesk now.", "entities": []}
+{"text": "DL-2024 is the document library release tag for this quarter and beyond.", "entities": []}
+{"text": "Model MDL-83920194 is the part listed on the maintenance order sheet.", "entities": []}
+{"text": "Handling code DLX-83920194 routes to the overflow queue automatically.", "entities": []}
+{"text": "The download link expired, so please request a fresh one again today.", "entities": []}
 {"text": "The card number the member read back, 4857118185838411, failed validation twice.", "entities": []}
 {"text": "Reference 4505054604312588 was logged for audit and rejected by the gateway.", "entities": []}
 {"text": "Routing 014569758 failed the checksum, so the wire was returned.", "entities": []}

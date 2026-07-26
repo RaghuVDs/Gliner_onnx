@@ -123,6 +123,7 @@ cost is the all-digit policy number, pinned as a known gap.
 | SDE_02 | IBAN | `CC` + 2 check digits + 11–30 alnum; grouped form too | ISO 3166 registry country, registry length, ISO 7064 MOD-97-10 | iban, wire, swift | 0.90 / +0.10 |
 | SDE_02 | IBAN shape | same compact shape, **context required** | ISO 3166-1 country code, and MOD-97 must *fail* | iban, international bank account | 0.45 / +0.40 |
 | SDE_05 | Driver's license | common state shapes, **context required** | — | driver's license, dl# | 0.40–0.50 / +0.40 |
+| SDE_05 | Driver's license (`DL-` prefixed) | `DL-` + 5–12 digits, optional `-ST`; **no context needed** | state suffix must be a USPS code | driver's license, dl# | 0.70–0.80 / +0.15 |
 | SDE_08 | Passport | 9 digits / letter+8, **context required** | — | passport | 0.40–0.50 / +0.45 |
 | SDE_06 | Green card | 3 letters+10 digits / A+8–9, **context required** | — | green card, uscis, a-number | 0.50–0.55 / +0.40 |
 | SDE_07 | National ID | generic id shape, **context required** | must contain a digit | national id, identity card | 0.45 / +0.40 |
@@ -227,6 +228,27 @@ hex letter, and an all-digit Cisco-notation MAC is the accepted, tested cost.
 `3C:22:FB:8A:11:04` moved out of the negatives corpus into the coverage corpus
 when this landed. It was a correct negative only because nothing detected MAC
 addresses; the string was always a real one.
+
+### The `DL-` prefix, and the hyphen that is a precision rule
+
+The state-shape driver's licence arm is context-required because `D2882096` is
+a part number as much as a licence. `DL-83920194-OR` is not ambiguous, so the
+prefixed arm scores above threshold on its own — which matters, because in
+`He read out DL-83920194-OR` there is no context word to find. Before this arm
+the model claimed those tokens and labelled them `USERNAME`.
+
+**`DL` must be followed by a hyphen.** An earlier draft allowed `DL83920194`
+and the coverage corpus rejected it immediately: `DL` is Delta's IATA code, so
+two letters glued to six-to-twelve digits is a frequent-flyer number, and three
+SDE_68 gold values were taken as licences. The separator is what makes the
+prefix a prefix. `DL83920194` and `DL 83920194` fall back to the
+context-required arm, which is the right gate for an ambiguous shape.
+
+Two patterns, not one with an optional suffix, for the reason the OCR edge
+tolerance section gives: `finditer` resumes past a match its validator refused,
+so a single pattern would match `DL-83920194-ZZ`, fail the USPS check, and
+delete the licence inside it. The shorter pattern runs independently, and where
+the suffix is real the longer span wins overlap resolution on length.
 
 ## Normalization defenses (applied before all recognizers)
 

@@ -180,3 +180,14 @@ def test_insurance_policy_redacts_with_its_own_mask(redactor):
     text = "Policy number INS-POL-881920-A is active."
     res = redactor.redact(text)
     assert res.redacted_text == "Policy number <INSURANCE_POLICY> is active."
+
+
+def test_prefixed_drivers_license_redacts_whole(redactor):
+    text = "Driver's license DL-83920194-OR was verified."
+    res = redactor.redact(text)
+    assert res.redacted_text == "Driver's license <DRIVERS_LICENSE> was verified."
+
+
+def test_prefixed_drivers_license_needs_no_context(redactor):
+    text = "He read out DL-56473829-WA and then hung up."
+    assert "DL-56473829-WA" not in redactor.redact(text).redacted_text
