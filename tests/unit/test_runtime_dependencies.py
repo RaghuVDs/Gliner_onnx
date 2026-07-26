@@ -37,6 +37,14 @@ OPTIONAL_MODULES = {
     "chardet",
 }
 
+#: Build-time-only tooling, used by `scripts/quantize_export.py` to produce a
+#: model artifact. Unlike an extra, there is no lazy-import escape hatch for
+#: these: an extra is a feature a user may opt into, whereas quantizing a model
+#: is something that happens once on a build machine and never in a redaction.
+#: A `pip install amex-pii-redactor` does not get `onnx`, so an import of it
+#: anywhere under src/ is an ImportError in production, not a slow path.
+BUILD_TIME_MODULES = {"onnx", "onnxruntime.quantization", "onnxruntime.transformers"}
+
 
 def _project() -> dict:
     return tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]
@@ -119,6 +127,82 @@ def test_no_module_imports_an_optional_dependency_at_import_time(module):
         f"optional dependencies must be imported inside the function that "
         f"uses them so a bare install still imports"
     )
+
+
+def _all_imports(path: Path) -> set[str]:
+    """Every imported module name anywhere in the file, dotted and undotted.
+
+    Deliberately not restricted to module scope, unlike `_module_level_imports`.
+    The lazy-import-inside-a-function trick is what makes an *optional* module
+    acceptable; for a build-time module there is no acceptable place at all, so
+    the whole tree is searched and both `onnxruntime` and
+    `onnxruntime.quantization` are reported for the latter.
+    """
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            names.add(node.module)
+    # `import a.b.c` also makes `a` and `a.b` imported; match on any prefix.
+    return {".".join(n.split(".")[:i + 1]) for n in names for i in range(n.count(".") + 1)}
+
+
+@pytest.mark.parametrize(
+    "module", sorted(p.relative_to(SRC).as_posix() for p in SRC.rglob("*.py"))
+)
+def test_no_module_imports_build_time_tooling_anywhere(module):
+    """Not even lazily. `onnx` is not installed by a production install.
+
+    This is the guard on `scripts/quantize_export.py`: quantization tooling is
+    allowed to exist in the repo, but the moment any of it is imported from
+    under src/ the library stops installing from its three dependencies.
+    """
+    found = _all_imports(SRC / module) & BUILD_TIME_MODULES
+    assert not found, (
+        f"{module} imports build-time-only {sorted(found)}; that code belongs "
+        f"in scripts/, which is not shipped and not importable at runtime"
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import onnx",
+        "import onnx.helper",
+        "from onnx import helper",
+        "from onnxruntime.quantization import quantize_static",
+        "import onnxruntime.quantization",
+        "def f():\n    import onnx\n",           # lazy is still forbidden
+        "try:\n    import onnx\nexcept ImportError:\n    onnx = None\n",
+        "class C:\n    def m(self):\n        from onnx import load\n",
+        "if True:\n    from onnxruntime.transformers.float16 import x\n",
+    ],
+)
+def test_the_build_time_guard_actually_catches_a_violation(tmp_path, source):
+    """A guard that cannot fail is not a guard.
+
+    Every spelling below is a real way the quantization tooling could drift
+    back into the library, including the lazy-import form that is *legal* for
+    an optional extra -- which is the whole reason this needs its own test
+    rather than reusing the OPTIONAL_MODULES machinery.
+    """
+    probe = tmp_path / "violation.py"
+    probe.write_text(source, encoding="utf-8")
+    assert _all_imports(probe) & BUILD_TIME_MODULES, source
+
+
+def test_a_plain_onnxruntime_import_is_not_mistaken_for_the_quantizer():
+    """`import onnxruntime` is the runtime dependency and must stay allowed."""
+    assert not (_all_imports(SRC / "ml" / "session.py") & BUILD_TIME_MODULES)
+
+
+def test_the_quantization_scripts_are_not_inside_the_package():
+    """The tooling has to live somewhere that never ends up on an import path."""
+    for name in ("quantize_export.py", "quant_eval.py", "quant_bench.py"):
+        assert (PYPROJECT.parent / "scripts" / name).is_file(), name
+        assert not list(SRC.rglob(name)), f"{name} must not live under src/"
 
 
 def test_the_registry_imports_nothing_outside_the_standard_library():

@@ -339,6 +339,97 @@ knob. Settling it needs the multi-window evaluation corpus: no labeled document
 today exceeds 242 characters, so every one is a single window and this entire
 effect is invisible to the gates.
 
+### Quantization: four exports measured, the shipped one wins
+
+With re-cutting ruled out (see "Why this keeps happening") and `max_width`
+surgery rejected above, a genuinely cheaper *model* was the last untested
+lever. It is now tested and there is nothing there.
+
+All four exports are the same weights from the same vendor snapshot
+(`61726e0ad791dcab3e29339bbec3ad42ded65641`); the shipped
+`onnx/model_quint8.onnx` is byte-identical to the cached vendor artifact
+(`md5 a0201f9076118436db1dd581c73ada26`), so these rows differ only in
+precision. Build with `scripts/quantize_export.py`, measure with
+`scripts/quant_bench.py` and `scripts/quant_eval.py` — all three are
+**build-time only** and none of them may be imported from `src/`, which
+`tests/unit/test_runtime_dependencies.py` now enforces.
+
+Per-window is one `session.run` at 1 intra-op thread over a 372-word window,
+median of 15, variants interleaved one rep at a time so machine drift is
+common-mode. Read the ratios, not the milliseconds.
+
+| variant | size MB | ms/window | vs shipped | 30 KB | 80 KB | peak RSS | removal | `corpus_ml` F1 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **UINT8 dynamic (shipped)** | **196.8** | **521.7** | **1.00x** | **3237** | **7489** | **1954** | **0.956** | **0.974** |
+| fp32 (unquantized) | 664.8 | 1209.5 | 0.43x | 6013 | 13850 | 2627 | 0.930 | 0.909 |
+| fp16 | 332.7 | 1291.4 | 0.40x | 6461 | 15013 | 2448 | 0.930 | 0.909 |
+| static QDQ UINT8 | 474.4 | 601.8 | 0.87x | 3805 | 9030 | 2155 | 0.904 | 0.857 |
+
+The shipped export is the fastest, the smallest, the lowest-RSS **and** the most
+accurate of the four. Every alternative fails the 0.94 ML-removal floor.
+
+- **fp16 is the slowest**, not the fastest. x86 has no native fp16 compute
+  kernels, so ORT casts to fp32 and back around every matmul — the conversion
+  is pure overhead. fp16 is a GPU optimization. (The vendor's own
+  `model_fp16.onnx` is moot regardless: it does not load under onnxruntime
+  1.27, failing with a type error at an embeddings `Cast`.)
+- **static QDQ is slower than dynamic**, 1.15x, which is the opposite of the
+  usual expectation. Dynamic re-quantizes activations on every call, but ORT
+  fuses that into `DynamicQuantizeMatMul`; QDQ's explicit
+  `QuantizeLinear`/`DequantizeLinear` pairs cost more than the re-quantization
+  they remove. It is also 2.4x the file size, because restricting the quantized
+  op set leaves DeBERTa's 128k-row embedding table in fp32.
+- **static QDQ also opens new leaks.** `SDE_25` (health) drops 1.000 -> 0.833,
+  leaving `a herniated disc` and `a torn rotator cuff` in the clear, and
+  `SDE_46` drops to 0.778. Note that it has the *best* `corpus_multiwindow` F1
+  of the four (0.898 against the shipped 0.816) — it fires less, which flatters
+  precision-weighted F1 while leaking more. This is the clearest case on record
+  for why the removal gate exists and why F1 alone never decides.
+
+### The name-recall gap is the base model, not quantization
+
+`SDE_55` (person name) sits at 0.833 removal and `SDE_13` at 0.889. The
+unquantized model settles which of those is a quantization loss, and the answer
+differs by SDE:
+
+- **`SDE_13` is quantization damage.** fp32 scores strictly higher on all nine
+  gold spans (`voiceprint` MISS -> 0.3745, `fingerprint` 0.4621 -> 0.7325) and
+  reaches 1.000.
+- **`SDE_55` is the base model's limit.** fp32 is *worse*: 0.556 removal,
+  10 of 18 spans found against the shipped model's 13.
+
+The 18 `SDE_55` gold spans are six sentence templates x three names, and the
+failures group by template, not by name:
+
+| context template | UINT8 | fp32 |
+|---|---:|---:|
+| `Cardmember <name> called about...` | 3/3 | 3/3 |
+| `<name> disputed the annual fee` | 3/3 | 2/3 |
+| `Escalation accepted on behalf of <name>` | 2/3 | 3/3 |
+| `Please have <name> call the fraud team` | 3/3 | 1/3 |
+| `...authorized user on the account is <name>` | 1/3 | 0/3 |
+| **`Name: <name>`** | **1/3** | **1/3** |
+
+`Name: Tomas Bergstrom` and `Name: Ngozi Adeyemi` are missed by *every* export
+including the unquantized one, while `Cardmember Ngozi Adeyemi called...` is
+found by all of them. Where the exports disagree they disagree in both
+directions — `Colin O'Rourke` 0.3041 -> 0.6086 but `Tomas Bergstrom`
+0.3665 -> MISS — which is a reshuffle around the threshold, not a recovery.
+
+Raw logits on a shared window differ by 0.96 mean absolute (max 4.54,
+correlation 0.9745) between UINT8 and fp32. Person-name logits sit in a flat
+band where that noise is comparable to the distance to the threshold, so
+**which** borderline names clear 0.30 is substantially luck: the minimum
+true-positive `SDE_55` score is 0.3015 against a 0.30 threshold. Treat the 0.833
+as a draw, not a property — an ORT upgrade or a different CPU can reshuffle it
+without any code change and without moving F1.
+
+The consequence for future work: the person-name gap is not reachable by a
+different export, and threshold tuning is already known to make borderline
+spans less stable. It needs either a larger model or a pattern recognizer for
+the field-label spelling — `SDE_55` is ML-only today, and `SDE_64`/`SDE_83`
+went from 6-of-9 to 1.000 when they were given exactly that.
+
 ### Latency vs `cores` on the target workload
 
 End-to-end `redact()`, warm session, this machine (24 logical cores):
