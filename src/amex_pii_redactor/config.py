@@ -123,6 +123,13 @@ class RedactorConfig:
     model recognizes in one sentence and not in the next survives in the
     output, and a document with one surviving occurrence is not redacted. See
     :mod:`amex_pii_redactor.propagate` for the guards.
+
+    An occurrence need not be a copy. This also covers a value **restated**:
+    spelled out (`E-L-E-A-N-O-R` after `<PERSON_NAME>`) or read back character
+    by character (`Capital T, r, zero, ... pound sign`). Both require a value
+    some recognizer already confirmed, so neither identifies anything new; both
+    also need ``dictation``, which is what says the document may contain a
+    dictated construct at all.
     """
     deobfuscate: bool = True
     dictation: bool = True
@@ -132,6 +139,13 @@ class RedactorConfig:
     see them. The de-obfuscation view is derived from this one, so a dictated
     address reaches the email grammar only when both are on. See
     :mod:`amex_pii_redactor.normalize.dictation`.
+
+    It also gates the two restatement passes that ``propagate`` runs — the
+    spelled one, which reads this view, and the character-by-character readback
+    in :mod:`amex_pii_redactor.readback`, which reads no view at all because
+    naming a digit or a symbol in English produces characters the source does
+    not contain and no rule in that view may invent one. One switch, because
+    they are one claim about the document: somebody dictated it.
     """
     model_cache_dir: str | None = None
     saturation: int | None = None

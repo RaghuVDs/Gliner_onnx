@@ -11,10 +11,20 @@ text ──> normalize ──> views {std, dictation, deobf}
                      └──> N windows, 1 per session.run ──┘         │
                                                           resolve_overlaps
                                                                   │
+                                       propagate ──> restated ──> readback
+                                       (verbatim)   (spelled)    (dictated)
+                                                                  │
+                                                          resolve_overlaps
+                                                                  │
                                                            build_redacted
                                                                   │
                                                           RedactionResult
 ```
+
+The three propagation passes run **after** resolution, so each sees the winning
+label for a span rather than every candidate for it, and each is handed
+everything the ones before it claimed. None of them identifies a value; all
+three require one a detector already confirmed.
 
 `Redactor.analyze` submits ML inference to a persistent single-thread
 executor and scans all pattern recognizers on the calling thread while ONNX
@@ -39,6 +49,8 @@ CPython's `re` holds the GIL, so threading it buys nothing.
 | `regions/us/` | US-specific recognizers (SSN, NANP phone, ABA, DL, passport, tax, address) |
 | `ml/` | GLiNER ONNX pipeline: splitter, tokenizer, prompt tensors, chunking, decode |
 | `resolution.py` | Risk-hierarchy overlap resolution (sort + sweep, O(n log n)) |
+| `propagate.py` | Every other occurrence of a confirmed value — verbatim, and spelled out in the dictation view |
+| `readback.py` | A confirmed value dictated character by character (`Capital T, r, zero`) |
 | `masking.py` | `MaskPolicy` render modes + single-pass segment-join builder |
 | `engine.py` | `Redactor` facade orchestrating all of the above |
 | `parallel.py` | Lazy spawn-context process pool for large batches |
@@ -114,8 +126,18 @@ why it is not the rewrite this section rejects. Both objections are about a
 The general principle is unchanged and worth keeping: **precision comes from the
 validator, and a widened net is only safe where one exists.** That is why the
 dictation view is read by exactly the checksum-gated numeric recognizers
-(`SDE_01`, `SDE_03`, `SDE_02` routing) and by nothing else. See
+(`SDE_01`, `SDE_03`, `SDE_02` routing) and by no other *recognizer*. See
 `docs/recognizers.md`.
+
+One non-recognizer reads it, and it satisfies the principle rather than
+excepting itself from it. `propagate.restated` looks in the dictation view for a
+spelled-out restatement of a value **some recognizer already confirmed** —
+`E-L-E-A-N-O-R` after `<PERSON_NAME>`. Its gate is not a checksum but is
+stronger than one: it identifies nothing at all, so there is no candidate for a
+validator to reject. Names, maiden names and passwords have no validator and so
+could never have been added to the recognizer list; extending propagation is how
+the same text gets covered without widening any net. See "Identity propagates"
+in `docs/recognizers.md`.
 
 The ASCII fast path in `normalize()` is intentionally left in place: all
 ASCII messiness (spaces, tabs, `!`, `..`, and the OCR letters `O l I B S G Z

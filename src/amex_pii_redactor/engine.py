@@ -22,6 +22,7 @@ from .masking import build_redacted
 from .normalize import NormalizedText, deobfuscate, dictate, normalize
 from .propagate import propagate as propagate_values
 from .propagate import restated as restated_values
+from .readback import readback as readback_values
 from .recognizers import DEOBF_VIEW, DICTATION_VIEW, STD_VIEW, build_recognizers
 from .recognizers.base import NO_AMBIENT, AmbientContext, RawFinding, ScanInput
 from .resolution import resolve_overlaps
@@ -173,12 +174,13 @@ class Redactor:
         span rather than every candidate for it, and its output is re-resolved
         because a propagated span can overlap one a detector found later.
 
-        Two passes, in this order. The first claims every plain-text repeat of a
-        found value. The second claims every *restatement* of one — a value read
-        aloud letter by letter, which is legible only in the dictation view. It
-        runs second and is handed the first pass's output as well, so a value
-        propagated into plain text also covers its own spelling, and so the
-        spelling of a value cannot be claimed twice.
+        Three passes, in this order, each handed everything the ones before it
+        claimed so that no occurrence is claimed twice. The first takes every
+        plain-text repeat of a found value. The second takes every *spelled*
+        restatement — `E-L-E-A-N-O-R` — which is legible only in the dictation
+        view. The third takes every *dictated* one — `Capital T, r, zero` —
+        which is legible in no view at all, because reading it needs characters
+        the source does not contain and a view may not invent one.
         """
         if not text:
             return []
@@ -191,6 +193,8 @@ class Redactor:
         dictation = views.get(DICTATION_VIEW)
         if dictation is not None:
             extra += restated_values(dictation, found + extra, ambient=context)
+        if self.config.dictation:
+            extra += readback_values(text, found + extra, ambient=context)
         return resolve_overlaps(found + extra) if extra else found
 
     def redact(

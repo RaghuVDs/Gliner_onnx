@@ -457,18 +457,18 @@ de-obfuscated view at all.
 
 ### What collapses, and what deliberately does not
 
-A run of **three or more** single letters joined by one `-`, `.` or space.
-Three is the threshold because two single letters is every hyphenated word in
-the language:
+A run of **three or more** single letters joined by one `-` or `.`. Three is the
+threshold because two single letters is every hyphenated word in the language:
 
 | collapses | left alone | why |
 |---|---|---|
 | `e-l-e-a-n-o-r` | `e-mail`, `X-Ray`, `T-Mobile` | second token is a word |
 | `V-A-N-C-E` | `Coca-Cola`, `Mendez-Ortiz` | both tokens are words |
-| `E L E A N O R` | `A-1`, `F-16`, `3-D`, `U-2` | not two letters |
-| `e.l.e.a.n.o.r` | `DL-83920194-OR` | two-letter tokens, digits between |
-| `a-b-c` | `a-b`, `A-B` | a run of two is not a run |
+| `e.l.e.a.n.o.r` | `A-1`, `F-16`, `3-D`, `U-2` | not two letters |
+| `a-b-c` | `DL-83920194-OR` | two-letter tokens, digits between |
+| `a-b-c-d-e-f-g-h` | `a-b`, `A-B` | a run of two is not a run |
 | | `1-2-3`, `a-1-b` | a digit breaks the run |
+| | `E L E A N O R` | space is not a separator here |
 
 Two rules beyond the three-letter minimum, and each is a measured over-collapse
 rather than a precaution:
@@ -486,14 +486,23 @@ Deliberately **not** handled:
 - **A two-character separator**, e.g. `E. L. E. A. N. O. R.` The lookarounds
   that decide whether a separator sits inside a run must be fixed-width. Pinned
   as a known gap, not left to be discovered.
-- **A spelled name with no label and no address around it** —
-  `That's E-L-E-A-N-O-R... Vance`. The view collapses it to `ELEANOR`, but
-  `SDE_55`'s pattern arm needs an explicit field label and the ML path
-  deliberately runs on the standard view only: feeding a rewritten view to
-  GLiNER re-cuts the document into different windows, and a span's score depends
-  on the window it was cut into (`docs/performance.md`). Recovering this name
-  means giving the model a second pass over different text, which is the change
-  that has already been rejected three times.
+- **A space separator**, e.g. `E L E A N O R`. It is how people spell aloud and
+  an earlier version allowed it, but a space-separated run cannot be told apart
+  from prose with short words — `I a m fine` collapsed to `Iam fine`. Two tests
+  document the gap. `readback` reaches the same construct from the other side,
+  because rebuilding a *confirmed* value needs no guess about where a word ends.
+- **Detecting a name from the collapsed run.** No recognizer reads this view for
+  `SDE_55`: the pattern arm needs an explicit field label, and the ML path
+  deliberately runs on the standard view only, because feeding a rewritten view
+  to GLiNER re-cuts the document into different windows and a span's score
+  depends on the window it was cut into (`docs/performance.md`). That change has
+  been rejected three times and is still rejected.
+
+  `That's E-L-E-A-N-O-R... Vance` is nevertheless covered now, and without a
+  second model pass, because it does not need one: the model already found
+  `Eleanor Vance` two clauses earlier, and `propagate.restated` claims the
+  spelling of a value that is *already* a finding. Detection is unchanged; see
+  "The same value, restated" below.
 
 ### Interrupted digit groups, and why not in `SEP_RUN`
 
@@ -727,6 +736,56 @@ Propagated findings carry `DetectionSource.PROPAGATED` and the score of the
 finding they came from, so the audit trail distinguishes "recognized here" from
 "matched by identity". They lose every tie in resolution: a detector that fired
 on *this* occurrence knows more about it than one that fired elsewhere.
+
+### The same value, restated
+
+An occurrence does not have to be a copy. On a call transcript the value is
+masked and then *said again*, and three passes run in order over what the
+detectors found:
+
+| pass | claims | reads |
+|---|---|---|
+| `propagate` | `Marcus Whitfield` again, verbatim | the original text |
+| `propagate.restated` | `E-L-E-A-N-O-R`, `H-I-G-H-S-M-I-T-H` | the dictation view |
+| `readback` | `Capital T, r, zero, ... pound sign` | the original text |
+
+All three are gated the same way and it is the gate that makes them safe rather
+than any threshold: **the value must already have been found in this document.**
+None of them identifies anything, so none adds false-positive surface. That is
+also why they are *propagation* and not three more recognizers — names, maiden
+names and passwords have no validator, and the dictation view is read by
+validator-gated recognizers only.
+
+`restated` is looser than `propagate` in two ways, both paid for by that gate:
+case is ignored (people spell in capitals), and one word of a value counts, not
+only the whole of it (a spelled run is one word by construction). Neither
+reaches plain text — a candidate is kept only where the view is not a
+character-for-character copy of the original.
+
+`readback` cannot use a view at all: `zero` and `pound sign` are characters that
+appear nowhere in the source, and no rule in the dictation view may invent a
+character. It aligns spoken tokens against a confirmed value over the original
+text, and claims nothing unless the whole value is reconstructed, in order, with
+at least one character actually *spoken* — a letter, a digit word or a symbol
+name, never a run of digits sitting there as digits. Without that last rule it
+claims `98,7201938210`, three cells of a CSV whose digits concatenate into an
+account number.
+
+Measured: 740 documents pairing a real finding with a spelled-out acronym
+(`F-B-I`, `N-A-S-A`, `S-C-U-B-A`, `U-N-E-S-C-O` and 33 more) produce **zero**
+propagated false positives, and all ten corpora are byte-identical on `(tp, fp,
+fn)` — expected, because no corpus document contains a spelled run at all. The
+evidence for these passes lives in `tests/adversarial/`, not in the corpora.
+
+**What is deliberately not done.** A confirmed `Eleanor Vance` does not
+propagate its words into plain text, so the bare `Vance` later on the same line
+survives. Measured over purpose-built sets: 8 more bare surnames recovered, and
+30 ordinary words over-redacted across 22 documents — `Mild` and `Persistent` as
+health information, `scan` inside `scan the signed form`, and `Mark the file
+Green` as two person names. Nothing structural separates `Brody` (5 characters)
+from `Logistics` (9), and `Green`, `Miller`, `Baker`, `Cook` and `Winter` are
+all surnames *and* ordinary words, so position does not help either. The cost is
+pinned in `tests/unit/test_propagate.py`.
 
 ## The prompt label is the query, not a caption
 
