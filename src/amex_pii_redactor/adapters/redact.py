@@ -58,6 +58,14 @@ def redact_path(
     source = Source.from_path(
         src, encoding=options.encoding, limits=options.limits, binary=spec.binary
     )
+    if spec.name == "text" and options.format is None and _is_table(source, options):
+        # A fixed-width table wears `.txt` like any other text file, so the
+        # extension cannot tell them apart and nothing before this point has
+        # seen the bytes. The sniff is deliberately hard to satisfy: guessing
+        # wrong attributes one column's name to another column's values, and
+        # re-cutting a document changes which borderline entities the model
+        # finds. Prose that merely happens to line up stays prose.
+        spec = registry.get("fixedwidth")
 
     # A read-only format writes nothing unless the caller says what to write
     # it as. `binary` then follows the *target*, not the input: converting an
@@ -118,6 +126,27 @@ def redact_path(
             document_length if document_length is not None else source.size
         ),
     )
+
+
+def _is_table(source: Source, options: RedactOptions) -> bool:
+    """Whether a text document's alignment declares a fixed-width table.
+
+    Judged on the head, like every other content sniff here, with the final
+    partial line dropped — a line cut off at 64 KB has a length no real row
+    has, which is exactly the input that makes an alignment check lie. The
+    adapter re-derives the layout from the whole document and falls back to
+    scanning it whole if the full file disagrees.
+    """
+    from .fixedwidth import sniff
+
+    try:
+        text = source.head.decode(source.encoding, "ignore")
+    except LookupError:  # pragma: no cover - the probe validated the name
+        return False
+    if len(source.head) >= HEAD_BYTES:
+        cut = text.rfind("\n")
+        text = text[: cut + 1] if cut > 0 else ""
+    return sniff(text) is not None
 
 
 def _out_encoding(source: Source, binary: bool) -> str:

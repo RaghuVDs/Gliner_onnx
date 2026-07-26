@@ -72,13 +72,13 @@ def coverage(redactor, tmp_path_factory, through_adapter: bool):
 
 
 def test_the_adapter_path_removes_almost_every_value(redactor, tmp_path_factory):
-    """Measured 2026-07-25: 663 of 691. The floor sits just under it."""
+    """Measured 2026-07-25: 691 of 691, up from 663 before fixedwidth."""
     removed, total = coverage(redactor, tmp_path_factory, through_adapter=True)
     got, want = sum(removed.values()), sum(total.values())
     assert got / want >= 0.95, f"only {got}/{want} gold values removed"
 
 
-@pytest.mark.parametrize("ext", ["csv", "json"])
+@pytest.mark.parametrize("ext", ["csv", "json", "txt"])
 def test_the_formats_with_adapters_leak_nothing(redactor, tmp_path_factory, ext):
     """The whole point of ambient context, stated per format.
 
@@ -107,19 +107,29 @@ def test_the_adapter_beats_scanning_the_same_bytes_as_prose(
     )
 
 
-@pytest.mark.xfail(
-    reason="fixed-width text has no adapter: column boundaries are inferred, "
-           "not declared, so the header reaches only the first rows",
-    strict=True,
-)
-def test_fixed_width_text_still_leaks(redactor, tmp_path_factory):
-    """The known gap, asserted so that closing it is a visible change.
+def test_fixed_width_text_no_longer_leaks(redactor, tmp_path_factory):
+    """The gap that was a strict xfail until the fixedwidth adapter landed.
 
-    A fixed-width table is a table, but nothing in the bytes says so — the
-    same layout is produced by aligned prose, and guessing wrong attributes one
-    column's name to another's values. Until an adapter declares those
-    boundaries, `.txt` is scanned as prose and only the rows near the header
-    get its context. Measured 2026-07-25: 28 of 249 account numbers survive.
+    A fixed-width table is a table, but nothing in the bytes says so — the same
+    layout is produced by aligned prose, and guessing wrong attributes one
+    column's name to another's values. `.txt` was therefore scanned as prose
+    and only the rows near the header got its context: 28 of 249 values
+    survived, measured 2026-07-25.
+
+    Dispatch now sniffs the alignment and hands a `.txt` file to the
+    fixedwidth adapter when — and only when — the layout is unambiguous. Ten of
+    the twelve fixed-width documents in this corpus qualify. The other two are
+    single-space delimited rather than aligned, so they correctly stay prose,
+    and the emails in them are found by shape alone.
     """
     removed, total = coverage(redactor, tmp_path_factory, through_adapter=True)
     assert removed["txt"] == total["txt"]
+
+
+def test_every_gold_value_in_the_corpus_is_removed(redactor, tmp_path_factory):
+    """With the last format landed there is nothing left to be a floor under.
+
+    Measured 2026-07-25: 691 of 691, against 488 for the same bytes as prose.
+    """
+    removed, total = coverage(redactor, tmp_path_factory, through_adapter=True)
+    assert sum(removed.values()) == sum(total.values())

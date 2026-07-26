@@ -144,6 +144,16 @@ SPECS: tuple[AdapterSpec, ...] = (
         fidelity=Fidelity.BYTE_EXACT,
     ),
     AdapterSpec(
+        # No extensions: a fixed-width table wears `.txt` like any other text
+        # file, so it is never dispatched by name. The `text` adapter sniffs
+        # for it and hands over only when the alignment is unambiguous;
+        # `format="fixedwidth"` is how a caller says "I know, do it anyway".
+        name="fixedwidth",
+        extensions=(),
+        factory=f"{_PKG}.fixedwidth:FixedWidthAdapter",
+        fidelity=Fidelity.SEMANTIC,
+    ),
+    AdapterSpec(
         name="csv",
         extensions=(".csv",),
         media_types=("text/csv",),

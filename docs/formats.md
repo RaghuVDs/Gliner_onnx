@@ -18,6 +18,7 @@ with Redactor() as r:
 | format | extensions | fidelity | streaming | extra |
 |---|---|---|---|---|
 | `text` | `.txt` `.text` `.log` `.md` | byte-exact | no | — |
+| `fixedwidth` | — (sniffed from `.txt`, or `format=`) | semantic | no | — |
 | `csv` | `.csv` | semantic | yes | — |
 | `tsv` | `.tsv` `.tab` | semantic | yes | — |
 | `json` | `.json` | semantic | no | — |
@@ -209,6 +210,49 @@ from the sentences around it, and splitting prose into chunks would cut context
 and ML windows at arbitrary points. Prose is also the one format where every
 finding has a real document offset, so `result.findings` carries them and
 `document_findings` is true.
+
+### `fixedwidth`
+
+A fixed-width table wears `.txt` like any other text file, so no extension and
+no magic byte can find it. Dispatch sniffs the head of a `text` document and
+hands over only when the alignment is unambiguous; `format="fixedwidth"` is how
+a caller says *"I know, do it anyway"*, and `format="text"` forces prose.
+
+**The sniff is the feature, and refusing is half of it.** A fixed-width table
+and a block of aligned prose are the same bytes. Guessing wrong does not merely
+fail to help: it attributes one column's name to another column's values, which
+is how a `qty` column gets redacted as a routing number and a routing number
+under `qty` gets left alone. Re-cutting a document also changes which borderline
+entities the model finds, in both directions — see "Why this keeps happening" in
+`docs/performance.md`. So every one of these must hold, or the document stays
+prose:
+
+1. At least four non-empty lines. Two aligned sentences are a coincidence.
+2. No blank line inside the body. Prose has paragraphs; a table does not.
+3. A gutter of **two or more** columns that is a space in *every* data line.
+   Not "most": a boundary that holds for 95% of rows splits a value in the
+   other 5%, and half a routing number matches nothing at all.
+4. At least two fields.
+5. Every field non-blank in at least 90% of rows.
+6. Every field named by the header, and **every token of every name contains a
+   letter**. A header names a column; a token with no letter is data. This is
+   what keeps `INFO  2024-01-01 started` — which otherwise satisfies all of the
+   above — from being read as a table.
+
+Gutters are computed from the **data lines only**. `primary_account_numberBALANCE`
+is a real header from the corpus and has no gap in it at all, so including the
+header would reject the very files this adapter exists for. For the same reason
+a field's name is the header text from that field's start to the *next field's*
+start, not the header sliced at the data's field boundary: a data field is only
+as wide as its widest value, and slicing there gives `primary_account_` and
+loses the word the recognizer needs.
+
+Output pads a redacted field to the **next field's start** rather than to its
+own width, so the following column does not move: `<BANK_ACCOUNT_NUMBER>` is 21
+characters and will not fit a nine-column account field, but it fits the 22
+columns before the balance begins. A mask too long even for that widens the
+row. Fields nothing was found in are copied character for character, and each
+line's own ending and trailing whitespace are put back as they arrived.
 
 ### `csv` / `tsv`
 
@@ -526,21 +570,21 @@ Measured on the 64-document tabular corpus (691 gold values), 2026-07-25:
 | path | gold values removed | |
 |---|---:|---|
 | scanned as plain text | 488 / 691 | 0.706 |
-| **through its adapter** | **663 / 691** | **0.959** |
+| **through its adapter** | **691 / 691** | **1.000** |
 
 Per SDE, the difference is entirely the one that depends on a column header:
-bank/routing numbers go from **0.185 to 0.888**. SSNs, cards, emails and phones
+bank/routing numbers go from **0.185 to 1.000**. SSNs, cards, emails and phones
 are 1.000 either way — they carry enough shape to stand alone, which is exactly
 why the header-dependent case is the one worth measuring.
 
-**csv and json leak nothing at all.** Every remaining survivor is fixed-width
-text, and that is a gap rather than a bug: a fixed-width table is a table, but
-nothing in the bytes says so — the same layout is produced by aligned prose, and
-guessing wrong attributes one column's name to another column's values. Until
-an adapter declares those boundaries, `.txt` is scanned as prose and only rows
-near the header get its context. The gap is pinned by a strict `xfail` in
-`tests/benchmarks/test_tabular_coverage.py`, so closing it shows up as a
-failing test rather than being forgotten.
+**Nothing in the corpus leaks any more.** csv and json never did; the last
+survivors were the 28 account numbers in fixed-width text, which the `fixedwidth`
+sniff now reaches. Ten of the twelve fixed-width documents qualify — the other
+two are single-space delimited rather than aligned, so they correctly stay prose,
+and the emails in them are found by shape alone. The strict `xfail` in
+`tests/benchmarks/test_tabular_coverage.py` that pinned the gap is now a plain
+assertion, and a second one asserts the whole corpus rather than a floor under
+it.
 
 ## Optional extras
 
