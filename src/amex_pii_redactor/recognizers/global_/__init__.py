@@ -21,6 +21,7 @@ from .identifiers import (
     ReferenceIdRecognizer,
     TravelRecordLocatorRecognizer,
 )
+from .insurance import InsurancePolicyRecognizer
 from .ip import Ipv4Recognizer, Ipv6Recognizer
 from .names import NameFieldRecognizer
 from .payment_card import (
@@ -62,4 +63,5 @@ def build() -> list[Recognizer]:
         PartnerAccountRecognizer(),
         GeoCoordinatesRecognizer(),
         DateOfBirthRecognizer(),
+        InsurancePolicyRecognizer(),
     ]

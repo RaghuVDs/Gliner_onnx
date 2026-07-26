@@ -571,6 +571,24 @@
 {"text": "Windows reported the physical address 8C:85:90:11:22:33 on the laptop.", "entities": [{"sde_id": "SDE_23", "start": 38, "end": 55}]}
 {"text": "The switch port learned 3C:22:FB:8A:11:04 from the uplink.", "entities": [{"sde_id": "SDE_23", "start": 24, "end": 41}]}
 {"text": "Wireless bssid F0:18:98:2C:6D:41 recorded at the branch.", "entities": [{"sde_id": "SDE_23", "start": 15, "end": 32}]}
+{"text": "The member's policy number INS-POL-881920-A was quoted on the benefits call.", "entities": [{"sde_id": "SDE_56", "start": 27, "end": 43}]}
+{"text": "insurance policy POL-2026-4471 covers the trip cancellation.", "entities": [{"sde_id": "SDE_56", "start": 17, "end": 30}]}
+{"text": "policy no WPH00477120 was confirmed by the carrier.", "entities": [{"sde_id": "SDE_56", "start": 10, "end": 21}]}
+{"text": "Certificate number HLTH-88192-B appears on the enrollment form.", "entities": [{"sde_id": "SDE_56", "start": 19, "end": 31}]}
+{"text": "The insurer listed policy id GRP-4471-00219 against the claim.", "entities": [{"sde_id": "SDE_56", "start": 29, "end": 43}]}
+{"text": "policyholder record shows AET-77213904 as the active coverage.", "entities": [{"sde_id": "SDE_56", "start": 26, "end": 38}]}
+{"text": "The member's policy number CIG-2026-88192-C was quoted on the benefits call.", "entities": [{"sde_id": "SDE_56", "start": 27, "end": 43}]}
+{"text": "insurance policy UHC0044719 covers the trip cancellation.", "entities": [{"sde_id": "SDE_56", "start": 17, "end": 27}]}
+{"text": "policy no POL-88192-04-B was confirmed by the carrier.", "entities": [{"sde_id": "SDE_56", "start": 10, "end": 24}]}
+{"text": "Certificate number BCBS-4471902 appears on the enrollment form.", "entities": [{"sde_id": "SDE_56", "start": 19, "end": 31}]}
+{"text": "The insurer listed policy id INS-POL-881920-A against the claim.", "entities": [{"sde_id": "SDE_56", "start": 29, "end": 45}]}
+{"text": "policyholder record shows POL-2026-4471 as the active coverage.", "entities": [{"sde_id": "SDE_56", "start": 26, "end": 39}]}
+{"text": "The member's policy number WPH00477120 was quoted on the benefits call.", "entities": [{"sde_id": "SDE_56", "start": 27, "end": 38}]}
+{"text": "insurance policy HLTH-88192-B covers the trip cancellation.", "entities": [{"sde_id": "SDE_56", "start": 17, "end": 29}]}
+{"text": "policy no GRP-4471-00219 was confirmed by the carrier.", "entities": [{"sde_id": "SDE_56", "start": 10, "end": 24}]}
+{"text": "Certificate number AET-77213904 appears on the enrollment form.", "entities": [{"sde_id": "SDE_56", "start": 19, "end": 31}]}
+{"text": "The insurer listed policy id CIG-2026-88192-C against the claim.", "entities": [{"sde_id": "SDE_56", "start": 29, "end": 45}]}
+{"text": "policyholder record shows UHC0044719 as the active coverage.", "entities": [{"sde_id": "SDE_56", "start": 26, "end": 36}]}
 {"text": "Verified SSN 290-50-0866 for the member reachable on 513.737.2531.", "entities": [{"sde_id": "SDE_11", "start": 13, "end": 24}, {"sde_id": "SDE_82", "start": 53, "end": 65}]}
 {"text": "Card 4580634729826764 (exp 05/2027) was used at the merchant.", "entities": [{"sde_id": "SDE_03", "start": 5, "end": 21}, {"sde_id": "SDE_35", "start": 27, "end": 34}]}
 {"text": "Wire to routing number 088305691, checking account 788652736, same day.", "entities": [{"sde_id": "SDE_02", "start": 23, "end": 32}, {"sde_id": "SDE_02", "start": 51, "end": 60}]}

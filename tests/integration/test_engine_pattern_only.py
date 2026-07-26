@@ -174,3 +174,9 @@ def test_an_ip_and_a_mac_on_one_line_keep_their_own_labels(redactor):
     by_sde = {f.sde_id: text[f.start:f.end] for f in redactor.analyze(text)}
     assert by_sde["SDE_57"] == "10.0.0.45"
     assert by_sde["SDE_23"] == "00:1A:2B:3C:4D:5E"
+
+
+def test_insurance_policy_redacts_with_its_own_mask(redactor):
+    text = "Policy number INS-POL-881920-A is active."
+    res = redactor.redact(text)
+    assert res.redacted_text == "Policy number <INSURANCE_POLICY> is active."

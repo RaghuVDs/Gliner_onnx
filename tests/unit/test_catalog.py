@@ -88,8 +88,9 @@ def test_detectable_scope():
         "SDE_01", "SDE_02", "SDE_03", "SDE_04", "SDE_05", "SDE_06", "SDE_07",
         "SDE_08", "SDE_09", "SDE_10", "SDE_11", "SDE_12", "SDE_13", "SDE_23",
         "SDE_25", "SDE_35", "SDE_36", "SDE_40", "SDE_45", "SDE_46", "SDE_48",
-        "SDE_49", "SDE_55", "SDE_57", "SDE_62", "SDE_64", "SDE_66", "SDE_68",
-        "SDE_77", "SDE_80", "SDE_81", "SDE_82", "SDE_83", "SDE_84", "SDE_85",
+        "SDE_49", "SDE_55", "SDE_56", "SDE_57", "SDE_62", "SDE_64", "SDE_66",
+        "SDE_68", "SDE_77", "SDE_80", "SDE_81", "SDE_82", "SDE_83", "SDE_84",
+        "SDE_85",
     }
     assert ids == expected
 

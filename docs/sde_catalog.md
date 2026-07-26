@@ -65,7 +65,7 @@ recorded; SDE_45/SDE_55 record AXP Restricted (the non-Colleague persona).
 | SDE_53 | Gender | PIA | AXP Restricted | P3 | Secondary |  | `GENDER` |
 | SDE_54 | High value card member indicator | PIA | AXP Restricted | P3 | Secondary |  | `HIGH_VALUE_INDICATOR` |
 | SDE_55 | Individual's name (last + first name/initial) | PII | AXP Restricted | P3 | Secondary | yes | `PERSON_NAME` |
-| SDE_56 | Insurance policies | PIA | AXP Restricted | P3 | Secondary |  | `INSURANCE_POLICY` |
+| SDE_56 | Insurance policies | PIA | AXP Restricted | P3 | Secondary | yes | `INSURANCE_POLICY` |
 | SDE_57 | IP Address | PIA | AXP Restricted | P3 | Secondary | yes | `IP_ADDRESS` |
 | SDE_58 | Leave of absence type | PIA | AXP Restricted | P3 | Secondary |  | `LEAVE_TYPE` |
 | SDE_59 | Marital or familial status | PIA | AXP Restricted | P3 | Secondary |  | `MARITAL_STATUS` |

@@ -79,10 +79,10 @@ Two deliberate limits:
   field into a redaction hole. A field name that mentions no context word
   already suppresses weak candidates by leaving them below threshold.
 
-### Why three recognizers require a digit
+### Why four recognizers require a digit
 
-SDE_07, SDE_23 and SDE_84 match any long alphanumeric run and require a context
-word nearby. In prose that combination turns on itself: the context word
+SDE_07, SDE_23, SDE_84 and SDE_56 match any long alphanumeric run and require a
+context word nearby. In prose that combination turns on itself: the context word
 satisfies the requirement and the surrounding long words satisfy the pattern, so
 the recognizer redacts *the sentence describing the identifier* rather than the
 identifier. Measured on the coverage corpus, it produced 80 false positives —
@@ -97,6 +97,13 @@ unchanged at 0.979, and cleared both false positives on the negatives corpus.
 The accepted cost is an all-letter identifier, which is indistinguishable from a
 word by shape alone. It is tested as a known gap rather than left to be
 discovered.
+
+SDE_56 (insurance policy) requires a **letter as well**, and the extra rule
+earns its keep on a shape the other three do not have: a hyphenated token.
+`2026-07-24` sitting beside `policy number` is all digits and hyphens, so the
+digit rule alone accepts it and the recognizer redacts the date. Requiring a
+letter rejects every date format while every gold policy number keeps one. The
+cost is the all-digit policy number, pinned as a known gap.
 
 ## Pattern recognizers
 
@@ -135,6 +142,7 @@ discovered.
 | SDE_83 | Travel record locator | 6 mixed alphanumerics, **context required** | must hold a letter *and* a digit | record locator, booking reference, pnr | 0.45 / +0.45 |
 | SDE_64 | Mother's maiden name | capitalised word after the phrase + a connector (self-contextual) | — | — | 0.85 |
 | SDE_80 | Street address | number + street-suffix grammar; City, ST ZIP; ZIP+4 | — | address, ship to, zip | 0.55–0.75 / +0.20 |
+| SDE_56 | Insurance policy | hyphenated token or letter-prefix + digits, **context required** | must hold a letter *and* a digit | policy number, insurance policy, insurer | 0.45 / +0.40 |
 
 ## ML recognizers (GLiNER)
 

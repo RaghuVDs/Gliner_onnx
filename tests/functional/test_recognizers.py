@@ -22,6 +22,7 @@ from amex_pii_redactor.recognizers.global_ import (
     GuidRecognizer,
     IbanRecognizer,
     IbanShapeRecognizer,
+    InsurancePolicyRecognizer,
     Ipv4Recognizer,
     Ipv6Recognizer,
     MacAddressRecognizer,
@@ -579,3 +580,29 @@ def test_dotted_mac_requires_a_hex_letter():
     r = MacAddressRecognizer()
     assert spans(r, "release 1234.5678.9012 shipped") == []
     assert spans(r, "release 001A.2B3C.4D5E shipped") == ["001A.2B3C.4D5E"]
+
+
+# ---------------- Insurance policy ----------------
+
+def test_insurance_policy_context_required():
+    r = InsurancePolicyRecognizer()
+    assert spans(r, "policy number INS-POL-881920-A here") == ["INS-POL-881920-A"]
+    assert spans(r, "value INS-POL-881920-A here") == []
+
+
+def test_insurance_policy_prefixed_form():
+    r = InsurancePolicyRecognizer()
+    assert spans(r, "policy no WPH00477120 here") == ["WPH00477120"]
+
+
+def test_insurance_policy_needs_a_letter_and_a_digit():
+    """The letter is what rejects a date; the digit rejects hyphenated English."""
+    r = InsurancePolicyRecognizer()
+    assert spans(r, "policy number 2026-07-24 here") == []
+    assert spans(r, "policy number mid-afternoon here") == []
+    assert spans(r, "policy number POL-2026-4471 here") == ["POL-2026-4471"]
+
+
+def test_insurance_policy_scores_below_threshold_without_context():
+    fs = run(InsurancePolicyRecognizer(), "policy number INS-POL-881920-A")
+    assert fs and fs[0].score == pytest.approx(0.85)

@@ -33,6 +33,11 @@
 {"text": "Firmware release 1234.5678.9012 shipped to the branch fleet on schedule.", "entities": []}
 {"text": "The maintenance window runs 09:00:00 to 17:30:00 daily without exception.", "entities": []}
 {"text": "Physical address changes go through facilities, not through the helpdesk.", "entities": []}
+{"text": "Our refund policy changed in March and the insurance team was told today.", "entities": []}
+{"text": "The policy number has not been issued yet; the insurer will confirm later.", "entities": []}
+{"text": "Policy number review is a mid-afternoon, follow-up-style task every week.", "entities": []}
+{"text": "Policy number effective 2026-07-24 and reviewed 2026-08-01 as usual here.", "entities": []}
+{"text": "Group number assignments are handled by benefits, not by the helpdesk now.", "entities": []}
 {"text": "The card number the member read back, 4857118185838411, failed validation twice.", "entities": []}
 {"text": "Reference 4505054604312588 was logged for audit and rejected by the gateway.", "entities": []}
 {"text": "Routing 014569758 failed the checksum, so the wire was returned.", "entities": []}

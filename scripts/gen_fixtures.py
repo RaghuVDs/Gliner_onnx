@@ -643,9 +643,19 @@ def _cycler(values: tuple[str, ...]) -> Callable[[], str]:
     return take
 
 
+#: Policy numbers carry a letter and a digit -- see the recognizer for why the
+#: all-digit form is out of scope. Fixed and cycled for the same RNG reason as
+#: the two lists above.
+_POLICY_VALUES = (
+    "INS-POL-881920-A", "POL-2026-4471", "WPH00477120", "HLTH-88192-B",
+    "GRP-4471-00219", "AET-77213904", "CIG-2026-88192-C", "UHC0044719",
+    "POL-88192-04-B", "BCBS-4471902",
+)
+
 gen_iban = _cycler(_IBAN_VALUES)
 gen_iban_shape = _cycler(_IBAN_SHAPE_VALUES)
 gen_mac = _cycler(_MAC_VALUES)
+gen_policy = _cycler(_POLICY_VALUES)
 
 
 # ------------------------------------------------------- coverage corpus
@@ -934,6 +944,14 @@ _COVERAGE_SPEC: list[CoverageSpec] = [
         "The switch port learned {v} from the uplink.",
         "Wireless bssid {v} recorded at the branch.",
     ]),
+    ("SDE_56", gen_policy, [
+        "The member's policy number {v} was quoted on the benefits call.",
+        "insurance policy {v} covers the trip cancellation.",
+        "policy no {v} was confirmed by the carrier.",
+        "Certificate number {v} appears on the enrollment form.",
+        "The insurer listed policy id {v} against the claim.",
+        "policyholder record shows {v} as the active coverage.",
+    ]),
 ]
 
 
@@ -1107,6 +1125,13 @@ _STATIC_NEGATIVES = [
     "Firmware release 1234.5678.9012 shipped to the branch fleet on schedule.",
     "The maintenance window runs 09:00:00 to 17:30:00 daily without exception.",
     "Physical address changes go through facilities, not through the helpdesk.",
+    # Insurance: the context words in prose, hyphenated English, and a date
+    # sitting where a policy number would.
+    "Our refund policy changed in March and the insurance team was told today.",
+    "The policy number has not been issued yet; the insurer will confirm later.",
+    "Policy number review is a mid-afternoon, follow-up-style task every week.",
+    "Policy number effective 2026-07-24 and reviewed 2026-08-01 as usual here.",
+    "Group number assignments are handled by benefits, not by the helpdesk now.",
 ]
 
 
