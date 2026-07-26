@@ -11,6 +11,20 @@ from ..base import PatternDef, PatternRecognizer
 
 _I = re.IGNORECASE
 
+#: A quoted value, matched as a *conditional* pair rather than two optional
+#: quotes. Transcripts write `the temporary password is: "Tr0p1cal#2026!"`, and
+#: the quotes are the sentence's punctuation, not part of the secret — masking
+#: them produces `password is: <PASSWORD>` where the reader can no longer see
+#: that a literal was quoted there.
+#:
+#: ``(?(q)...)`` requires the closing quote *only* when an opening one was
+#: taken, so an unterminated quote falls back to the bare grammar and keeps
+#: today's span instead of losing the value entirely. The closing set is a
+#: class rather than a backreference because a curly pair opens with ``“`` and
+#: closes with ``”``.
+_OPEN_QUOTE = "(?P<q>[\"'“‘])?"
+_CLOSE_QUOTE = "(?(q)[\"'”’])"
+
 
 class PasswordRecognizer(PatternRecognizer):
     """SDE_09: password / passcode / PIN value following its keyword.
@@ -27,6 +41,7 @@ class PasswordRecognizer(PatternRecognizer):
                 PatternDef(
                     r"(?:password|passwd|pwd|pass\s?code|pass\s?phrase|passphrase)"
                     r"\s*(?:is|was|[:=])\s*"
+                    + _OPEN_QUOTE +
                     # A password may well end in '!' or '#', but not in the
                     # punctuation that ends a sentence — `passcode =
                     # m1dnight_Harbor!, valid for` was capturing the comma.
@@ -35,22 +50,26 @@ class PasswordRecognizer(PatternRecognizer):
                     # matched the ellipsis and reported `...` as the password,
                     # which both mangles the sentence and leaves the real
                     # passcode in the clear.
-                    r"((?=\S*[^\W_])\S{2,63}[^\s,;:.]|(?=\S*[^\W_])\S{3})",
+                    r"(?P<value>(?=\S*[^\W_])\S{2,63}[^\s,;:.]"
+                    r"|(?=\S*[^\W_])\S{3})"
+                    + _CLOSE_QUOTE,
                     0.90,
                     _I,
                 ),
                 PatternDef(
                     r"\bpin(?:\s?(?:number|code))?\s*(?:is|was|[:=])\s*"
+                    + _OPEN_QUOTE +
                     # The OCR digit tolerance accepts O/o/I/l as digits, which
                     # let `pin is 4333 on the file` run into the next word and
                     # capture `4333 o`. The value must end at a word boundary.
-                    r"([0-9OoIl][0-9OoIl \-]{2,14}[0-9OoIl])(?!\w)",
+                    r"(?P<value>[0-9OoIl][0-9OoIl \-]{2,14}[0-9OoIl])(?!\w)"
+                    + _CLOSE_QUOTE,
                     0.90,
                     _I,
                 ),
             ],
             anchors=("pass", "pwd", "pin"),
-            match_group=1,
+            match_group="value",
         )
 
 

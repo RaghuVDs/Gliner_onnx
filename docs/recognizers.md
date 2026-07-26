@@ -120,7 +120,7 @@ discovered.
 | SDE_81 | Tax ID | `NN-NNNNNNN` EIN; `9NN-NN-NNNN` ITIN | EIN campus prefixes; ITIN group ranges | ein, tax id, itin | 0.60–0.70 / +0.25–0.30 |
 | SDE_10 | Geo coordinates | signed decimal pair, ≥3 decimals | lat ±90, lon ±180 | gps, coordinates | 0.80 / +0.20 |
 | SDE_40 | Date of birth | numeric + textual dates, **context required** | — | dob, born, birth date | 0.50 / +0.40 |
-| SDE_09 | Password / PIN | value after `password:` / `pin is` (self-contextual) | — | — | 0.90 |
+| SDE_09 | Password / PIN | value after `password:` / `pin is`, quotes stripped (self-contextual) | — | — | 0.90 |
 | SDE_04 | Security Q&A | value after `security question/answer:`; classic prompts | — | — | 0.80–0.85 |
 | SDE_84 | GUID | RFC-4122 shape | — | — | 0.90 |
 | SDE_84 | Merchant/token/PAR | generic id, **context required** | must contain a digit | merchant id, token, par | 0.45 / +0.40 |
@@ -132,6 +132,27 @@ discovered.
 | SDE_83 | Travel record locator | 6 mixed alphanumerics, **context required** | must hold a letter *and* a digit | record locator, booking reference, pnr | 0.45 / +0.45 |
 | SDE_64 | Mother's maiden name | capitalised word after the phrase + a connector (self-contextual) | — | — | 0.85 |
 | SDE_80 | Street address | number + street-suffix grammar; City, ST ZIP; ZIP+4 | — | address, ship to, zip | 0.55–0.75 / +0.20 |
+
+### Credential values as speech writes them
+
+`password: X` is the form a config file uses. A transcript writes the quotes:
+
+```
+The temporary password is: "P@ssw0rd_May2026!"
+```
+
+The quotes belong to the sentence, not to the secret, so SDE_09 matches them as
+a **conditional pair** — `(?(q)…)` requires a closing quote only when an opening
+one was taken. Masking then produces `password is: "<PASSWORD>"`, which still
+shows the reader that a quoted literal stood there.
+
+The conditional is what makes the widening safe in the direction that matters. An
+optional closing quote would let a malformed pair drop the value entirely; with
+the conditional, an unterminated quote falls back to the bare grammar and keeps
+exactly the span it produced before. Over-redacting one punctuation character is
+cosmetic; losing a password because its quoting was malformed is a credential in
+the clear, so the fallback is the only acceptable failure direction and it is
+pinned by `test_an_unpaired_quote_never_loses_the_value`.
 
 ## ML recognizers (GLiNER)
 

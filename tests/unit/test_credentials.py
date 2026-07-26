@@ -80,6 +80,58 @@ def test_ocr_corrupted_pin_is_still_recovered(redactor):
     assert only_span(redactor, "pin is 4O33", "SDE_09") == "4O33"
 
 
+# ------------------------------------------------------- SDE_09 quoted values
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('password: "Copper#Kettle9"', "Copper#Kettle9"),
+        ("passcode = 'm1dnight_Harbor!'", "m1dnight_Harbor!"),
+        ('The temporary passcode is "Tr0p1cal#2026!"', "Tr0p1cal#2026!"),
+        ('password: “Copper#Kettle9”', "Copper#Kettle9"),   # curly pair
+        ('pwd = "Tr0ub4dor&3"', "Tr0ub4dor&3"),
+        ('pin is "4920"', "4920"),
+        ("pin number = '12 34 56'", "12 34 56"),
+    ],
+)
+def test_the_quotes_around_a_value_are_not_part_of_it(redactor, text, expected):
+    """`password is: "X"` masks to `password is: "<PASSWORD>"`.
+
+    Swallowing the quotes hides from the reader that a literal was quoted
+    there, and mislabels two characters of ordinary punctuation as secret.
+    """
+    assert only_span(redactor, text, "SDE_09") == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # No closing quote: the pair is conditional, so this falls back to the
+        # bare grammar rather than losing the password altogether.
+        ('password: "Copper#Kettle9', '"Copper#Kettle9'),
+        ("passcode = 'Tr0ub4dor&3", "'Tr0ub4dor&3"),
+        # A quote *inside* the value is not a delimiter.
+        ('password: ab"cd9', 'ab"cd9'),
+        # Nothing opened, so nothing may be stripped from the end.
+        ('password: Copper#Kettle9"', 'Copper#Kettle9"'),
+    ],
+)
+def test_an_unpaired_quote_never_loses_the_value(redactor, text, expected):
+    """A leak is the only unacceptable outcome here.
+
+    Over-redacting one punctuation character is a cosmetic defect; dropping the
+    password because its quoting was malformed is a credential in the clear.
+    """
+    assert only_span(redactor, text, "SDE_09") == expected
+
+
+def test_a_quoted_password_is_masked_leaving_the_quotes(redactor):
+    out = redactor.redact('The temporary password is "P@ssw0rd_May2026!"')
+    assert "P@ssw0rd" not in out.redacted_text
+    assert out.redacted_text.endswith('"<PASSWORD>"'), out.redacted_text
+
+
 # ------------------------------------------------------------- SDE_04 values
 
 
