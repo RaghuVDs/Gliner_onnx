@@ -117,6 +117,45 @@ def test_a_generic_value_does_not_propagate_even_from_an_identity_sde():
     assert propagate(text, [finding("SDE_35", 4, 9, "08/28")]) == []
 
 
+def test_a_different_field_name_blocks_propagation():
+    """The adapter knows something the shared text does not.
+
+    Identity is evidence about a *value*; a column name is evidence about an
+    *occurrence*, and the more specific evidence wins. Without this, one
+    routing number appearing in a quantity column redacts the quantity column
+    -- which broke seven adapter tests when propagation first landed.
+    """
+    from amex_pii_redactor.recognizers.base import AmbientContext
+
+    text = "021000021 and 021000021"
+    ambient = AmbientContext(
+        bounds=((0, 9), (14, 23)), texts=("routing_number", "qty")
+    )
+    found = [finding("SDE_02", 0, 9, "021000021")]
+    assert propagate(text, found, ambient=ambient) == []
+
+
+def test_the_same_field_name_still_propagates():
+    from amex_pii_redactor.recognizers.base import AmbientContext
+
+    text = "021000021 and 021000021"
+    ambient = AmbientContext(
+        bounds=((0, 9), (14, 23)), texts=("routing_number", "routing_number")
+    )
+    found = [finding("SDE_02", 0, 9, "021000021")]
+    assert len(propagate(text, found, ambient=ambient)) == 1
+
+
+def test_an_unnamed_occurrence_is_not_contradicted():
+    """Only a disagreement blocks it. Silence is not disagreement."""
+    from amex_pii_redactor.recognizers.base import AmbientContext
+
+    text = "021000021 and 021000021"
+    ambient = AmbientContext(bounds=((0, 9),), texts=("routing_number",))
+    found = [finding("SDE_02", 0, 9, "021000021")]
+    assert len(propagate(text, found, ambient=ambient)) == 1
+
+
 def test_empty_inputs():
     assert propagate("", [finding("SDE_55", 0, 5, "Vance")]) == []
     assert propagate("some text", []) == []

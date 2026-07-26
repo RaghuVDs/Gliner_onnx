@@ -32,6 +32,12 @@ Three guards, because the failure mode is over-redaction of ordinary words:
   can share a birthday, and redacting every later occurrence of a date because
   one of them was a date of birth would destroy the document for no gain. Which
   SDEs qualify is read from the catalog's classification, not written out here.
+* **A field name overrules identity.** When a format adapter has said that this
+  cell is a `routing_number` and that one is a `qty`, it knows something about
+  those two occurrences that their shared text does not. Identity is evidence
+  about a *value*; ambient context is evidence about an *occurrence*, and the
+  more specific evidence wins. Without this, one routing number appearing in a
+  quantity column would redact the quantity column.
 """
 from __future__ import annotations
 
@@ -39,6 +45,7 @@ import re
 from collections.abc import Sequence
 
 from .catalog.registry import SDE_REGISTRY
+from .recognizers.base import NO_AMBIENT, AmbientContext
 from .result import DetectionSource, Finding
 
 #: Shortest value worth searching for again. Below this, recurrence is
@@ -86,6 +93,7 @@ def propagate(
     text: str,
     findings: Sequence[Finding],
     *,
+    ambient: AmbientContext = NO_AMBIENT,
     min_length: int = MIN_PROPAGATION_LENGTH,
 ) -> list[Finding]:
     """Every unclaimed occurrence of an already-identified value.
@@ -132,6 +140,8 @@ def propagate(
         if any(covered[start:end]):
             continue
         source = best[match.group(0)]
+        if ambient and _different_field(ambient, source, start, end):
+            continue
         covered[start:end] = b"\x01" * (end - start)
         out.append(
             Finding(
@@ -155,3 +165,17 @@ def _boundary_before(value: str) -> str:
 def _boundary_after(value: str) -> str:
     """Refuse a match that ends mid-word, when the value ends with one."""
     return r"(?!\w)" if _WORD.match(value[-1]) else ""
+
+
+def _different_field(
+    ambient: AmbientContext, source: Finding, start: int, end: int
+) -> bool:
+    """Whether the adapter has named these two occurrences differently.
+
+    Only a *disagreement* blocks propagation. A candidate outside every region,
+    or in a region the source also sits in, is not contradicted by anything and
+    is claimed as usual.
+    """
+    here = ambient.for_span(start, end)
+    there = ambient.for_span(source.start, source.end)
+    return here is not None and there is not None and here != there

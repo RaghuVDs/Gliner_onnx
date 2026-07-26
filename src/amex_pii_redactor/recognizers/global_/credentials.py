@@ -30,7 +30,12 @@ class PasswordRecognizer(PatternRecognizer):
                     # A password may well end in '!' or '#', but not in the
                     # punctuation that ends a sentence — `passcode =
                     # m1dnight_Harbor!, valid for` was capturing the comma.
-                    r"(\S{2,63}[^\s,;:.]|\S{3})",
+                    # ...and it is never *only* punctuation. `The temporary
+                    # passcode is... let me see... it's "Tr0p1cal#2026!"`
+                    # matched the ellipsis and reported `...` as the password,
+                    # which both mangles the sentence and leaves the real
+                    # passcode in the clear.
+                    r"((?=\S*[^\W_])\S{2,63}[^\s,;:.]|(?=\S*[^\W_])\S{3})",
                     0.90,
                     _I,
                 ),

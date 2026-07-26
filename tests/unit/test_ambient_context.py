@@ -142,15 +142,38 @@ def test_camel_case_column_names_work_too(redactor):
 
 
 def test_ambient_applies_only_inside_its_own_bounds(redactor):
-    """A value in an untagged region must not borrow a neighbour's header."""
-    text = f"tagged {ABA} then untagged {ABA} at the end"
+    """A value in an untagged region must not borrow a neighbour's header.
+
+    Two *different* numbers, because the same one twice no longer tests this:
+    identity propagation would claim the second occurrence on the strength of
+    the first, which is correct behaviour for one account appearing twice and
+    would mask the scoping question being asked here.
+    """
+    other = "071000013"
+    text = f"tagged {ABA} then untagged {other} at the end"
     first = text.index(ABA)
     ambient = AmbientContext(
         bounds=((first, first + len(ABA)),), texts=("routing_number",)
     )
     out = redactor.redact(text, ambient=ambient).redacted_text
     assert out.count("<BANK_ACCOUNT_NUMBER>") == 1
-    assert out.count(ABA) == 1
+    assert other in out, "the untagged value has no context and must stay"
+
+
+def test_the_same_value_twice_is_propagated_across_bounds(redactor):
+    """The companion case, so the scoping test above cannot be misread.
+
+    Ambient context does not reach the second occurrence -- identity does. One
+    account number is one account number wherever it appears.
+    """
+    text = f"tagged {ABA} then untagged {ABA} at the end"
+    first = text.index(ABA)
+    ambient = AmbientContext(
+        bounds=((first, first + len(ABA)),), texts=("routing_number",)
+    )
+    out = redactor.redact(text, ambient=ambient).redacted_text
+    assert ABA not in out
+    assert out.count("<BANK_ACCOUNT_NUMBER>") == 2
 
 
 def test_no_ambient_argument_is_the_pre_existing_behaviour(redactor):

@@ -145,7 +145,7 @@ class Redactor:
         found = resolve_overlaps(self.detect(text, ambient=ambient))
         if not self.config.propagate:
             return found
-        extra = propagate_values(text, found)
+        extra = propagate_values(text, found, ambient=ambient or NO_AMBIENT)
         return resolve_overlaps(found + extra) if extra else found
 
     def redact(

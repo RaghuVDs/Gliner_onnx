@@ -48,6 +48,10 @@ ALTERNATIVES: dict[str, object] = {
     "model_cache_dir": "/tmp/model-cache",
     "saturation": 4,
     "result_cache": 16,
+    "propagate": False,
+    "rescore_floor": 0.55,
+    "rescore_window": 12,
+    "rescore_limit": 8,
     "_pattern_only": True,
 }
 

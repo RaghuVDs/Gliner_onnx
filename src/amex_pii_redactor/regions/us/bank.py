@@ -14,7 +14,7 @@ from ...recognizers.charset import (
     lookalikes_of,
     tail_lookalike,
 )
-from ...recognizers.validators import aba_checksum
+from ...recognizers.validators import aba_checksum, ipv4_valid
 
 #: ``aba_checksum`` accepts the two-digit prefixes 00-12, 21-32, 61-72 and 80,
 #: so a routing number's first digit is one of 0 1 2 3 6 7 8. A leading OCR
@@ -89,6 +89,16 @@ class BankAccountRecognizer(PatternRecognizer):
 
     Conservative (O/o/l/I only): no checksum, so aggressive letters would
     over-match. Separators (incl. tab/./!) tolerated inside the run.
+
+    Dots are tolerated as group separators, which makes an IPv4 address a
+    perfectly good candidate: `10.50.2.11` strips to `1050211`, seven digits,
+    inside the 6-17 range. In a sentence like `Bank IBAN is ... IP address
+    10.50.2.11` the banking context words are right there, so it fired -- and
+    because this element is P1 it then *won* the overlap against the IP
+    recognizer. Ten addresses in one call transcript came out labelled
+    `BANK_ACCOUNT_NUMBER`. The text was still redacted, but a network address
+    recorded as a bank account is tiered under the wrong risk, which is an
+    audit failure rather than a cosmetic one.
     """
 
     def __init__(self) -> None:
@@ -109,5 +119,11 @@ class BankAccountRecognizer(PatternRecognizer):
         )
 
     def validate(self, match: re.Match[str]) -> bool | float:
-        digits = canonicalize_digits(match.group(), aggressive=False)
+        candidate = match.group()
+        # A dotted quad is an address, not an account. Dots are tolerated as
+        # group separators here, so `10.50.2.11` strips to seven digits and
+        # passes the length check -- see the class docstring for what that cost.
+        if ipv4_valid(candidate.strip()):
+            return False
+        digits = canonicalize_digits(candidate, aggressive=False)
         return digits is not None and 6 <= len(digits) <= 17
