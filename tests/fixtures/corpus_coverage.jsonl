@@ -659,3 +659,7 @@
 {"text": "passcode is... that's \"P@ssw0rd_May2026!\" on the replacement profile.", "entities": [{"sde_id": "SDE_09", "start": 23, "end": 40}]}
 {"text": "password is...\n\"Qw3rty$Falcon\" was the wrapped line in the transcript.", "entities": [{"sde_id": "SDE_09", "start": 16, "end": 29}]}
 {"text": "The passcode is... wait... \"b1ueRidge*Trail\" — he spelled it out after.", "entities": [{"sde_id": "SDE_09", "start": 28, "end": 43}]}
+{"text": "Your PIN is... let me see... it's \"4920\" for the replacement card.", "entities": [{"sde_id": "SDE_09", "start": 35, "end": 39}]}
+{"text": "The PIN was reset to... hold on... \"8830\" this morning.", "entities": [{"sde_id": "SDE_09", "start": 36, "end": 40}]}
+{"text": "pin number is, uh, \"12 34 56\" on the file copy.", "entities": [{"sde_id": "SDE_09", "start": 20, "end": 28}]}
+{"text": "The PIN is… sorry … \"442282\" and it was mailed separately.", "entities": [{"sde_id": "SDE_09", "start": 21, "end": 27}]}

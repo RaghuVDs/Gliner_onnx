@@ -192,7 +192,18 @@ class PasswordRecognizer(PatternRecognizer):
                 ),
                 PatternDef(
                     r"\bpin(?:\s?(?:number|code))?"
-                    + _CONNECT + _OPEN_QUOTE +
+                    # The same hesitation, and the same quote guard. Guard 2 is
+                    # not applied and would be vacuous: this value grammar is
+                    # digits-only, so it can never be a lowercase word. What
+                    # replaces it is the grammar itself — measured over 5,040
+                    # generated `pin x connector x bridge x number` negatives,
+                    # an unguarded bridge adds 2,156 findings in six classes
+                    # (`2026 policy`, `1234 5678 is a card`, `10 21 30 are the
+                    # retry windows`); with the quote guard, 308 findings in
+                    # one class, `pin is... "0000" is not allowed` — which the
+                    # tight connector already reports today.
+                    + _CONNECT + _BRIDGE + _OPEN_QUOTE
+                    + _BRIDGED_VALUE_IS_QUOTED +
                     # The OCR digit tolerance accepts O/o/I/l as digits, which
                     # let `pin is 4333 on the file` run into the next word and
                     # capture `4333 o`. The value must end at a word boundary.

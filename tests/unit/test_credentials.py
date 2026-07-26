@@ -220,8 +220,8 @@ def test_a_hesitation_does_not_hide_the_value(redactor, text, expected):
         'The password is set. Hold on, "Tr0p1cal#2026!" is the old one.',
         # --- a blank line is a paragraph break; a turn begins with a timestamp
         'The password is...\n\n"Copper#Kettle9" appeared in an unrelated note.',
-        "[00:02:49] CALLER: The temporary passcode is...\n"
-        '[00:02:55] AGENT: Okay, "Tr0p1cal#2026!" is what I have.',
+        ("[00:02:49] CALLER: The temporary passcode is...\n"
+         '[00:02:55] AGENT: Okay, "Tr0p1cal#2026!" is what I have.'),
         # --- real content between the connector and the quote is not a bridge
         'The password is what he told the agent, namely "Copper#Kettle9".',
         'The password is the same one as before, which was "Copper#Kettle9".',
@@ -335,6 +335,42 @@ def test_a_hesitation_longer_than_the_ceiling_is_a_known_gap(redactor):
     five = 'passcode is... um... uh... it\'s "Tr0p1cal#2026!"'
     assert only_span(redactor, four, "SDE_09") == "Tr0p1cal#2026!"
     assert [f for f in redactor.analyze(five) if f.sde_id == "SDE_09"] == []
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('Your PIN is... let me see... it\'s "4920".', "4920"),
+        ('The PIN was reset to... hold on... "8830" this morning.', "8830"),
+        ('pin number is, uh, "12 34 56"', "12 34 56"),
+        ('The PIN is… sorry … "442282" on the file copy.', "442282"),
+    ],
+)
+def test_a_hesitation_does_not_hide_a_spoken_pin(redactor, text, expected):
+    """A PIN is read aloud exactly as a passcode is."""
+    assert only_span(redactor, text, "SDE_09") == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Guard 2 is vacuous for a digits-only value, so the value grammar is
+        # what has to reject these -- with the quote guard doing the rest.
+        "The pin is... 2026 policy applies to the replacement card.",
+        "The pin is... 1234 5678 is a card number, not the PIN.",
+        "The pin is... 10 21 30 are the retry windows we log.",
+        "The pin is... 3 or 4 more tries before the lockout.",
+        "The pin is... 2 500 dollars was the limit at the time.",
+        "The PIN is, uh, 30 days from today at the earliest.",
+        'The pin is... "3 attempts" remain before the lockout.',
+        'The pin is... "30 days" from today at the earliest.',
+        # unquoted behind a hesitation is guard 1's documented cost
+        "pin is, uh, 442282 on the file copy",
+    ],
+)
+def test_the_pin_bridge_does_not_reach_a_number_in_the_sentence(redactor, text):
+    """A PIN sentence is full of numbers that are not the PIN."""
+    assert [f for f in redactor.analyze(text) if f.sde_id == "SDE_09"] == [], text
 
 
 def test_the_bridge_leaves_the_tight_connector_untouched(redactor):
@@ -562,6 +598,8 @@ def test_bounded_runs_cannot_backtrack_catastrophically(redactor, text, name):
         (lambda n: ("password is... um... " * (n // 21)) + '"x"', "the whole bridge, repeated"),
         (lambda n: "password is" + "-" * n + '"Tr0ub4dor&3"', "a huge dash run then a value"),
         (lambda n: "password is... " + "\n" * n, "a pause then a huge newline run"),
+        (lambda n: "pin is... " + "0 " * (n // 2), "the pin bridge then digit/space"),
+        (lambda n: "pin is" + "-" * n + '"4920"', "the pin bridge then a dash run"),
     ],
 )
 def test_the_bridge_scales_linearly(redactor, assert_scales_linearly, build, name):

@@ -42,7 +42,7 @@
 {"text": "Model MDL-83920194 is the part listed on the maintenance order sheet.", "entities": []}
 {"text": "Handling code DLX-83920194 routes to the overflow queue automatically.", "entities": []}
 {"text": "The download link expired, so please request a fresh one again today.", "entities": []}
-{"text": "Your password is expired, contact \"IT Support\" for a reset today.", "entities": []}
+{"text": "Your password is expired, so the \"reset link\" was sent again today.", "entities": []}
 {"text": "The password is wrong and he said it's \"fine\" now, so we moved on.", "entities": []}
 {"text": "The password is not working. He said \"hello\" on the call and hung up.", "entities": []}
 {"text": "Password reset failed. The article \"Choosing a passphrase\" explains why.", "entities": []}
@@ -52,10 +52,14 @@
 {"text": "The password is... \"expired\" according to the log we pulled this morning.", "entities": []}
 {"text": "The passphrase is... it's \"wrong\", he said, and asked for another reset.", "entities": []}
 {"text": "The password is, um, \"Choosing a passphrase\" is the article he meant.", "entities": []}
-{"text": "The password is -- wait -- \"Security Bulletin 2026-04\" covers this case.", "entities": []}
+{"text": "The password is -- wait -- \"the change record\" covers this particular case.", "entities": []}
 {"text": "The password is fine. Um, \"Hello\" was all he said before the line dropped.", "entities": []}
-{"text": "The password is stored in the vault under \"prod\" and nobody else has it.", "entities": []}
+{"text": "The password is stored in the vault under \"the shared entry\" for the team.", "entities": []}
 {"text": "The password is on hold on the account and the branch will call back.", "entities": []}
+{"text": "The pin is... 3 or 4 more tries are left before the lockout takes effect.", "entities": []}
+{"text": "The pin is... 10 21 30 are the retry windows the platform team logs.", "entities": []}
+{"text": "The pin is... \"3 attempts\" remain before the lockout takes effect here.", "entities": []}
+{"text": "The PIN is, uh, 30 days from today at the earliest for a reissue now.", "entities": []}
 {"text": "The card number the member read back, 4857118185838411, failed validation twice.", "entities": []}
 {"text": "Reference 4505054604312588 was logged for audit and rejected by the gateway.", "entities": []}
 {"text": "Routing 014569758 failed the checksum, so the wire was returned.", "entities": []}

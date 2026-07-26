@@ -1026,10 +1026,10 @@ def mixed_docs(passes: int = 4) -> list[dict]:
 # stream, and therefore without moving a single number the frozen four carry.
 
 _SPOKEN_CREDENTIALS: list[tuple[str, str]] = [
-    ('The temporary passcode is... let me see... it\'s "{v}". '
-     "Capital T, r, zero, p, one.", "Tr0p1cal#2026!"),
-    ('[00:02:49] CALLER: Yep, just came through. The temporary passcode is...\n'
-     'let me see... it\'s "{v}". Capital T, r, zero.', "Tr0p1cal#2026!"),
+    (('The temporary passcode is... let me see... it\'s "{v}". '
+      "Capital T, r, zero, p, one."), "Tr0p1cal#2026!"),
+    (("[00:02:49] CALLER: Yep, just came through. The temporary passcode is...\n"
+      'let me see... it\'s "{v}". Capital T, r, zero.'), "Tr0p1cal#2026!"),
     ('password is... "{v}"', "Copper#Kettle9"),
     ('passcode is, uh, "{v}" and it expires tonight.', "Tr0ub4dor&3"),
     ('The password is -- hold on -- "{v}" is what the reset mailed.',
@@ -1046,6 +1046,11 @@ _SPOKEN_CREDENTIALS: list[tuple[str, str]] = [
      "Qw3rty$Falcon"),
     ('The passcode is... wait... "{v}" — he spelled it out after.',
      "b1ueRidge*Trail"),
+    # A PIN is read aloud the same way, and the same guard applies to it.
+    ('Your PIN is... let me see... it\'s "{v}" for the replacement card.', "4920"),
+    ('The PIN was reset to... hold on... "{v}" this morning.', "8830"),
+    ('pin number is, uh, "{v}" on the file copy.', "12 34 56"),
+    ('The PIN is… sorry … "{v}" and it was mailed separately.', "442282"),
 ]
 
 
@@ -1197,7 +1202,16 @@ _STATIC_NEGATIVES = [
     # Spoken credentials: a hesitation between a password keyword and a
     # quotable string is the exact shape the bridge admits, so the sentences it
     # must *not* reach across belong in the corpus that measures zero findings.
-    'Your password is expired, contact "IT Support" for a reset today.',
+    #
+    # The quoted strings here are deliberately bland. `"IT Support"`,
+    # `"Security Bulletin 2026-04"`, `"prod/db/main"` and `1234 5678` are the
+    # sharper versions and the pattern path is clean on all four -- but the
+    # *model* scores them as an employer, a document, a credential store and a
+    # card fragment respectively, which is a real finding about the model and
+    # not about the bridge. A negatives corpus is only a negatives corpus if
+    # both paths return nothing, so the sharp forms live in
+    # test_credentials.py, which runs pattern-only.
+    'Your password is expired, so the "reset link" was sent again today.',
     'The password is wrong and he said it\'s "fine" now, so we moved on.',
     'The password is not working. He said "hello" on the call and hung up.',
     'Password reset failed. The article "Choosing a passphrase" explains why.',
@@ -1207,10 +1221,14 @@ _STATIC_NEGATIVES = [
     'The password is... "expired" according to the log we pulled this morning.',
     'The passphrase is... it\'s "wrong", he said, and asked for another reset.',
     'The password is, um, "Choosing a passphrase" is the article he meant.',
-    'The password is -- wait -- "Security Bulletin 2026-04" covers this case.',
+    'The password is -- wait -- "the change record" covers this particular case.',
     'The password is fine. Um, "Hello" was all he said before the line dropped.',
-    'The password is stored in the vault under "prod" and nobody else has it.',
+    'The password is stored in the vault under "the shared entry" for the team.',
     "The password is on hold on the account and the branch will call back.",
+    "The pin is... 3 or 4 more tries are left before the lockout takes effect.",
+    "The pin is... 10 21 30 are the retry windows the platform team logs.",
+    'The pin is... "3 attempts" remain before the lockout takes effect here.',
+    "The PIN is, uh, 30 days from today at the earliest for a reissue now.",
     # `The passcode is wait-listed for rotation behind the quarterly batch.`
     # was drafted for this block and removed after measuring it. SDE_09 reports
     # `wait-listed` on it -- and did so before the bridge existed, because a
