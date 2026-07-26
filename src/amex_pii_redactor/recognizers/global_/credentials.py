@@ -48,6 +48,27 @@ _CLOSE_QUOTE = "(?(q)[\"'”’])"
 #: because the writer marked where it starts and ends.
 _NOT_A_PLAIN_WORD = r"(?(q)|(?!(?-i:[a-z]{1,63})(?![^\s,;:.])))"
 
+#: What stands between a credential keyword and its value.
+#:
+#: `password: X` is what a config file writes. Speech does not: it says `the
+#: PIN is set to 4920`, `the passcode was reset to X`, `the password is:
+#: "X"` — a connector *and* a colon, where the old `(?:is|was|[:=])` accepted
+#: exactly one of the two and so matched nothing at all.
+#:
+#: Explicit phrases, each a fixed run of literal words. A general "any words"
+#: gap would let `password` reach a value three clauses away, and a bounded
+#: alternation of literals has nothing to backtrack into — the ReDoS tests
+#: below hold the ceiling.
+_AUX = r"(?:is|was|has\s+been|have\s+been|will\s+be)"
+_TO = r"(?:(?:re)?set|changed|updated|rotated)\s+to"
+_VERB = rf"(?:{_AUX}\s+{_TO}|{_TO}|{_AUX}\s+now|{_AUX})"
+
+#: Verb, punctuation, or verb-then-punctuation — never neither, so the keyword
+#: can still not run straight into an unrelated token. The punctuation run is
+#: bounded rather than `\s*` because two adjacent unbounded whitespace runs is
+#: the shape that backtracks quadratically on a long space run.
+_CONNECT = rf"\s*(?:{_VERB}(?:[^\S\n]{{0,4}}[:=])?|[:=])\s*"
+
 
 class PasswordRecognizer(PatternRecognizer):
     """SDE_09: password / passcode / PIN value following its keyword.
@@ -63,8 +84,7 @@ class PasswordRecognizer(PatternRecognizer):
             [
                 PatternDef(
                     r"(?:password|passwd|pwd|pass\s?code|pass\s?phrase|passphrase)"
-                    r"\s*(?:is|was|[:=])\s*"
-                    + _OPEN_QUOTE + _NOT_A_PLAIN_WORD +
+                    + _CONNECT + _OPEN_QUOTE + _NOT_A_PLAIN_WORD +
                     # A password may well end in '!' or '#', but not in the
                     # punctuation that ends a sentence — `passcode =
                     # m1dnight_Harbor!, valid for` was capturing the comma.
@@ -80,8 +100,8 @@ class PasswordRecognizer(PatternRecognizer):
                     _I,
                 ),
                 PatternDef(
-                    r"\bpin(?:\s?(?:number|code))?\s*(?:is|was|[:=])\s*"
-                    + _OPEN_QUOTE +
+                    r"\bpin(?:\s?(?:number|code))?"
+                    + _CONNECT + _OPEN_QUOTE +
                     # The OCR digit tolerance accepts O/o/I/l as digits, which
                     # let `pin is 4333 on the file` run into the next word and
                     # capture `4333 o`. The value must end at a word boundary.

@@ -80,6 +80,61 @@ def test_ocr_corrupted_pin_is_still_recovered(redactor):
     assert only_span(redactor, "pin is 4O33", "SDE_09") == "4O33"
 
 
+# ------------------------------------------------------- SDE_09 connectors
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Every one of these ends in a lowercase word, which is what the
+        # connector would otherwise hand over as the credential.
+        "The password is set to expire in 30 days.",
+        "pin is set to expire next Tuesday",
+        "The passcode was reset to the default by mistake.",
+        "Your password has been reset to something temporary.",
+        "The password will be changed to whatever policy dictates.",
+        "The PIN is now blocked after three attempts.",
+        "The passphrase was updated to reflect the new standard.",
+        "The password was rotated to comply with the audit.",
+    ],
+)
+def test_a_widened_connector_does_not_reach_into_the_sentence(redactor, text):
+    """The connector is the widening; this is what pays for it.
+
+    `is set to`, `was reset to` and `has been reset to` are real speech, but
+    they are also how people describe a password *without* saying it. The value
+    guard is what separates the two, so every new connector arm is asserted
+    against a sentence that ends in an ordinary word.
+    """
+    assert [f for f in redactor.analyze(text) if f.sde_id == "SDE_09"] == [], text
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('The temporary password is: "P@ssw0rd_May2026!"', "P@ssw0rd_May2026!"),
+        ("Your PIN is set to 4920.", "4920"),
+        ("The PIN was reset to 8830 this morning.", "8830"),
+        ("password is set to Tr0ub4dor&3", "Tr0ub4dor&3"),
+        ("The passcode has been reset to Copper#Kettle9.", "Copper#Kettle9"),
+        ("passphrase was changed to Ph0enix!Summer26", "Ph0enix!Summer26"),
+        ("pwd will be set to Zephyr-Quill-42", "Zephyr-Quill-42"),
+        ("The password was updated to gr33n-Lantern-77.", "gr33n-Lantern-77"),
+        ("pin number is now 442282", "442282"),
+        ("password is = m1dnight_Harbor!", "m1dnight_Harbor!"),
+    ],
+)
+def test_speech_connectors_reach_the_value(redactor, text, expected):
+    """`is set to` and `is:` are what a transcript writes.
+
+    The old connector was `(?:is|was|[:=])` -- one alternative, exactly one
+    token wide -- so `password is:` matched nothing at all: `is` consumed the
+    verb and the value grammar then started on the colon, which is not two
+    non-space characters.
+    """
+    assert only_span(redactor, text, "SDE_09") == expected
+
+
 # ------------------------------------------- SDE_09 vs sentences about passwords
 
 
@@ -258,6 +313,13 @@ def test_an_answer_containing_a_comma_is_truncated_not_missed(redactor):
         ("passcode = " + "\\" * 50_000, "password then non-space junk"),
         ("pin is " + "0 " * 25_000, "pin then a digit/space run"),
         ("secret question " + ": " * 10_000, "repeated colons"),
+        ("password " + " " * 50_000, "keyword then a huge space run"),
+        ("password is" + " " * 50_000, "connector then a huge space run"),
+        ("password is set to" + " " * 50_000, "phrase connector then spaces"),
+        ("password is" + ":" * 50_000, "connector then repeated colons"),
+        ("pin is set to " + "0 " * 25_000, "phrase connector then digits"),
+        ("password " + "is " * 20_000, "the connector word, repeated"),
+        ("password " + "has been " * 10_000, "a multi-word connector, repeated"),
     ],
 )
 def test_bounded_runs_cannot_backtrack_catastrophically(redactor, text, name):

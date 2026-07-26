@@ -90,3 +90,11 @@
 {"text": "The password is temporary and expires tonight at midnight.", "entities": []}
 {"text": "His passphrase is wrong, so the tunnel never came up.", "entities": []}
 {"text": "The password reset link was emailed to the address on the account.", "entities": []}
+{"text": "The password is set to expire in 30 days, per the rotation policy.", "entities": []}
+{"text": "The PIN is set to expire next Tuesday unless the branch renews it.", "entities": []}
+{"text": "The passcode was reset to the default by mistake during the migration.", "entities": []}
+{"text": "Your password has been reset to something temporary; check your inbox.", "entities": []}
+{"text": "The password will be changed to whatever the new policy dictates.", "entities": []}
+{"text": "The passphrase was updated to reflect the new standard last quarter.", "entities": []}
+{"text": "The password was rotated to comply with the audit finding.", "entities": []}
+{"text": "The PIN is now blocked after three consecutive failed attempts.", "entities": []}

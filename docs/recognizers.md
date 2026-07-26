@@ -174,11 +174,41 @@ Two costs, both pinned as tests rather than left to be discovered:
 
 ### Credential values as speech writes them
 
-`password: X` is the form a config file uses. A transcript writes the quotes:
+`password: X` is the form a config file uses. A transcript writes the quotes,
+and puts a phrase where the config file puts a colon:
 
 ```
 The temporary password is: "P@ssw0rd_May2026!"
+Your PIN is set to 4920.
 ```
+
+The old connector was `(?:is|was|[:=])` — one alternative, exactly one token
+wide. So `password is:` matched **nothing at all**: `is` consumed the verb and
+the value grammar then started on the colon, which is not two non-space
+characters. The connector is now verb, punctuation, or verb-then-punctuation,
+never neither, over a bounded set of explicit phrases:
+
+| arm | example |
+|---|---|
+| `is` / `was` | `password is X` |
+| aux + `set to` | `PIN is set to 4920`, `passcode has been reset to X` |
+| bare `set to` | `password reset to X` |
+| aux + `changed`/`updated`/`rotated` + `to` | `passphrase was changed to X` |
+| aux + `now` | `pin number is now 442282` |
+| any of the above + `:` or `=` | `password is: "X"` |
+
+**Explicit phrases, not a gap.** A bounded run of any words — the shape the
+security-question label uses — would let `password` reach a value three clauses
+away, and it is the value guard above, not the connector, that has to hold the
+line once the connector is a verb. Every new arm is therefore paired with a
+sentence that ends in an ordinary word (`is set to expire in 30 days`,
+`was reset to the default`), and those eight sentences are in the negatives
+corpus, which grew 86 → 100 documents across this work and stays at 0 findings.
+
+The punctuation tail is a bounded whitespace run rather than `\s*`: two adjacent
+unbounded whitespace runs is the shape that backtracks quadratically, and the
+ReDoS ceiling is seven added cases, each 50 000 characters of the connector's
+own vocabulary repeated.
 
 The quotes belong to the sentence, not to the secret, so SDE_09 matches them as
 a **conditional pair** — `(?(q)…)` requires a closing quote only when an opening
