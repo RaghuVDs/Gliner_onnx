@@ -84,3 +84,9 @@
 {"text": "The bank rejected routing number 220114724 as structurally invalid.", "entities": []}
 {"text": "ssn 666-37-6712 was rejected: it violates the SSA allocation rules.", "entities": []}
 {"text": "The social security number 617-89-0000 on the form cannot exist.", "entities": []}
+{"text": "The password was changed yesterday and nobody wrote the ticket up.", "entities": []}
+{"text": "Your password is expired, please call the service desk to reset it.", "entities": []}
+{"text": "The passcode was reset by the branch team before the audit closed.", "entities": []}
+{"text": "The password is temporary and expires tonight at midnight.", "entities": []}
+{"text": "His passphrase is wrong, so the tunnel never came up.", "entities": []}
+{"text": "The password reset link was emailed to the address on the account.", "entities": []}

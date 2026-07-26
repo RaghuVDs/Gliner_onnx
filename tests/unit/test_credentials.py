@@ -80,6 +80,75 @@ def test_ocr_corrupted_pin_is_still_recovered(redactor):
     assert only_span(redactor, "pin is 4O33", "SDE_09") == "4O33"
 
 
+# ------------------------------------------- SDE_09 vs sentences about passwords
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The password was changed yesterday.",
+        "Your password is expired, please call back.",
+        "The passcode was reset by the branch team.",
+        "password is not set",
+        "Password: unknown",
+        "The passphrase is wrong, try again.",
+        "His pwd is invalid according to the log.",
+        "The password is temporary and expires tonight.",
+    ],
+)
+def test_a_sentence_about_a_password_is_not_a_password(redactor, text):
+    """`password` is a word people write sentences about.
+
+    The connector is a verb, so the grammar reaches straight into ordinary
+    English and reported `changed`, `expired`, `reset`, `not` and `unknown` as
+    credentials. A password is not shaped like a word: every gold value in the
+    corpora carries a digit, a capital or a separator, and none of these do.
+    """
+    assert [f for f in redactor.analyze(text) if f.sde_id == "SDE_09"] == [], text
+
+
+@pytest.mark.parametrize(
+    "password",
+    ["Copper#Kettle9", "Tr0ub4dor&3", "correct-horse-battery", "hunter2",
+     "Zephyr-Quill-42", "P@ssw0rd", "SUNFLOWER", "a!b"],
+)
+def test_the_guard_does_not_reach_a_real_password(redactor, password):
+    """The `(?-i:)` case guard, from the other side.
+
+    Without it the IGNORECASE pattern lets `[a-z]` match `Copper`'s leading
+    capital and every value above disappears — the failure mode is a silent
+    non-detection of the entire recognizer, so it is asserted explicitly
+    rather than inferred from the corpora staying green.
+    """
+    assert only_span(redactor, f"password: {password}", "SDE_09") == password
+
+
+def test_a_quoted_lowercase_word_is_still_a_password(redactor):
+    """Quoting is the writer saying where the literal starts and ends."""
+    assert only_span(redactor, 'password: "sunflower"', "SDE_09") == "sunflower"
+
+
+def test_an_unquoted_lowercase_password_is_a_known_gap(redactor):
+    """The accepted cost, pinned rather than left to be discovered.
+
+    `password: sunflower` is indistinguishable by shape from `password: expired`
+    and is given up so that six sentences about passwords stop being redacted.
+    Quote it and it is found again.
+    """
+    assert [f for f in redactor.analyze("password: sunflower")
+            if f.sde_id == "SDE_09"] == []
+
+
+def test_an_all_caps_placeholder_after_a_password_label_is_a_known_gap(redactor):
+    """Unchanged by the guard, and stated so it is not mistaken for covered.
+
+    `TBD` and `N/A` are shaped exactly like a short all-caps password, and
+    nothing in the value separates them. The name recognizer can reject them
+    because a name is Capital-then-lowercase; a password has no such structure.
+    """
+    assert only_span(redactor, "password: TBD", "SDE_09") == "TBD"
+
+
 # ------------------------------------------------------- SDE_09 quoted values
 
 

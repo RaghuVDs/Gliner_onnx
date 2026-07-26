@@ -133,6 +133,45 @@ discovered.
 | SDE_64 | Mother's maiden name | capitalised word after the phrase + a connector (self-contextual) | — | — | 0.85 |
 | SDE_80 | Street address | number + street-suffix grammar; City, ST ZIP; ZIP+4 | — | address, ship to, zip | 0.55–0.75 / +0.20 |
 
+### A password is not shaped like a word
+
+`password` is a word people write sentences about, and the connector between the
+keyword and the value is a verb, so the SDE_09 grammar reached straight into
+ordinary English. Measured on twelve realistic password sentences, six produced
+a finding and every one of them was a word from the sentence:
+
+| text | reported as the password |
+|---|---|
+| `The password was changed yesterday.` | `changed` |
+| `Your password is expired, please call back.` | `expired` |
+| `The passcode was reset by the branch team.` | `reset` |
+| `password is not set` | `not` |
+| `Password: unknown` | `unknown` |
+| `The password is set to expire in 30 days.` | `set` |
+
+An **unquoted** password value may therefore not be a bare run of lowercase
+letters. Every SDE_09 gold value in the corpora carries a digit, a capital or a
+separator — `Copper#Kettle9`, `Tr0ub4dor&3`, `correct-horse-battery`,
+`Zephyr-Quill-42` — and none of the six false positives carries any, so the rule
+is read off the value and needs no list of English words. Inside quotes the
+guard is skipped: `password: "sunflower"` is a literal because the writer marked
+where it starts and ends.
+
+The lookahead is written `(?-i:[a-z])`. The pattern is IGNORECASE, so a plain
+`[a-z]` would match `Copper`'s leading capital and reject **every** real
+password — a silent non-detection of the whole recognizer rather than a visible
+error. That is the same trap the maiden-name pattern fell into when `[A-Z]`
+captured the word `empty`, and `test_the_guard_does_not_reach_a_real_password`
+is what catches it from the other side.
+
+Two costs, both pinned as tests rather than left to be discovered:
+
+- `password: sunflower` is no longer found. It is indistinguishable by shape
+  from `password: expired`. Quoting it recovers it.
+- `password: TBD` is still found. `TBD` and `N/A` are shaped exactly like a
+  short all-caps password, and no structural rule separates them — the name
+  recognizer can reject them only because a name is Capital-then-lowercase.
+
 ### Credential values as speech writes them
 
 `password: X` is the form a config file uses. A transcript writes the quotes:

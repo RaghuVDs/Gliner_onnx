@@ -25,6 +25,29 @@ _I = re.IGNORECASE
 _OPEN_QUOTE = "(?P<q>[\"'“‘])?"
 _CLOSE_QUOTE = "(?(q)[\"'”’])"
 
+#: An unquoted password may not be a bare run of lowercase letters.
+#:
+#: `password` is a word people write sentences about, and the connector is a
+#: verb, so the grammar reaches straight into ordinary English: `The password
+#: was changed yesterday` reported `changed`, `Your password is expired`
+#: reported `expired`, `password is not set` reported `not`. Six of twelve
+#: realistic password sentences produced a finding, every one of them a word
+#: from the sentence rather than a secret.
+#:
+#: A password is not shaped like a word. Every SDE_09 gold value in the corpora
+#: carries a digit, a capital or a separator — `Copper#Kettle9`, `Tr0ub4dor&3`,
+#: `correct-horse-battery` — and none of the six false positives carries any.
+#: That is read off the value, so it needs no list of English words.
+#:
+#: `(?-i:)` because the pattern is IGNORECASE, which would otherwise let
+#: `[a-z]` match `CHANGED` — and, far worse, `Copper#Kettle9`'s leading
+#: capital, silently deleting the recognizer. This is the same trap the
+#: maiden-name guard fell into; the test below is the one that catches it.
+#:
+#: Skipped inside quotes: `password: "sunflower"` is a literal by construction,
+#: because the writer marked where it starts and ends.
+_NOT_A_PLAIN_WORD = r"(?(q)|(?!(?-i:[a-z]{1,63})(?![^\s,;:.])))"
+
 
 class PasswordRecognizer(PatternRecognizer):
     """SDE_09: password / passcode / PIN value following its keyword.
@@ -41,7 +64,7 @@ class PasswordRecognizer(PatternRecognizer):
                 PatternDef(
                     r"(?:password|passwd|pwd|pass\s?code|pass\s?phrase|passphrase)"
                     r"\s*(?:is|was|[:=])\s*"
-                    + _OPEN_QUOTE +
+                    + _OPEN_QUOTE + _NOT_A_PLAIN_WORD +
                     # A password may well end in '!' or '#', but not in the
                     # punctuation that ends a sentence — `passcode =
                     # m1dnight_Harbor!, valid for` was capturing the comma.
