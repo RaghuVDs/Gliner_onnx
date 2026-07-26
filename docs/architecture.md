@@ -117,6 +117,17 @@ why it is not the rewrite this section rejects. Both objections are about a
 - The **ML tokenizer never sees it.** GLiNER runs on `std` only. A rewritten
   view re-cuts the document into different windows, and a span's score depends
   on the window it was cut into (`docs/performance.md`).
+
+  The model *is* shown a spelled run rejoined, and `ml/spelled.py` is careful to
+  be a different thing from reading this view. It rewrites the `text` of the
+  words `split_words` produced and leaves their `start`/`end` alone, so no
+  offset map is involved and `to_original` is called on exactly the offsets it
+  was called on before — the leak surface a rewritten view opens is never
+  opened. The re-cut is real and is handled the same way: the pass is additive
+  over the unmodified first pass, it runs only on windows containing a rejoined
+  run, and its output is narrowed to spans that touch one. Narrowing it moved
+  neither of the two measured numbers, which says the re-cut was contributing
+  nothing rather than that it was safe to ignore.
 - It is **not the rule described.** "Delete separators between digits" would
   indeed glue `"paid 12, owe 345"`. The dictation rule refuses that string three
   times over: the groups are two digits, not three; the run contains no dot; and
@@ -138,6 +149,19 @@ validator to reject. Names, maiden names and passwords have no validator and so
 could never have been added to the recognizer list; extending propagation is how
 the same text gets covered without widening any net. See "Identity propagates"
 in `docs/recognizers.md`.
+
+`ml/spelled.py` is the one place a widened net is accepted with no validator
+behind it, and the honest statement is that it is paid for rather than avoided.
+It is not reading the dictation view — it never leaves the word list, so it adds
+no offset arithmetic — but it does put a string the document does not literally
+contain in front of a detector that cannot reject a wrong answer. What it buys,
+over 120 documents holding a spelled name and no plain-text copy of it: 105
+found becomes 120, 39 correctly labelled becomes 70, 86 whole-run spans become
+120. What it costs, over 740 documents pairing real PII with a spelled acronym:
+436 carrying a spurious finding becomes 492. Both numbers are pinned in
+`tests/adversarial/test_spelled_ml.py`, the second as a ceiling, because the
+hole GLiNER has on spelled text is narrowed by this change and is not closed by
+it.
 
 The ASCII fast path in `normalize()` is intentionally left in place: all
 ASCII messiness (spaces, tabs, `!`, `..`, and the OCR letters `O l I B S G Z

@@ -209,12 +209,16 @@ def restated(
 
         it's <PERSON_NAME>. That's E-L-E-A-N-O-R... Vance, V-A-N-C-E.
 
-    The dictation view already rejoins that run to ``ELEANOR``; until now only
-    the email, payment-card and bank-routing recognizers read it, and all three
-    are validator-gated on purpose. A finding located in a rewritten view has to
-    map back through an offset map, and that map is this library's leak surface,
-    so nothing may read a rewritten view without something that can reject a
-    wrong candidate.
+    The dictation view already rejoins that run to ``ELEANOR``; only the email,
+    payment-card and bank-routing recognizers read it, and all three are
+    validator-gated on purpose. A finding located in a rewritten view has to map
+    back through an offset map, and that map is this library's leak surface, so
+    nothing may read a rewritten view without something that can reject a wrong
+    candidate. (:mod:`~.ml.spelled` shows the model a rejoined run too, and
+    satisfies the rule by not reading a view at all: it rewrites the *words*
+    handed to GLiNER and moves no offset. Where it claims a run first, this pass
+    finds the span already covered and leaves it alone — the same span and SDE,
+    recorded as a detection rather than a propagation.)
 
     **This pass is gated, and its gate is stronger than a checksum: the value
     must already have been found somewhere else in this document.** It
