@@ -79,9 +79,10 @@ _LETTER_RUN = re.compile(r"[^\W\d_]+")
 #: identifies them on its own — that is what a surname is. The words of a
 #: structured value do not: `eleanor.vance@example.com` contains `example`, and
 #: without this guard a caller spelling out `E-X-A-M-P-L-E` had it masked as an
-#: email address. Measured, on 760 documents pairing a confirmed finding with a
-#: spelled-out acronym or ordinary word: that was the **only** false positive
-#: the pass produced, and it is the whole reason this pattern exists.
+#: email address. Measured, on the 740 documents of ``test_spelled_restatement``
+#: that pair a confirmed finding with a spelled-out acronym or ordinary word:
+#: that was the **only** false positive the pass produced, and removing it is
+#: the whole reason this pattern exists.
 #:
 #: `@`, a digit or a slash is the mark of a syntax, so the rule is read off the
 #: value's own shape and needs no list of which SDEs are names.
