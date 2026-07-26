@@ -145,7 +145,7 @@ discovered.
 | SDE_66 | job title | **0.40** (calibrated: "Customer" scores ~0.32) |
 | SDE_64 | mother's maiden name | 0.30 |
 | SDE_46 | emergency contact | 0.30 |
-| SDE_77 | social media profile | 0.30 |
+| SDE_77 | social media handle | 0.30 |
 | SDE_85 | login name | 0.30 |
 | SDE_83 | travel record locator | 0.30 |
 
