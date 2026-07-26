@@ -10,8 +10,44 @@ from ...recognizers.charset import (
     canonicalize_digits,
     digit_class,
     digit_class_body,
+    head_lookalike,
+    lookalikes_of,
+    tail_lookalike,
 )
 from ...recognizers.validators import aba_checksum
+
+#: ``aba_checksum`` accepts the two-digit prefixes 00-12, 21-32, 61-72 and 80,
+#: so a routing number's first digit is one of 0 1 2 3 6 7 8. A leading OCR
+#: letter has to stand for one of those, which admits O/o (0), I/l (1), Z (2),
+#: G (6) and B (8) and excludes S and q outright.
+_ABA_HEAD_LOOKALIKES = lookalikes_of("0123678", aggressive=True)
+
+
+def _routing_candidate(*, tolerant_edges: bool = False) -> str:
+    """9 digits with OCR/separator tolerance, optionally at the edges too.
+
+    The recognizer's own boundary rule — no ``-`` or ``.`` on either side, so a
+    dotted version string cannot donate a group — is passed through to the
+    lookalike branches as ``guard``; otherwise the tolerant edge would be the
+    one way past it.
+
+    ``tolerant_edges`` requires at least one edge to be a letter, for the reason
+    given in ``payment_card._pan_candidate``.
+    """
+    d, b = digit_class(True), digit_class_body(True)
+    strict_head, strict_tail = rf"(?<![{b}\-.])[0-9]", "[0-9]"
+
+    def run(head: str, tail: str) -> str:
+        return rf"{head}(?:{SEP_RUN}{d}){{7}}{SEP_RUN}{tail}"
+
+    if not tolerant_edges:
+        return rf"{run(strict_head, strict_tail)}(?![{b}\-])(?!\.\d)"
+    letter_head = head_lookalike(True, letters=_ABA_HEAD_LOOKALIKES, guard=r"\-.")
+    letter_tail = tail_lookalike(True, guard=r"\-")
+    return (
+        rf"(?:{run(letter_head, rf'(?:{strict_tail}|{letter_tail})')}"
+        rf"|{run(strict_head, letter_tail)})(?![{b}\-])(?!\.\d)"
+    )
 
 
 class RoutingNumberRecognizer(PatternRecognizer):
@@ -26,17 +62,15 @@ class RoutingNumberRecognizer(PatternRecognizer):
     """
 
     def __init__(self) -> None:
-        d, b = digit_class(True), digit_class_body(True)
         super().__init__(
             "SDE_02",
-            # first AND last chars strict [0-9] — strict last forces the greedy
-            # separator run to backtrack to a real digit boundary (see the PAN
-            # candidate note); trailing-OCR-letter routing numbers are a
-            # documented recall gap.
-            [PatternDef(
-                rf"(?<![{b}\-.])[0-9](?:{SEP_RUN}{d}){{7}}{SEP_RUN}[0-9](?![{b}\-])(?!\.\d)",
-                0.40,
-            )],
+            # Strict-edge pattern first, edge-tolerant second, so the widening
+            # is additive rather than a trade — see payment_card._pan_patterns
+            # for why a single widened pattern loses findings.
+            [
+                PatternDef(_routing_candidate(), 0.40),
+                PatternDef(_routing_candidate(tolerant_edges=True), 0.40),
+            ],
             context_words=(
                 "routing", "aba", "rtn", "wire", "ach", "swift",
                 "bank", "transit number",

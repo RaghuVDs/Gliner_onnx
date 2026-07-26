@@ -34,6 +34,8 @@ SEPARATOR_CHARS: frozenset[str] = frozenset(" \t.-_/\\!")
 # --- regex fragments (spliced into recognizer patterns) --------------------
 DIGIT_CONS = "0-9OoIl"  # char-class BODY (no brackets)
 DIGIT_AGGR = "0-9OoIlBSGZq"  # char-class BODY (no brackets)
+LOOKALIKE_CONS = "OoIl"  # the same bodies with the real digits removed —
+LOOKALIKE_AGGR = "OoIlBSGZq"  # i.e. only the letters that stand in for digits
 SEP = r"[ \t.\-_/\\!]"  # exactly one separator char
 SEP_RUN = r"[ \t.\-_/\\!]{0,3}"  # BOUNDED optional run (0..3) between digit groups
 SEP_REQ = r"[ \t.\-_/\\!]{1,3}"  # BOUNDED required run (1..3) — where a separator must exist
@@ -66,6 +68,80 @@ def digit_class(aggressive: bool) -> str:
 def digit_class_body(aggressive: bool) -> str:
     """Un-bracketed class body, for splicing into a lookbehind/lookahead."""
     return DIGIT_AGGR if aggressive else DIGIT_CONS
+
+
+def lookalike_class_body(aggressive: bool) -> str:
+    """Un-bracketed class body of the *letters only*, e.g. ``OoIl``."""
+    return LOOKALIKE_AGGR if aggressive else LOOKALIKE_CONS
+
+
+def lookalikes_of(digits: str, aggressive: bool) -> str:
+    """Class body of the lookalike letters that canonicalize into ``digits``.
+
+    A recognizer that knows which digits can legally *start* its identifier can
+    narrow its edge-tolerant class to the letters that stand for those digits.
+    That is free precision — the validator rejects the rest either way — but it
+    is bought for the scan cost, which is the reason it exists: a pattern whose
+    first character class contains ``o`` and ``l`` is attempted at roughly one
+    English character in eight instead of one in fifty.
+
+    Order follows the inventory constants so the generated class is stable
+    across runs, which keeps ``ScanInput.shared_pass`` keyed on regex source
+    able to recognise two recognizers' patterns as the same pass.
+    """
+    table = {**CONSERVATIVE_MAP, **AGGRESSIVE_MAP} if aggressive else CONSERVATIVE_MAP
+    body = "".join(ch for ch in lookalike_class_body(aggressive) if table[ch] in digits)
+    if not body:
+        raise ValueError(
+            f"no {'aggressive' if aggressive else 'conservative'} lookalike letter "
+            f"canonicalizes into any of {digits!r}; the caller has no tolerant edge "
+            f"to build and should not ask for one"
+        )
+    return body
+
+
+def head_lookalike(aggressive: bool, *, letters: str | None = None, guard: str = "") -> str:
+    """A lookalike letter allowed as a candidate's FIRST character.
+
+    Two conditions, and both are load-bearing — dropping either re-opens a
+    failure that has already been measured:
+
+    - ``(?<![A-Za-z0-9…])`` — the letter must *begin a token*. This is the
+      "card no 4111111111111111" defence: the ``o`` of "no" is preceded by a
+      letter, so it cannot donate itself to the number. Without it the leftmost
+      match starts at that ``o``, canonicalizes to a 17-digit string, fails
+      Luhn, and — because ``finditer`` resumes past a match the validator
+      rejected — the real PAN is never re-tried. Front glue is a recall bug
+      before it is ever a precision bug.
+    - ``(?=[digit class])`` — the letter must be *joined* to the number with no
+      separator. A number does not start "O 4111 1111"; a standalone lookalike
+      word ("I", "Is", "SO") sitting before a number is not its first digit.
+
+    ``letters`` narrows the class — see :func:`lookalikes_of`; the default is
+    every lookalike in the tier. ``guard`` adds characters the caller also
+    refuses to be preceded by, so a recognizer's own boundary rule (the routing
+    number's ``-`` and ``.``) still applies to this branch.
+    """
+    body = lookalike_class_body(aggressive) if letters is None else letters
+    return rf"(?<![A-Za-z0-9{guard}])[{body}](?=[{digit_class_body(aggressive)}])"
+
+
+def tail_lookalike(aggressive: bool, *, guard: str = "") -> str:
+    """A lookalike letter allowed as a candidate's LAST character.
+
+    The mirror of :func:`head_lookalike`, and the reason a previous attempt at
+    edge tolerance failed. Relaxing the last character to the plain digit class
+    let the greedy separator run cross ``". "`` and take the ``l`` of "logged"
+    or the ``S`` of "See", inflating a valid 16-digit PAN to an invalid
+    17-digit candidate that then swallowed it: structured F1 1.000 -> 0.998 and
+    OCR recall 0.986 -> 0.871, both from *false negatives*.
+
+    ``(?<=[digit class])`` is what fixes it: the trailing letter must be
+    adjacent to the previous digit, so no separator run can reach into the next
+    word. ``(?![A-Za-z0-9…])`` then requires it to *end* a token, so a letter
+    taken from inside a word cannot terminate the match either.
+    """
+    return rf"(?<=[{digit_class_body(aggressive)}])[{lookalike_class_body(aggressive)}](?![A-Za-z0-9{guard}])"
 
 
 def canonicalize_digits(s: str, *, aggressive: bool = False) -> str | None:

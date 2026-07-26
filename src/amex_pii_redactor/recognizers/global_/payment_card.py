@@ -10,25 +10,74 @@ from ..charset import (
     canonicalize_digits,
     digit_class,
     digit_class_body,
+    head_lookalike,
+    lookalikes_of,
+    tail_lookalike,
 )
 from ..validators import expiry_plausible, is_amex_pan, is_other_network_pan, luhn
 
+#: Every first digit ``is_amex_pan`` or ``is_other_network_pan`` can accept:
+#: Amex 34/37, Visa 4, Mastercard 51-55 and 2221-2720, Discover 6011/65/644-649,
+#: JCB 3528-3589. A leading OCR letter has to stand for one of these or the
+#: validator rejects the candidate whatever the pattern does, so the tolerant
+#: head class is narrowed to ``S`` (5), ``G`` (6) and ``Z`` (2) — 3 and 4 have
+#: no lookalike at all, which is why no Amex PAN can begin with a letter.
+_PAN_HEAD_LOOKALIKES = lookalikes_of("23456", aggressive=True)
 
-def _pan_candidate(aggressive: bool) -> str:
+
+def _pan_candidate(aggressive: bool, *, tolerant_edges: bool = False) -> str:
     """13-19 digits with OCR/separator tolerance.
 
-    First and last chars stay strict ``[0-9]`` so a stray OCR letter from an
-    adjacent word can never glue onto the number through a separator; the
-    lookbehind/lookahead widen to the full (possibly aggressive) digit class
-    so a candidate cannot sub-match inside a longer OCR-letter run.
+    The lookbehind/lookahead widen to the full (possibly aggressive) digit
+    class so a candidate cannot sub-match inside a longer OCR-letter run.
+
+    ``tolerant_edges`` lets a lookalike *letter* be the first or last character,
+    under the token-boundary and adjacency rules in ``charset.head_lookalike``
+    / ``tail_lookalike``. It is a second pattern rather than a replacement for
+    the strict one — see :func:`_pan_patterns` — and it requires *at least one*
+    edge to be a letter, so it re-finds none of the strict pattern's matches.
+    That is what keeps the second pass nearly free on clean text: on a document
+    with no OCR damage it yields nothing, and the per-candidate Luhn check the
+    strict pass already paid is not paid again.
     """
     d, b = digit_class(aggressive), digit_class_body(aggressive)
-    # First AND last chars stay strict [0-9]. Strict last is essential: it
-    # forces the greedy separator run to backtrack to a real digit boundary,
-    # so a trailing ". logged" (l/o are lookalikes) can't be absorbed into the
-    # match and inflate it past a valid PAN length. Cost: a PAN whose first or
-    # last digit is itself OCR'd as a letter is missed (documented recall gap).
-    return rf"(?<![{b}])[0-9](?:{SEP_RUN}{d}){{11,17}}{SEP_RUN}[0-9](?![{b}])"
+    strict_head, strict_tail = rf"(?<![{b}])[0-9]", "[0-9]"
+
+    def run(head: str, tail: str) -> str:
+        return rf"{head}(?:{SEP_RUN}{d}){{11,17}}{SEP_RUN}{tail}"
+
+    if not tolerant_edges:
+        return rf"{run(strict_head, strict_tail)}(?![{b}])"
+    letter_head = head_lookalike(aggressive, letters=_PAN_HEAD_LOOKALIKES)
+    letter_tail = tail_lookalike(aggressive)
+    return (
+        rf"(?:{run(letter_head, rf'(?:{strict_tail}|{letter_tail})')}"
+        rf"|{run(strict_head, letter_tail)})(?![{b}])"
+    )
+
+
+def _pan_patterns() -> list[PatternDef]:
+    """The strict-edge candidate, then the edge-tolerant one. Order matters.
+
+    Two patterns, not one widened pattern, because a regex that *matches* and
+    then fails ``validate`` is not free: ``finditer`` resumes past it, so an
+    over-long candidate deletes the valid one inside it rather than merely
+    failing. Edge tolerance necessarily admits longer candidates, so on its own
+    it trades false negatives for the recall it buys — measured, that is
+    exactly what the first attempt did.
+
+    Running the strict pattern as well makes the widening provably additive:
+    the first ``PatternDef`` is character-for-character the pattern that shipped
+    before, so every span found today is still found at the same score, and the
+    tolerant pass can only add. ``PatternRecognizer`` already de-duplicates
+    identical original spans across patterns and keeps the higher score, so the
+    overlap between the two costs nothing but the scan.
+    """
+    return [
+        PatternDef(_pan_candidate(aggressive=True), 0.90),
+        PatternDef(_pan_candidate(aggressive=True, tolerant_edges=True), 0.90),
+    ]
+
 
 _CARD_CONTEXT = (
     "card", "credit", "debit", "amex", "american express", "visa",
@@ -54,7 +103,7 @@ class AmexPanRecognizer(PatternRecognizer):
     def __init__(self) -> None:
         super().__init__(
             "SDE_01",
-            [PatternDef(_pan_candidate(aggressive=True), 0.90)],
+            _pan_patterns(),
             context_words=_CARD_CONTEXT,
             context_boost=0.10,
             ocr_aggressive=True,
@@ -77,7 +126,7 @@ class OtherPanRecognizer(PatternRecognizer):
     def __init__(self) -> None:
         super().__init__(
             "SDE_03",
-            [PatternDef(_pan_candidate(aggressive=True), 0.90)],
+            _pan_patterns(),
             context_words=_CARD_CONTEXT,
             context_boost=0.10,
             ocr_aggressive=True,
