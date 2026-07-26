@@ -24,14 +24,14 @@ with Redactor() as r:
 | `jsonl` | `.jsonl` `.ndjson` | semantic (unchanged lines byte-exact) | yes | — |
 | `xml` | `.xml` | semantic | no | — |
 | `html` | `.html` `.htm` `.xhtml` | byte-exact | no | — |
-| `yaml` | `.yaml` `.yml` | — | — | `yaml` |
+| `yaml` | `.yaml` `.yml` | semantic | yes (per document) | `yaml` |
 | `xlsx` | `.xlsx` `.xlsm` | — | — | `xlsx` |
 | `xls` | `.xls` | — | — | `xls` |
 | `parquet` | `.parquet` | — | — | `arrow` |
 | `orc` | `.orc` | — | — | `arrow` |
 | `avro` | `.avro` | — | — | `avro` |
 
-The last six are declared but not implemented here. They are declared anyway so
+The last five are declared but not implemented here. They are declared anyway so
 that handing over a `.parquet` says *"install the arrow extra"* rather than
 *"unknown format"*.
 
@@ -223,6 +223,61 @@ than a bare `RecursionError`.
 JSON Lines *is* streamed, one line per record. A line with no findings is
 written back **byte for byte**, so a handful of redactions does not become a
 whole-file diff, and each line keeps its own ending.
+
+### `yaml`
+
+Shares the JSON adapter's walk, key paths and write-back: **keys are never
+scanned**, the key path is the value's `fieldctx`. Multi-document streams are
+streamed one document at a time (`safe_load_all` is lazy), so a 10,000-document
+stream holds one document and one batch. A single document is materialized —
+no YAML parser can do better.
+
+**Loading is `SafeLoader` only, never `yaml.load`.** The adapter subclasses
+`yaml.SafeLoader` to *add* constructors and never to remove one, so
+`!!python/object/apply` is refused exactly as `safe_load` refuses it. A test
+asserts the subclass relationship structurally, so a later edit cannot widen it
+by accident.
+
+**Number-like scalars are kept as the characters the author typed.** This is
+the one place the YAML adapter deliberately diverges from the JSON one, and the
+reason is YAML 1.1 implicit typing:
+
+```yaml
+routing_number: 021000021     # safe_load -> 4456465, an octal int
+```
+
+Two things go wrong at once. The value stops being text, so no recognizer sees
+it and the ABA ships from a run that reported zero findings. And re-serializing
+writes `4456465` back into the file — a redaction run that also corrupts data.
+Leading-zero digit runs are precisely how routing numbers, account numbers and
+zero-padded identifiers get written. So `!!int`, `!!float` and `!!timestamp`
+scalars are constructed as their **source text plus their tag**: they are
+scanned as strings, and an untouched one is emitted verbatim in its original
+plain style, so it re-reads as the same int, float or date. `0x1f`, `1_000_000`,
+`1:30`, `00042` and `1985-03-14` all round-trip character for character; a
+`dob:` is now findable where a `datetime.date` was not. In JSON a number really
+is a number and there is no source text to preserve, which is why that adapter
+still leaves numbers alone.
+
+Three fidelity costs, stated rather than discovered:
+
+- **Comments do not survive.** PyYAML's emitter has none.
+- **Merge keys are expanded.** `<<: *defaults` is flattened by the parser before
+  the adapter sees anything, so the merged keys come back written out.
+- **Aliases survive only where the redacted document still shares the object.**
+  Two sites of one anchored scalar sit under different key paths and can get
+  different answers from ambient context; a redacted site therefore gets its own
+  value and the anchor expands. Re-aliasing would force one site's answer onto
+  the other, and that goes wrong in the direction that leaves a value in the
+  clear.
+
+Two constructs are **refused** rather than walked past. `!!set`, `!!omap` and
+`!!pairs` hold their values in a Python `set` or in tuples, which the write-back
+cannot address — skipping them would report a clean run over values nothing
+scanned. And a **duplicate key** is a `MalformedDocumentError`: PyYAML keeps the
+last one and drops the rest in silence, so redacting such a file would delete
+data as well as secrets. A `<<` merge that an explicit key overrides is not a
+duplicate and is not refused.
 
 ### `xml`
 

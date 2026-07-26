@@ -11,6 +11,7 @@ import codecs
 import json
 import warnings
 import zipfile
+from importlib.util import find_spec
 
 import pytest
 
@@ -44,6 +45,40 @@ TRUNCATED: dict[str, str] = {
     "data.jsonl": '{"ssn": "' + SSN + '"}\n{"ssn": ',
     "data.xml": f"<customer><ssn>{SSN}",
 }
+
+#: Clean equivalents, for the "a parse that found nothing still says so" case.
+CLEAN: dict[str, str] = {
+    "note.txt": "nothing here\n",
+    "data.csv": "a,b\n1,2\n",
+    "data.tsv": "a\tb\n1\t2\n",
+    "data.json": '{"a": "nothing"}',
+    "data.jsonl": '{"a": "nothing"}\n',
+    "data.xml": "<a><b>nothing</b></a>",
+    "page.html": "<p>nothing</p>",
+}
+
+#: The same documents with a latin-1-only character in them, so the strict-UTF-8
+#: decode genuinely fails for every format rather than for the two that happen
+#: to contain a name with an accent.
+LATIN1_DOCUMENTS: dict[str, str] = {
+    "note.txt": f"caf\xe9 record\nssn {SSN}\nend\n",
+    "data.csv": f"name,ssn\ncaf\xe9,{SSN}\n",
+    "data.tsv": f"name\tssn\ncaf\xe9\t{SSN}\n",
+    "data.json": '{"note": "caf\xe9", "customer": {"ssn": "' + SSN + '"}}',
+    "data.jsonl": '{"note": "caf\xe9", "ssn": "' + SSN + '"}\n',
+    "data.xml": f"<customer><note>caf\xe9</note><ssn>{SSN}</ssn></customer>",
+    "page.html": f"<p>caf\xe9 - ssn {SSN}</p>",
+}
+
+#: Formats whose adapter needs an optional extra join the matrix only when the
+#: extra is installed. A missing extra is its own tested failure further down;
+#: what must not happen is a format quietly sitting out the shared guarantees
+#: on a machine where it *can* run.
+if find_spec("yaml") is not None:
+    DOCUMENTS["data.yaml"] = f"customer:\n  name: Alice\n  ssn: {SSN}\n"
+    TRUNCATED["data.yaml"] = f'customer:\n  ssn: "{SSN}\n  note: [1, 2\n'
+    CLEAN["data.yaml"] = "a: nothing\n"
+    LATIN1_DOCUMENTS["data.yaml"] = f"note: caf\xe9\nssn: {SSN}\n"
 
 
 @pytest.fixture(scope="module")
@@ -133,16 +168,7 @@ def test_every_format_warns_when_a_non_empty_file_finds_nothing(
     redactor, tmp_path, name
 ):
     """The signal that a misparse produces. Every format, or it is not a signal."""
-    clean = {
-        "note.txt": "nothing here\n",
-        "data.csv": "a,b\n1,2\n",
-        "data.tsv": "a\tb\n1\t2\n",
-        "data.json": '{"a": "nothing"}',
-        "data.jsonl": '{"a": "nothing"}\n',
-        "data.xml": "<a><b>nothing</b></a>",
-        "page.html": "<p>nothing</p>",
-    }[name]
-    src = write(tmp_path, name, clean)
+    src = write(tmp_path, name, CLEAN[name])
     with pytest.warns(UserWarning, match="no findings at all"):
         redactor.redact_file(src, output_path=tmp_path / f"c-{name}")
 
@@ -217,20 +243,6 @@ def test_undecodable_bytes_fail_loudly_in_every_format(redactor, tmp_path, name)
     src.write_bytes(DOCUMENTS[name].encode() + b"\x81\x8f\x90\x9d")
     with pytest.raises(DecodeError):
         redactor.redact_file(src, output_path=tmp_path / f"m-{name}")
-
-
-#: The same documents with a latin-1-only character in them, so the strict-UTF-8
-#: decode genuinely fails for every format rather than for the two that happen
-#: to contain a name with an accent.
-LATIN1_DOCUMENTS: dict[str, str] = {
-    "note.txt": f"caf\xe9 record\nssn {SSN}\nend\n",
-    "data.csv": f"name,ssn\ncaf\xe9,{SSN}\n",
-    "data.tsv": f"name\tssn\ncaf\xe9\t{SSN}\n",
-    "data.json": '{"note": "caf\xe9", "customer": {"ssn": "' + SSN + '"}}',
-    "data.jsonl": '{"note": "caf\xe9", "ssn": "' + SSN + '"}\n',
-    "data.xml": f"<customer><note>caf\xe9</note><ssn>{SSN}</ssn></customer>",
-    "page.html": f"<p>caf\xe9 - ssn {SSN}</p>",
-}
 
 
 @pytest.mark.parametrize("name", sorted(LATIN1_DOCUMENTS))
