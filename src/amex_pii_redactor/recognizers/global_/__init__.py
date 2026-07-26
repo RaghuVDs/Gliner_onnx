@@ -20,6 +20,7 @@ from .identifiers import (
     TravelRecordLocatorRecognizer,
 )
 from .ip import Ipv4Recognizer, Ipv6Recognizer
+from .names import NameFieldRecognizer
 from .payment_card import (
     AmexPanRecognizer,
     AmexPartialPanRecognizer,
@@ -34,6 +35,7 @@ from .payment_card import (
 def build() -> list[Recognizer]:
     return [
         MaidenNameRecognizer(),
+        NameFieldRecognizer(),
         TravelRecordLocatorRecognizer(),
         AmexPanRecognizer(),
         OtherPanRecognizer(),

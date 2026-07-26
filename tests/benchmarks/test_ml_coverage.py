@@ -56,14 +56,15 @@ def removal_rates():
 
 
 def test_overall_removal_rate(removal_rates):
-    """Measured 2026-07-25: 109 of 114 (0.956).
+    """Measured 2026-07-25: 111 of 114 (0.974).
 
     Was 0.904 until SDE_64 and SDE_83 -- both ML-only, both stuck at 6 of 9 --
-    were given pattern recognizers and reached 1.000.
+    were given pattern recognizers and reached 1.000, then 0.956 until a
+    field-label recognizer took SDE_55 from 0.833 to 0.944.
     """
     removed = sum(r for r, _ in removal_rates.values())
     gold = sum(g for _, g in removal_rates.values())
-    assert removed / gold >= 0.94, f"only {removed}/{gold} gold values removed"
+    assert removed / gold >= 0.96, f"only {removed}/{gold} gold values removed"
 
 
 @pytest.mark.parametrize(
@@ -89,15 +90,16 @@ def test_label_confusion_is_not_counted_as_a_leak(removal_rates):
 
 
 @pytest.mark.parametrize(
-    ("sde", "floor"), [("SDE_55", 0.80), ("SDE_13", 0.85)]
+    ("sde", "floor"), [("SDE_55", 0.90), ("SDE_13", 0.85)]
 )
 def test_the_labels_that_do_leak_have_a_floor(removal_rates, sde, floor):
     """The real gaps, floored where they measure so they cannot quietly widen.
 
-    Measured 2026-07-25: SDE_55 0.833, SDE_13 0.889. These are values the model
+    Measured 2026-07-25: SDE_55 0.944, SDE_13 0.889. These are values the model
     does not find at all — not relabels — and they are what is left of the
     backlog this corpus exists to name. SDE_64 and SDE_83 used to be here at
-    0.667 apiece; both are now on the pattern path at 1.000.
+    0.667 apiece and SDE_55 at 0.833; all three improved by moving the
+    label-shaped cases onto the pattern path rather than by tuning the model.
     """
     removed, gold = removal_rates[sde]
     assert removed / gold >= floor, f"{sde}: {removed}/{gold} removed"
