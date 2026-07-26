@@ -231,6 +231,47 @@ def test_findings_slice_the_original_exactly(redactor):
     assert checked > 200, f"only {checked} findings fuzzed; too weak to conclude"
 
 
+#: Frames whose value is delimited by something other than whitespace — a
+#: quote pair, or a spoken connector. The fuzz alphabet above is built from
+#: numeric entities, so these spans are otherwise never offset-checked, and
+#: they are exactly the ones that gained a conditional group.
+_DELIMITED_FRAMES = [
+    'password: "{v}"',
+    "The temporary password is: “{v}”",
+    "password is set to {v}",
+    "passcode was reset to '{v}'",
+    "pin is set to 4920 and the password is {v}",
+    "My name is {n}",
+    "Her legal name is: {n}",
+    "cardmember name was {n}",
+]
+_FRAME_VALUES = ["Copper#Kettle9", "Tr0ub4dor&3", LIG + "reball9",
+                 "Zephyr-Quill-42", "P@ss" + ZW + "w0rd_2026!"]
+_FRAME_NAMES = ["Aisha Patel", LIG + "ona Sato", "Marcus" + ZW + " Whitfield",
+                "Colin O’Rourke"]
+
+
+@pytest.mark.parametrize("prefix", ["", ZW, "­", "﻿", "  "])
+def test_quoted_and_spoken_values_slice_the_original_exactly(redactor, prefix):
+    """The invariant on the spans whose delimiter is a quote, not a space.
+
+    A conditional group gives up the closing quote on backtracking, and a
+    ligature or a zero-width character moves every offset after it. Both at
+    once is where an off-by-one would hide: the redacted text would still look
+    redacted while the mask sat one character off the value.
+    """
+    checked = 0
+    for frame in _DELIMITED_FRAMES:
+        for value in _FRAME_VALUES:
+            for name in _FRAME_NAMES:
+                text = prefix + frame.format(v=value, n=name)
+                for f in redactor.analyze(text):
+                    assert text[f.start:f.end] == f.matched_text, repr(text)
+                    assert 0 <= f.start < f.end <= len(text)
+                    checked += 1
+    assert checked > 100, f"only {checked} findings fuzzed; too weak to conclude"
+
+
 _NOISE = ZERO_WIDTH + BIDI + COMBINING
 
 
