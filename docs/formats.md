@@ -29,11 +29,11 @@ with Redactor() as r:
 | `xls` | `.xls` | read-only (convert out) | no | `xls` |
 | `parquet` | `.parquet` | semantic | yes (by row group) | `arrow` |
 | `orc` | `.orc` | semantic | yes (by stripe) | `arrow` |
-| `avro` | `.avro` | — | — | `avro` |
+| `avro` | `.avro` | semantic | yes (by block) | `avro` |
 
-`avro` is declared but not implemented here. It is declared anyway so that
-handing over a `.avro` says *"install the avro extra"* rather than
-*"unknown format"*.
+Every format in the table is implemented. The registry keeps entries for formats
+whose extra is not installed so that handing over a `.parquet` says *"install the
+arrow extra"* rather than *"unknown format"*.
 
 ### Binary formats
 
@@ -414,6 +414,36 @@ Parquet, and one stripe is bounded by whatever wrote the file.
 A file with no rows still has a schema. An `ORCWriter` that is never written to
 closes into a stub too short to reopen, so an empty table is written explicitly
 — losing the schema would turn "empty" into "corrupt".
+
+### `avro`
+
+Records arrive as dicts whose keys *are* the schema's field names, so the key
+path is the `fieldctx` for the same reason it is in JSON — and here the names
+are declared rather than incidental. Streaming is by block, Avro's own unit:
+`block_reader` decompresses one block and `fastavro.write.Writer` appends
+records incrementally, so a 1M-record file holds one block. Each block declares
+its compressed size and yields its decompressed buffer, so the expansion ratio
+is checked against `max_archive_expansion` as the file is read.
+
+**The schema is walked alongside the data**, not inferred from it, because two
+Avro types both arrive as Python `bytes`:
+
+- `bytes` is variable length; a mask can replace it, and one holding UTF-8 is
+  scanned like any string.
+- `fixed` is a declared width. A 5-character mask in a `fixed(16)` makes the
+  file unwritable, so those fields are **skipped** — stated here rather than
+  discovered at `writer()`.
+
+Union branches are resolved to the one that actually holds the value, and
+**named type references are resolved against the definitions collected up
+front**. Avro spells a record out once and says `"type": "Address"` afterwards;
+without that map the second and every later use would be walked with no schema,
+and a schema-blind walk cannot tell `bytes` from `fixed`, so it would skip both
+and the field would silently stop being scanned. A test covers exactly that
+second use.
+
+Codec and user metadata are carried over; `avro.codec` and `avro.schema` are
+not, because the writer owns them.
 
 ### `xml`
 

@@ -21,11 +21,12 @@ from __future__ import annotations
 import enum
 import io
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Protocol, TextIO
 
-from ..errors import DecodeError
+from ..errors import DecodeError, FormatError, MalformedDocumentError
 from .io.encoding import decode_bytes, probe_encoding
 from .io.limits import check_size
 
@@ -235,6 +236,34 @@ class Source:
         return decode_bytes(
             raw, origin=self.origin, encoding=self.encoding, errors=errors
         ).text
+
+
+@contextmanager
+def reading(origin: str, what: str) -> Iterator[None]:
+    """Turn a third-party parser's own failure into a :class:`FormatError`.
+
+    Opening a file is not the only place a container parser fails. A truncated
+    Avro file opens fine and raises ``EOFError`` on the third block; a Parquet
+    file with a damaged page raises ``ArrowInvalid`` from the middle of a read.
+    Left alone those reach the operator as a stack trace through a vendored
+    Cython module, which says nothing about which file was bad or what to do.
+
+    Wrapped narrowly, around the parser call and nothing else, so that an
+    engine error raised *through* an adapter's ``yield`` is never relabelled as
+    a malformed document. ``StopIteration`` and this library's own errors pass
+    through untouched — the first because swallowing it inside a generator is a
+    ``RuntimeError`` waiting to happen, the second because a size cap that
+    already said exactly what was wrong must not be overwritten by a vaguer
+    message.
+    """
+    try:
+        yield
+    except (StopIteration, FormatError):
+        raise
+    except Exception as exc:
+        raise MalformedDocumentError(
+            f"{origin}: {what}: {type(exc).__name__}: {exc}"
+        ) from exc
 
 
 class Adapter(Protocol):

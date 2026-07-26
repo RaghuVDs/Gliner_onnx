@@ -248,6 +248,8 @@ SPECS: tuple[AdapterSpec, ...] = (
         extra="avro",
         modules=("fastavro",),
         factory=f"{_PKG}.avro:AvroAdapter",
+        binary=True,
+        streaming=True,
     ),
 )
 

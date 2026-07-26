@@ -30,7 +30,14 @@ from typing import IO, TYPE_CHECKING, Any
 
 from ..errors import MalformedDocumentError
 from . import arrow
-from .base import Fidelity, Source, UnitBatch, UnitOutcome, UnitStream
+from .base import (
+    Fidelity,
+    Source,
+    UnitBatch,
+    UnitOutcome,
+    UnitStream,
+    reading,
+)
 from .base import batched as _batched
 from .extras import require
 from .io.limits import check_archive
@@ -70,7 +77,10 @@ class ParquetAdapter:
                     # a 1M-row file written in 100k-row groups holds 100k rows,
                     # not a million. Within it the scan is sub-batched so the
                     # materialized Python values stay bounded by batch_units.
-                    table = reader.read_row_group(group)
+                    with reading(
+                        self.source.origin, f"reading row group {group}"
+                    ):
+                        table = reader.read_row_group(group)
                     rebuilt = []
                     for part in table.to_batches(max_chunksize=rows):
                         plan = arrow.plan_batch(

@@ -26,7 +26,14 @@ from typing import IO, TYPE_CHECKING, Any
 
 from ..errors import MalformedDocumentError, UnsafeDocumentError
 from . import arrow
-from .base import Fidelity, Source, UnitBatch, UnitOutcome, UnitStream
+from .base import (
+    Fidelity,
+    Source,
+    UnitBatch,
+    UnitOutcome,
+    UnitStream,
+    reading,
+)
 from .base import batched as _batched
 from .extras import require
 
@@ -60,7 +67,10 @@ class OrcAdapter:
                 uid = 0
                 decoded = 0
                 for index in range(reader.nstripes):
-                    stripe = reader.read_stripe(index)
+                    with reading(
+                        self.source.origin, f"reading stripe {index}"
+                    ):
+                        stripe = reader.read_stripe(index)
                     decoded += stripe.nbytes
                     if decoded > self.options.limits.max_bytes:
                         raise UnsafeDocumentError(
