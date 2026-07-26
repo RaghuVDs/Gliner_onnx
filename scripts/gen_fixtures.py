@@ -594,6 +594,51 @@ def gen_security_question() -> str:
     ])
 
 
+#: IBANs and MAC addresses are drawn from fixed lists rather than generated,
+#: and the lists are cycled rather than sampled, so **neither factory consumes
+#: the shared RNG**. That is deliberate and load-bearing: every v2 corpus after
+#: the coverage one draws from the same seeded stream, so a factory that took a
+#: single random number here would rewrite `tabular`, `negatives`, `ocr_hard`,
+#: `ml_coverage`, `multiwindow` and `ocr_digit` as a side effect, and the diff
+#: would look like a detector regression.
+#:
+#: An IBAN's check digits are a function of the rest of it, so generating one
+#: means implementing MOD-97 twice — once here and once in the validator — and
+#: a corpus that shares its generator's bug with the detector measures nothing.
+#: Published registry examples are used instead.
+_IBAN_VALUES = (
+    "GB82WEST12345698765432", "DE89370400440532013000", "NL91ABNA0417164300",
+    "CH9300762011623852957", "FR1420041010050500013M02606",
+    "TR330006100519786457841326", "ES9121000418450200051332",
+    "BE68539007547034", "IT60X0542811101000000123456", "PL61109010140000071219812874",
+    "NO9386011117947", "SE4550000000058398257466", "PT50000201231234567890154",
+    "IE29AIBK93115212345678", "AT611904300234573201", "DK5000400440116243",
+)
+
+#: The `US..` values are the shape a real call transcript actually carries.
+#: None can pass MOD-97 (the US issues no IBANs), so these are the gold data
+#: for the context-gated shape arm rather than the checksum arm.
+_IBAN_SHAPE_VALUES = (
+    "US33CHEM00000012345678", "US89BARC20000098765432", "US55BOFA30000023456789",
+    "US77PNCB40000087654321", "US66FITB90000087654329",
+)
+
+def _cycler(values: tuple[str, ...]) -> Callable[[], str]:
+    """A zero-RNG factory that walks ``values`` in order, forever."""
+    state = {"i": 0}
+
+    def take() -> str:
+        value = values[state["i"] % len(values)]
+        state["i"] += 1
+        return value
+
+    return take
+
+
+gen_iban = _cycler(_IBAN_VALUES)
+gen_iban_shape = _cycler(_IBAN_SHAPE_VALUES)
+
+
 # ------------------------------------------------------- coverage corpus
 #
 # One entry per detector arm, not per SDE: SDE_02 has a routing arm and an
@@ -857,6 +902,21 @@ _COVERAGE_SPEC: list[CoverageSpec] = [
         "PAR {v} links the tokens to one account.",
         "payment token {v} was reused across both attempts.",
     ]),
+    # Appended, not filed beside the other SDE_02 arms, so the docs above keep
+    # their positions and the corpus diff for this change is purely additive.
+    ("SDE_02", gen_iban, [
+        "Settlement wired to IBAN {v} on the value date.",
+        "The member's IBAN {v} was confirmed by the branch.",
+        "Payout account {v} is registered to the same holder.",
+        "Refund returned to {v} after the chargeback closed.",
+        "IBAN {v} appears on the mandate form.",
+        "Beneficiary iban is {v} per the remittance advice.",
+    ]),
+    ("SDE_02", gen_iban_shape, [
+        "The caller read the IBAN {v} from the checkbook.",
+        "Bank of America IBAN is {v} for the ACH leg.",
+        "international IBAN number on my checkbook is {v}.",
+    ]),
 ]
 
 
@@ -1013,6 +1073,12 @@ _STATIC_NEGATIVES = [
     "Nothing in this note is sensitive; it exists to confirm the file was opened.",
     "The agent documented the call, closed the case, and moved on to the next one.",
     "Weather delayed the courier, so the packet will be re-sent on Monday morning.",
+    # IBAN: the context words are common even where no account number is.
+    "Please wire the SWIFT instructions to the account number owner before Friday.",
+    "ACCOUNT NUMBER VERIFICATION COMPLETED SUCCESSFULLY ACROSS EVERY REGION.",
+    "The iban migration runbook lives beside INTERNATIONALPAYMENTS2026 in the wiki.",
+    "Bank account onboarding for TREASURYOPERATIONS filed under the usual folder.",
+    "International bank account guidance was rewritten by the payments team.",
 ]
 
 

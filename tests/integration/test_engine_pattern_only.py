@@ -137,3 +137,27 @@ def test_repeated_calls_are_deterministic(redactor):
     a = redactor.redact(text).redacted_text
     b = redactor.redact(text).redacted_text
     assert a == b
+
+
+def test_iban_redacts_as_a_bank_account_number(redactor):
+    text = "Bank IBAN is GB82WEST12345698765432 for the wire."
+    res = redactor.redact(text)
+    assert res.redacted_text == "Bank IBAN is <BANK_ACCOUNT_NUMBER> for the wire."
+
+
+def test_iban_country_prefix_is_not_left_behind(redactor):
+    """`BankAccountRecognizer` claims the digit tail; the IBAN must win the
+    whole token or the redacted output still names the issuing bank."""
+    text = "Bank IBAN is US33CHEM00000012345678 for the wire."
+    res = redactor.redact(text)
+    assert res.redacted_text == "Bank IBAN is <BANK_ACCOUNT_NUMBER> for the wire."
+
+
+def test_iban_propagates_to_its_other_occurrences(redactor):
+    """SDE_02 is BAN, not PIA, so identity propagation applies: the second
+    mention carries no context word of its own."""
+    text = (
+        "Bank IBAN is GB82WEST12345698765432 on the wire form. "
+        "Ops later quoted GB82WEST12345698765432 back to the caller."
+    )
+    assert "GB82WEST12345698765432" not in redactor.redact(text).redacted_text

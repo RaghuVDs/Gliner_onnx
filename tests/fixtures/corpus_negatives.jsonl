@@ -24,6 +24,11 @@
 {"text": "Nothing in this note is sensitive; it exists to confirm the file was opened.", "entities": []}
 {"text": "The agent documented the call, closed the case, and moved on to the next one.", "entities": []}
 {"text": "Weather delayed the courier, so the packet will be re-sent on Monday morning.", "entities": []}
+{"text": "Please wire the SWIFT instructions to the account number owner before Friday.", "entities": []}
+{"text": "ACCOUNT NUMBER VERIFICATION COMPLETED SUCCESSFULLY ACROSS EVERY REGION.", "entities": []}
+{"text": "The iban migration runbook lives beside INTERNATIONALPAYMENTS2026 in the wiki.", "entities": []}
+{"text": "Bank account onboarding for TREASURYOPERATIONS filed under the usual folder.", "entities": []}
+{"text": "International bank account guidance was rewritten by the payments team.", "entities": []}
 {"text": "The card number the member read back, 4857118185838411, failed validation twice.", "entities": []}
 {"text": "Reference 4505054604312588 was logged for audit and rejected by the gateway.", "entities": []}
 {"text": "Routing 014569758 failed the checksum, so the wire was returned.", "entities": []}

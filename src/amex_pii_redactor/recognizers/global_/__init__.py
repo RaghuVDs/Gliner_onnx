@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from ..base import Recognizer
+from .bank_intl import IbanRecognizer, IbanShapeRecognizer
 from .credentials import (
     MaidenNameRecognizer,
     PasswordRecognizer,
@@ -42,6 +43,8 @@ def build() -> list[Recognizer]:
         AmexPartialPanRecognizer(),
         OtherPartialPanRecognizer(),
         TrackDataRecognizer(),
+        IbanRecognizer(),
+        IbanShapeRecognizer(),
         CardExpirationRecognizer(),
         CardSecurityCodeRecognizer(),
         EmailRecognizer(),

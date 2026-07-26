@@ -526,6 +526,33 @@
 {"text": "reference number APN6548R5J21FBS was quoted by the merchant.", "entities": [{"sde_id": "SDE_84", "start": 17, "end": 32}]}
 {"text": "PAR C4GT7NNR8WQ links the tokens to one account.", "entities": [{"sde_id": "SDE_84", "start": 4, "end": 15}]}
 {"text": "payment token GBK061MKWWH8SJRD was reused across both attempts.", "entities": [{"sde_id": "SDE_84", "start": 14, "end": 30}]}
+{"text": "Settlement wired to IBAN GB82WEST12345698765432 on the value date.", "entities": [{"sde_id": "SDE_02", "start": 25, "end": 47}]}
+{"text": "The member's IBAN DE89370400440532013000 was confirmed by the branch.", "entities": [{"sde_id": "SDE_02", "start": 18, "end": 40}]}
+{"text": "Payout account NL91ABNA0417164300 is registered to the same holder.", "entities": [{"sde_id": "SDE_02", "start": 15, "end": 33}]}
+{"text": "Refund returned to CH9300762011623852957 after the chargeback closed.", "entities": [{"sde_id": "SDE_02", "start": 19, "end": 40}]}
+{"text": "IBAN FR1420041010050500013M02606 appears on the mandate form.", "entities": [{"sde_id": "SDE_02", "start": 5, "end": 32}]}
+{"text": "Beneficiary iban is TR330006100519786457841326 per the remittance advice.", "entities": [{"sde_id": "SDE_02", "start": 20, "end": 46}]}
+{"text": "Settlement wired to IBAN ES9121000418450200051332 on the value date.", "entities": [{"sde_id": "SDE_02", "start": 25, "end": 49}]}
+{"text": "The member's IBAN BE68539007547034 was confirmed by the branch.", "entities": [{"sde_id": "SDE_02", "start": 18, "end": 34}]}
+{"text": "Payout account IT60X0542811101000000123456 is registered to the same holder.", "entities": [{"sde_id": "SDE_02", "start": 15, "end": 42}]}
+{"text": "Refund returned to PL61109010140000071219812874 after the chargeback closed.", "entities": [{"sde_id": "SDE_02", "start": 19, "end": 47}]}
+{"text": "IBAN NO9386011117947 appears on the mandate form.", "entities": [{"sde_id": "SDE_02", "start": 5, "end": 20}]}
+{"text": "Beneficiary iban is SE4550000000058398257466 per the remittance advice.", "entities": [{"sde_id": "SDE_02", "start": 20, "end": 44}]}
+{"text": "Settlement wired to IBAN PT50000201231234567890154 on the value date.", "entities": [{"sde_id": "SDE_02", "start": 25, "end": 50}]}
+{"text": "The member's IBAN IE29AIBK93115212345678 was confirmed by the branch.", "entities": [{"sde_id": "SDE_02", "start": 18, "end": 40}]}
+{"text": "Payout account AT611904300234573201 is registered to the same holder.", "entities": [{"sde_id": "SDE_02", "start": 15, "end": 35}]}
+{"text": "Refund returned to DK5000400440116243 after the chargeback closed.", "entities": [{"sde_id": "SDE_02", "start": 19, "end": 37}]}
+{"text": "IBAN GB82WEST12345698765432 appears on the mandate form.", "entities": [{"sde_id": "SDE_02", "start": 5, "end": 27}]}
+{"text": "Beneficiary iban is DE89370400440532013000 per the remittance advice.", "entities": [{"sde_id": "SDE_02", "start": 20, "end": 42}]}
+{"text": "The caller read the IBAN US33CHEM00000012345678 from the checkbook.", "entities": [{"sde_id": "SDE_02", "start": 25, "end": 47}]}
+{"text": "Bank of America IBAN is US89BARC20000098765432 for the ACH leg.", "entities": [{"sde_id": "SDE_02", "start": 24, "end": 46}]}
+{"text": "international IBAN number on my checkbook is US55BOFA30000023456789.", "entities": [{"sde_id": "SDE_02", "start": 45, "end": 67}]}
+{"text": "The caller read the IBAN US77PNCB40000087654321 from the checkbook.", "entities": [{"sde_id": "SDE_02", "start": 25, "end": 47}]}
+{"text": "Bank of America IBAN is US66FITB90000087654329 for the ACH leg.", "entities": [{"sde_id": "SDE_02", "start": 24, "end": 46}]}
+{"text": "international IBAN number on my checkbook is US33CHEM00000012345678.", "entities": [{"sde_id": "SDE_02", "start": 45, "end": 67}]}
+{"text": "The caller read the IBAN US89BARC20000098765432 from the checkbook.", "entities": [{"sde_id": "SDE_02", "start": 25, "end": 47}]}
+{"text": "Bank of America IBAN is US55BOFA30000023456789 for the ACH leg.", "entities": [{"sde_id": "SDE_02", "start": 24, "end": 46}]}
+{"text": "international IBAN number on my checkbook is US77PNCB40000087654321.", "entities": [{"sde_id": "SDE_02", "start": 45, "end": 67}]}
 {"text": "Verified SSN 290-50-0866 for the member reachable on 513.737.2531.", "entities": [{"sde_id": "SDE_11", "start": 13, "end": 24}, {"sde_id": "SDE_82", "start": 53, "end": 65}]}
 {"text": "Card 4580634729826764 (exp 05/2027) was used at the merchant.", "entities": [{"sde_id": "SDE_03", "start": 5, "end": 21}, {"sde_id": "SDE_35", "start": 27, "end": 34}]}
 {"text": "Wire to routing number 088305691, checking account 788652736, same day.", "entities": [{"sde_id": "SDE_02", "start": 23, "end": 32}, {"sde_id": "SDE_02", "start": 51, "end": 60}]}

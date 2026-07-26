@@ -20,6 +20,8 @@ from amex_pii_redactor.recognizers.global_ import (
     EmailRecognizer,
     GeoCoordinatesRecognizer,
     GuidRecognizer,
+    IbanRecognizer,
+    IbanShapeRecognizer,
     Ipv4Recognizer,
     Ipv6Recognizer,
     OtherPanRecognizer,
@@ -384,6 +386,56 @@ def test_bank_account_context_required():
     r = BankAccountRecognizer()
     assert spans(r, "checking account 00123456789") == ["00123456789"]
     assert spans(r, "value 00123456789") == []
+
+
+# ---------------- IBAN ----------------
+
+def test_iban_checksum_arm_needs_no_context():
+    fs = run(IbanRecognizer(), "transfer to NL91ABNA0417164300 today")
+    assert len(fs) == 1 and fs[0].score == pytest.approx(0.90)
+
+
+def test_iban_checksum_arm_takes_the_whole_token():
+    """Country code and check digits are part of the account identifier."""
+    assert spans(IbanRecognizer(), "iban GB82WEST12345698765432 ok") == [
+        "GB82WEST12345698765432"
+    ]
+
+
+def test_iban_grouped_form():
+    assert spans(IbanRecognizer(), "iban GB82 WEST 1234 5698 7654 32 ok") == [
+        "GB82 WEST 1234 5698 7654 32"
+    ]
+    assert spans(IbanRecognizer(), "iban GB82-WEST-1234-5698-7654-32 ok") == [
+        "GB82-WEST-1234-5698-7654-32"
+    ]
+
+
+def test_iban_bad_checksum_is_not_the_checksum_arm():
+    assert spans(IbanRecognizer(), "iban GB82TEST12345698765432 ok") == []
+
+
+def test_iban_shape_arm_requires_context():
+    r = IbanShapeRecognizer()
+    assert spans(r, "iban US33CHEM00000012345678 ok") == ["US33CHEM00000012345678"]
+    assert spans(r, "code US33CHEM00000012345678 ok") == []
+
+
+def test_iban_shape_arm_declines_what_the_checksum_arm_proved():
+    """One candidate, one owner: a valid IBAN never reports at 0.85."""
+    assert spans(IbanShapeRecognizer(), "iban GB82WEST12345698765432 ok") == []
+
+
+def test_iban_shape_arm_needs_a_real_country_code():
+    r = IbanShapeRecognizer()
+    assert spans(r, "iban ZZ99NOTACOUNTRY1234 ok") == []
+    assert spans(r, "iban US33CHEM00000012345678 ok") != []
+
+
+def test_iban_shape_arm_does_not_read_grouped_spans():
+    """Without a checksum, a candidate that may span separators is the wide net
+    with nothing underneath it."""
+    assert spans(IbanShapeRecognizer(), "iban US33 CHEM 0000 0012 3456 78 ok") == []
 
 
 # ---------------- DL / passport / tax ----------------

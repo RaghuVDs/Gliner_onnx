@@ -113,6 +113,8 @@ discovered.
 | SDE_82 | NANP phone | separated, parenthesized, +1, bare 10-digit | area/exchange 2–9, no N11 area | phone, call, cell, fax | 0.70 / 0.35 +0.30 |
 | SDE_02 | Routing (ABA) | bare 9 digits | ABA prefix + weighted checksum | routing, aba, wire, ach | 0.40 / +0.50 |
 | SDE_02 | Bank account | 6–17 digits, **context required** | length after separator strip | account number, checking | 0.45 / +0.40 |
+| SDE_02 | IBAN | `CC` + 2 check digits + 11–30 alnum; grouped form too | ISO 3166 registry country, registry length, ISO 7064 MOD-97-10 | iban, wire, swift | 0.90 / +0.10 |
+| SDE_02 | IBAN shape | same compact shape, **context required** | ISO 3166-1 country code, and MOD-97 must *fail* | iban, international bank account | 0.45 / +0.40 |
 | SDE_05 | Driver's license | common state shapes, **context required** | — | driver's license, dl# | 0.40–0.50 / +0.40 |
 | SDE_08 | Passport | 9 digits / letter+8, **context required** | — | passport | 0.40–0.50 / +0.45 |
 | SDE_06 | Green card | 3 letters+10 digits / A+8–9, **context required** | — | green card, uscis, a-number | 0.50–0.55 / +0.40 |
@@ -154,6 +156,38 @@ default, 0.6 = high precision. The UINT8-quantized model shifts scores
 slightly vs fp32; the calibrated defaults above were tuned on the labeled
 corpora in `tests/fixtures/`. Override any of them via
 `RedactorConfig.per_label_thresholds`.
+
+### Why the IBAN is two recognizers
+
+An IBAN carries a real checksum, so the strong arm is built the way Luhn and
+ABA are built: the pattern casts a wide net — including the printed
+four-character grouped form — and ISO 7064 MOD-97-10 plus the registry's
+per-country length decides. That arm needs no context word at all, which is
+what makes it strong.
+
+It is not sufficient on its own, and the reason is worth stating rather than
+discovering. **Every IBAN in the reference call transcript is a `US..` value**,
+and the United States issues no IBANs; all five fail MOD-97 (residues 94, 6,
+50, 70, 3). A checksum-only recognizer would have redacted none of them while
+scoring perfectly on synthetic corpora. So a second, deliberately weak arm
+matches the same compact shape, is *context-required* on `iban` and its
+spellings, and carries a value guard beyond the shape — the leading pair must
+be a real ISO 3166-1 code, which rejects roughly two of three random
+two-letter prefixes. The shape arm rejects anything the checksum arm accepts,
+so a candidate has exactly one owner and a valid IBAN can never report at the
+weak arm's score.
+
+**The span is the whole token, and that is the point.** `BankAccountRecognizer`
+already matched the digit tail of `US33CHEM00000012345678` and left `US33CHEM`
+— the country and the bank — in the clear. Both findings are SDE_02 and
+therefore the same P1 risk, so the risk hierarchy does not separate them;
+overlap resolution's span-length tie-break does, and the losing finding is
+fully covered and disappears. That is asserted end to end in
+`tests/adversarial/test_iban.py`, not as a claim about the pattern.
+
+The grouped pattern is confined to the checksum arm. Without MOD-97 to reject
+the wrong spans it collects, a candidate allowed to cross grouping spaces is
+the wide net with nothing underneath it.
 
 ## Normalization defenses (applied before all recognizers)
 
