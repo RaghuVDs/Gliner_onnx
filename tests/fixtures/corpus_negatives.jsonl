@@ -98,3 +98,17 @@
 {"text": "The passphrase was updated to reflect the new standard last quarter.", "entities": []}
 {"text": "The password was rotated to comply with the audit finding.", "entities": []}
 {"text": "The PIN is now blocked after three consecutive failed attempts.", "entities": []}
+{"text": "The beneficiary is Trust, not Individual, per the deed on file.", "entities": []}
+{"text": "The applicant is Pending review by underwriting until Friday.", "entities": []}
+{"text": "The contact is Unknown at this address, mail returned twice.", "entities": []}
+{"text": "The employee is Active in the directory as of this morning.", "entities": []}
+{"text": "The member is Platinum as of January and stays there all year.", "entities": []}
+{"text": "The patient is Stable following the procedure last Tuesday.", "entities": []}
+{"text": "The customer is Delinquent by 60 days on the revolving line.", "entities": []}
+{"text": "The primary is Visa and the secondary is Amex on this profile.", "entities": []}
+{"text": "Our brand name is Northwind, registered in 1998 and still active.", "entities": []}
+{"text": "The table name is Customers in the warehouse, partitioned by month.", "entities": []}
+{"text": "My preferred name is fine as it stands, no change requested.", "entities": []}
+{"text": "This is Salesforce, our CRM, and the export runs every night.", "entities": []}
+{"text": "I am speaking with Compliance about the dispute this afternoon.", "entities": []}
+{"text": "Marketing here to confirm the campaign dates for the quarter.", "entities": []}

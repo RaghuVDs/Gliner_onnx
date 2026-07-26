@@ -128,10 +128,60 @@ discovered.
 | SDE_48 | Employee ID | ≤2 letters + 5–9 digits, **context required** | — | employee id, badge number | 0.45 / +0.40 |
 | SDE_62 | MR number | 9–18 digits, **context required** | — | membership rewards | 0.45 / +0.45 |
 | SDE_68 | Partner/FF number | ≤2 letters + 6–12 digits, **context required** | — | frequent flyer, loyalty | 0.45 / +0.40 |
-| SDE_55 | Person name (labelled) | capitalised value after an explicit name label (self-contextual) | first token must be Capital+lowercase | — | 0.80 |
+| SDE_55 | Person name (labelled) | capitalised value after an explicit name label, written or spoken (self-contextual) | first token must be Capital+lowercase | — | 0.80 |
 | SDE_83 | Travel record locator | 6 mixed alphanumerics, **context required** | must hold a letter *and* a digit | record locator, booking reference, pnr | 0.45 / +0.45 |
 | SDE_64 | Mother's maiden name | capitalised word after the phrase + a connector (self-contextual) | — | — | 0.85 |
 | SDE_80 | Street address | number + street-suffix grammar; City, ST ZIP; ZIP+4 | — | address, ship to, zip | 0.55–0.75 / +0.20 |
+
+### Which conversational name frames are safe, and which are not
+
+Speech does not write `Name: X`; it says `my name is X`, `this is X`,
+`speaking with X`, `X here`. The field-label recognizer took SDE_55 from 0.833
+to 0.944, so the same approach looks like it should transfer. It does not
+transfer evenly, and the difference is measurable.
+
+Each candidate frame below is the *same* `_NAME` value grammar behind a
+different lead-in, so the table measures the frame and nothing else. Scored on
+12 sentences containing a person, 41 sentences of ordinary call-centre and
+enterprise English, and all 668 documents of the negatives and coverage
+corpora:
+
+| frame | people found | prose FPs | corpus FPs | what it captures instead |
+|---|---:|---:|---:|---|
+| `my/her/his … name is X` | 6/12 | **0** | **0** | — |
+| `this is X` | 1/12 | 7 | 0 | `Salesforce`, `American Express`, `Chase Bank`, `Monday's` |
+| `speaking with X` | 1/12 | 4 | 0 | `Compliance`, `Legal`, `Underwriting`, `Collections` |
+| `X here` | 1/12 | 3 | 0 | `Marketing`, `Compliance`, `Legal` |
+| `SPEAKER:` at line start | 1/12 | 7 | **3** | `Balance`, `Address`, `Notes`, `Status`, `Residence` |
+
+Only the first is shipped. The other four fail on the standard the field-label
+recognizer was built to meet, and they fail *structurally*: after `this is` the
+value is an unrestricted capitalised phrase, and `Salesforce`, `American
+Express` and `Chase Bank` are Capital-then-lowercase exactly like `Sarah
+Jenkins`. There is no rule over characters that separates them — the evidence
+is semantic, which is what the model is for. The last row is the worst of the
+four: every field label in every form is Capital-then-lowercase, so it takes
+`Balance`, `Address` and `Notes` and breaks the negatives gate outright.
+
+Those four frames are **already covered by the model**, measured on the
+sentences in the brief: `Am I speaking with Marcus Brody?` → 0.698,
+`This is Marcus Aurelius Brody.` → 0.578, `My name is Aisha Patel.` → 0.898,
+`AGENT_4912 (Sarah Jenkins)` → 0.667, against a 0.30 threshold. Adding a
+pattern that redacts `Salesforce` to reach names the model already scores at
+twice the threshold is a bad trade.
+
+**The shipped arm requires the word `name`**, which the field-label arms do not.
+A role noun followed by a copula is a sentence about status, not about a person:
+`the beneficiary is Trust`, `the applicant is Pending`, `the contact is
+Unknown`, `the employee is Active`. Dropping the requirement produced a finding
+on all eight such sentences. `Beneficiary:` heading a column is still a person
+field, so the punctuation arms are unchanged.
+
+The owner is a possessive pronoun or one of the same role words; `the` is not
+accepted, because `the name of the file is Report` is ordinary and nothing after
+`the` bounds how far the label can reach. Qualifiers between owner and `name`
+are an explicit bounded set (`full`, `legal`, `given`, `first`, `last`,
+`preferred`, `complete`), which is what stops `my file name is Report.xlsx`.
 
 ### A password is not shaped like a word
 
