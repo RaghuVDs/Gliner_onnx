@@ -31,14 +31,29 @@ from re import Pattern
 
 from .normalizer import NormalizedText
 
-#: One separator between two dictated letters. Single characters only: the
+#: One separator between two dictated letters -- hyphen or dot, deliberately
+#: **not** space.
+#:
+#: Space is how people spell aloud too (`E L E A N O R`), and an earlier version
+#: allowed it. But a space-separated run cannot be told apart from ordinary
+#: prose that happens to have short words: `I a m fine` collapsed to `Iam fine`
+#: and `we go t o t h e shop` to `we go tothe shop`. That was harmless only
+#: because four recognizers read this view, and the standard view is always
+#: scanned as well -- meaning the next recognizer added to `DICTATION_VIEW`
+#: would silently inherit the hazard.
+#:
+#: Dropping space costs nothing measured: the transcript that motivated this
+#: view spells with hyphens, and every corpus number is unchanged without it.
+#: A latent trap that buys nothing is not a trade.
+#:
+#: Single characters only: the
 #: lookarounds that decide whether a separator sits inside a spelled-out run
 #: have to be fixed-width, and every form the transcripts actually contain
 #: (``e-l-e-a-n-o-r``, ``E L E A N O R``, ``e.l.e.a.n.o.r``) uses one. ``E. L.
 #: E.``, whose separator is two characters, is a known gap rather than a silent
 #: one. Dash variants are already ASCII ``-`` by the time this runs -- the
 #: standard view maps them -- so listing the ASCII hyphen is exhaustive.
-_LETTER_SEP = r"[\-. ]"
+_LETTER_SEP = r"[\-.]"
 
 #: What may not sit against a letter for that letter to be a token of its own.
 #: The apostrophe is in here because of ``That's E-L-E-A-N-O-R``: without it the

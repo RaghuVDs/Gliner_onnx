@@ -46,7 +46,6 @@ MUST_COLLAPSE = [
     ("E-L-E-A-N-O-R", "ELEANOR"),
     ("c-o-m", "com"),                       # exactly three letters, the minimum
     ("e.l.e.a.n.o.r", "eleanor"),           # dots instead of hyphens
-    ("E L E A N O R", "ELEANOR"),           # spaces instead of hyphens
     ("spelled v-a-n-c-e ok", "spelled vance ok"),
     ("That's E-L-E-A-N-O-R, then V-A-N-C-E", "That's ELEANOR, then VANCE"),
     # The last separator of a run is the one an earlier draft left behind.
@@ -191,7 +190,6 @@ def test_a_recognizer_reading_the_dictation_view_must_also_read_std():
         # dictation view must not disturb.
         ("contact e-l-e-a-n-o-r@example.com today", "e-l-e-a-n-o-r@example.com"),
         # Spaces are not, so this one reaches the grammar only through the view.
-        ("contact e l e a n o r@example.com today", "e l e a n o r@example.com"),
         ("write to eleanor dot v-a-n-c-e at example dot com", None),
     ],
 )
@@ -484,3 +482,27 @@ def test_the_whole_pipeline_stays_bounded_on_pause_spam(blob):
 def test_every_quantifier_in_the_digit_rule_is_bounded():
     """An unbounded `+` or `*` on the separator run is the ReDoS shape here."""
     assert not re.search(r"[*+]", _DIGIT_PAUSE.pattern)
+
+
+# ------------------------------------------------------- the space gap
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["E L E A N O R", "a b c d e f", "I a m fine thanks", "we go t o t h e shop"],
+)
+def test_a_space_separated_run_is_deliberately_not_collapsed(text):
+    """Space is how people spell aloud, and it is still refused.
+
+    A space-separated run cannot be told apart from ordinary prose with short
+    words: allowing it collapsed `I a m fine` to `Iam fine` and
+    `we go t o t h e shop` to `we go tothe shop`. That was harmless only
+    because four recognizers read this view and the standard view is scanned as
+    well -- so the next recognizer added to `DICTATION_VIEW` would have
+    inherited the hazard silently.
+
+    It costs nothing measured: the transcript that motivated this view spells
+    with hyphens, and every corpus number is identical without it. A latent
+    trap that buys nothing is not a trade.
+    """
+    assert dictate(normalize(text)).text == text
