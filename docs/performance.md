@@ -802,3 +802,34 @@ atomic rename); subsequent loads come from ext4 page cache.
 - Context check: O(window) per candidate, precompiled alternation.
 - Overlap resolution: O(n log n) sort + bisect sweep.
 - Redaction build: O(n) segment join — never repeated `str.replace`.
+
+## Re-scoring near-misses: the one re-cut that is safe, and why it still ships off
+
+Every optimization rejected above failed the same way: it changed which window a
+span was cut into, and a span's score depends on that. Re-scoring is the
+exception in *form* — it leaves the primary pass untouched and re-examines only
+what that pass already declined, so it can add findings but never remove one.
+That makes it structurally safe where the others were not.
+
+It also works, on exactly the input that motivated it. In a 5.5 KB call
+transcript the model scored real person names at **0.246–0.274** against a 0.30
+threshold, having scored the same names **0.341–0.510** with a few words either
+side. Re-scoring recovered three of the four names that were leaking.
+
+It still ships **off**, because on the labeled corpora it is a pure loss:
+
+| corpus | precision off | precision on | recall |
+|---|---:|---:|---|
+| multiwindow | 0.794 | **0.582** | 0.979 either way |
+| ml_coverage | 0.800 | 0.806 | 0.877 either way |
+
+Long-document precision falls from 0.794 to 0.582 — 71 false positives to 197 —
+for **no** recall gain at all, because a name found once is already carried
+everywhere by propagation. A tight window inflates every score, not only the
+right ones. Requiring agreement across two window widths only halved the damage
+(0.512 to 0.582), which says the inflation is systematic rather than noise.
+
+So it is a deliberate tool for conversational text whose names the primary pass
+misses entirely, exposed as `rescore_floor` and documented with both numbers.
+Anyone turning it on should measure both directions against their own data, not
+just the direction they were hoping for.

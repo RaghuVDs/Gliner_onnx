@@ -10,6 +10,7 @@ spends what it is given.
 from __future__ import annotations
 
 import threading
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -87,12 +88,21 @@ class GlinerOnnxModel:
             return []
 
         if len(windows) == 1 or self._concurrency == 1:
-            per_window = [self._run_window(w, words, norm) for w in windows]
+            results = [self._run_window(w, words, norm) for w in windows]
         else:
             pool = self._pool()
-            per_window = list(
+            results = list(
                 pool.map(lambda w: self._run_window(w, words, norm), windows)
             )
+        per_window = [found for found, _ in results]
+
+        if self.config.rescore_floor < 1.0:
+            near = _best_near_misses(
+                [n for _, misses in results for n in misses],
+                limit=self.config.rescore_limit,
+            )
+            if near:
+                per_window.append(self._rescore(near, words, norm))
 
         # Merged in window order, never as threads finish: overlapping windows
         # can score the same span twice, and "highest score wins, first window
@@ -116,17 +126,26 @@ class GlinerOnnxModel:
 
     def _run_window(
         self, window: tuple[int, int], words, norm: NormalizedText
-    ) -> list[RawFinding]:
-        """Score one window. Pure: no shared state, safe to run concurrently."""
+    ) -> tuple[list[RawFinding], list[tuple[int, int, int, float]]]:
+        """Score one window; return its findings and its near-misses.
+
+        Near-misses are spans that cleared ``rescore_floor`` but not their
+        label's threshold. They are word indices rather than findings because
+        :meth:`_rescore` needs to re-cut around them, and a finding has already
+        forgotten where it came from.
+        """
         w_start, w_end = window
         inputs = build_batch_inputs(
             self._tokenizer, [[w.text for w in words[w_start:w_end]]], self._labels
         )
         (logits,) = self._get_session().run(None, inputs)
         out: list[RawFinding] = []
-        for s, e_incl, cls, prob in decode_logits(
-            logits[0], w_end - w_start, self._thresholds
-        ):
+        near: list[tuple[int, int, int, float]] = []
+        floor = self._thresholds * self.config.rescore_floor
+        for s, e_incl, cls, prob in decode_logits(logits[0], w_end - w_start, floor):
+            if prob < self._thresholds[cls]:
+                near.append((w_start + s, w_start + e_incl, cls, prob))
+                continue
             g_start = words[w_start + s].start
             g_end = words[w_start + e_incl].end
             o_start, o_end = norm.to_original(g_start, g_end)
@@ -139,7 +158,68 @@ class GlinerOnnxModel:
                     source=DetectionSource.ML,
                 )
             )
+        return out, near
+
+    def _rescore(
+        self,
+        near: Sequence[tuple[int, int, int, float]],
+        words,
+        norm: NormalizedText,
+    ) -> list[RawFinding]:
+        """Re-examine near-misses in a tight window around each one.
+
+        A span's score depends on the window it was cut into, and a long window
+        dilutes it: the same person name measured 0.246-0.274 inside a 5.5 KB
+        transcript and 0.341-0.510 when re-scored with a few words either side.
+        The information was there; the context buried it.
+
+        This pass can only *add* findings -- a near-miss that fails again is
+        simply dropped -- which is what makes it safe where re-chunking the
+        primary pass is not. Every rejected optimization in
+        `docs/performance.md` failed because it changed which spans a detector
+        saw; this one changes nothing about the primary pass and re-examines
+        only what that pass already declined.
+        """
+        pad = self.config.rescore_window
+        out: list[RawFinding] = []
+        for start, end_incl, cls, _prob in near:
+            # Two window sizes, and the span has to clear its threshold in
+            # both. A tight window inflates *every* score, not only the real
+            # ones -- accepting on a single narrow re-score took multiwindow
+            # precision from 0.794 to 0.512. Noise that only survives one
+            # framing is noise; a name survives both.
+            scores = [
+                self._score_span(words, start, end_incl, cls, width)
+                for width in (pad, pad * 3)
+            ]
+            if any(sc < self._thresholds[cls] for sc in scores):
+                continue
+            o_start, o_end = norm.to_original(words[start].start, words[end_incl].end)
+            out.append(
+                RawFinding(
+                    sde_id=self._sde_ids[cls],
+                    start=o_start,
+                    end=o_end,
+                    score=min(scores),
+                    source=DetectionSource.ML,
+                )
+            )
         return out
+
+    def _score_span(self, words, start: int, end_incl: int, cls: int, pad: int) -> float:
+        """This exact span's score with ``pad`` words of context either side."""
+        lo = max(0, start - pad)
+        hi = min(len(words), end_incl + 1 + pad)
+        inputs = build_batch_inputs(
+            self._tokenizer, [[w.text for w in words[lo:hi]]], self._labels
+        )
+        (logits,) = self._get_session().run(None, inputs)
+        want = (start - lo, end_incl - lo, cls)
+        floor = self._thresholds * 0.0
+        for s, e_incl, got_cls, prob in decode_logits(logits[0], hi - lo, floor):
+            if (s, e_incl, got_cls) == want:
+                return float(prob)
+        return 0.0
 
     def _pool(self) -> ThreadPoolExecutor:
         if self._executor is None:
@@ -156,3 +236,23 @@ class GlinerOnnxModel:
                 if self._session is None:
                     self._session = create_session(self._onnx_path, self.config)
         return self._session
+
+
+def _best_near_misses(
+    misses: Sequence[tuple[int, int, int, float]], *, limit: int
+) -> list[tuple[int, int, int, float]]:
+    """The near-misses worth a second inference, strongest first.
+
+    Deduplicated by span and label, because overlapping windows propose the
+    same near-miss repeatedly, and capped so that a pathological document
+    cannot turn one pass into thousands. The cap is on the *strongest*
+    candidates rather than the first ones found, so truncation drops what was
+    least likely to survive re-scoring anyway.
+    """
+    best: dict[tuple[int, int, int], float] = {}
+    for start, end_incl, cls, prob in misses:
+        key = (start, end_incl, cls)
+        if prob > best.get(key, 0.0):
+            best[key] = prob
+    ranked = sorted(best.items(), key=lambda kv: -kv[1])[:limit]
+    return [(s, e, c, p) for (s, e, c), p in ranked]

@@ -86,6 +86,36 @@ class RedactorConfig:
     to the gates. Until then this knob exists, is measured, and is off.
     """
     chunk_overlap_words: int = 24
+    rescore_floor: float = 1.0
+    """Fraction of a label's threshold below which a span is not reconsidered.
+
+    **Off by default (1.0), and the reason is measured.** A span's score
+    depends on the window it was cut into, and a long window dilutes it: the
+    same person name scored 0.246-0.274 inside a 5.5 KB call transcript and
+    0.341-0.510 re-scored with a few words either side. Setting this to ~0.55
+    re-examines spans in that band and, on transcript-shaped text where the
+    model finds a name nowhere, recovers most of them -- three of four leaked
+    names in the sample that motivated it.
+
+    On the labeled corpora it is a pure loss. Long-document precision falls
+    from 0.794 to 0.582 (71 false positives to 197) for **no** recall gain,
+    because a name found once is already carried everywhere by
+    :mod:`amex_pii_redactor.propagate`. A tight window inflates every score,
+    not only the right ones, and requiring agreement across two window widths
+    only halves the damage.
+
+    So it is a deliberate tool for conversational text whose names the primary
+    pass misses entirely, not a default. Turn it on against your own data and
+    measure both directions before believing it helps.
+    """
+    rescore_window: int = 8
+    """Words either side of a near-miss when re-scoring it."""
+    rescore_limit: int = 64
+    """Most near-misses re-scored per document, strongest first.
+
+    One extra inference each, so this bounds the worst case rather than letting
+    a pathological document turn one pass into thousands.
+    """
     propagate: bool = True
     """Redact every occurrence of a value that was identified once.
 
@@ -153,6 +183,18 @@ class RedactorConfig:
         if self.result_cache < 0:
             raise ConfigError(
                 f"result_cache must be >= 0 (0 disables it), got {self.result_cache}"
+            )
+        if not 0.0 < self.rescore_floor <= 1.0:
+            raise ConfigError(
+                f"rescore_floor must be in (0, 1], got {self.rescore_floor}"
+            )
+        if self.rescore_window < 1:
+            raise ConfigError(
+                f"rescore_window must be >= 1, got {self.rescore_window}"
+            )
+        if self.rescore_limit < 0:
+            raise ConfigError(
+                f"rescore_limit must be >= 0, got {self.rescore_limit}"
             )
         if self.max_chunk_tokens < 32:
             raise ConfigError(f"max_chunk_tokens must be >= 32, got {self.max_chunk_tokens}")
