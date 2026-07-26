@@ -7,6 +7,7 @@ a dictated pause from a column of a fixed-width report.
 """
 from __future__ import annotations
 
+import random
 import re
 import time
 from dataclasses import replace
@@ -18,6 +19,8 @@ from amex_pii_redactor.engine import Redactor as _Engine
 from amex_pii_redactor.normalize import deobfuscate, dictate, normalize
 from amex_pii_redactor.normalize.dictation import (
     _DIGIT_PAUSE,
+    _GLUE,
+    _LETTER_SEP,
     _SPELLED_SEPARATOR,
     _applicable,
 )
@@ -401,6 +404,51 @@ def test_the_whole_pipeline_stays_bounded_on_dictation_spam(blob):
 def test_the_pattern_has_no_quantifier():
     """The ReDoS argument above is structural; this is what makes it checkable."""
     assert not re.search(r"[*+]|\{\d", _SPELLED_SEPARATOR.pattern)
+
+
+def test_the_separator_leads_the_pattern():
+    """The 3.4x: an opening character class is what the engine can prescan for.
+
+    A pattern that opens with a lookbehind has no first character, so the engine
+    walks every position in the document instead of jumping between the few that
+    could match. Pinned because the natural way to write this rule -- assertions
+    first, separator last -- reads better and is three times slower.
+    """
+    assert _SPELLED_SEPARATOR.pattern.startswith(_LETTER_SEP)
+
+
+#: The same rule with the separator last, i.e. the form this one replaced. Every
+#: assertion shifts one position left; nothing else differs.
+_NATURAL_ORDER = re.compile(
+    rf"(?<=[A-Za-z])(?<![{_GLUE}][A-Za-z])"
+    rf"(?:(?<=[A-Za-z]{_LETTER_SEP}[A-Za-z])(?<![{_GLUE}][A-Za-z]{_LETTER_SEP}[A-Za-z])"
+    rf"|(?={_LETTER_SEP}[A-Za-z]{_LETTER_SEP}[A-Za-z](?![{_GLUE}])))"
+    rf"{_LETTER_SEP}"
+    rf"(?=[A-Za-z](?![{_GLUE}]))"
+)
+
+
+def test_the_reordering_is_semantics_preserving(differential_texts):
+    """Old pattern vs new over fuzzed strings and every corpus document.
+
+    A pure speed change, so the assertion is equality of the rewritten text --
+    stronger than equality of findings, because it holds even where no
+    recognizer would have looked.
+    """
+    rng = random.Random(20260726)
+    alphabet = [
+        "a", "B", "z", "-", ".", " ", "1", "'", "\n", "ab", "x",
+        "e-l-e-a-n-o-r", "Coca-Cola", "T-Mobile", "and a T", "That's ",
+        "V-A-N-C-E", "e-mail", "A-1", "U S A",
+    ]
+    fuzzed = [
+        "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 14)))
+        for _ in range(20_000)
+    ]
+    for text in fuzzed + list(differential_texts) + [t for t, _ in MUST_COLLAPSE]:
+        assert _SPELLED_SEPARATOR.sub("", text) == _NATURAL_ORDER.sub("", text), (
+            repr(text)
+        )
 
 
 @pytest.mark.parametrize(
