@@ -260,3 +260,26 @@ def test_the_iban_registry_lengths_are_self_consistent():
         assert len(code) == 2 and code.isupper() and code.isalpha(), code
         assert 15 <= length <= 34, (code, length)
         assert code in v._ISO_3166_ALPHA2, f"{code} is not an ISO 3166-1 code"
+
+
+# ---------- MAC address ----------
+
+@pytest.mark.parametrize("mac", [
+    "00:1A:2B:3C:4D:5E", "00-1A-2B-3C-4D-5E", "001A.2B3C.4D5E",
+    "00:05:9A:3C:7B:00", "aa:bb:cc:dd:ee:ff", "001A2B3C4D5E",
+])
+def test_mac_address_valid(mac):
+    assert v.mac_address_valid(mac)
+
+
+@pytest.mark.parametrize(("mac", "why"), [
+    ("00:00:00:00:00:00", "unspecified address identifies no device"),
+    ("ff:ff:ff:ff:ff:ff", "broadcast address identifies no device"),
+    ("FF:FF:FF:FF:FF:FF", "broadcast, upper case"),
+    ("00:1A:2B:3C:4D", "ten hex digits"),
+    ("00:1A:2B:3C:4D:5E:6F", "fourteen hex digits"),
+    ("00:1G:2B:3C:4D:5E", "G is not hex"),
+    ("", "empty"),
+])
+def test_mac_address_invalid(mac, why):
+    assert not v.mac_address_valid(mac), why

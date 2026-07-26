@@ -24,6 +24,7 @@ from amex_pii_redactor.recognizers.global_ import (
     IbanShapeRecognizer,
     Ipv4Recognizer,
     Ipv6Recognizer,
+    MacAddressRecognizer,
     OtherPanRecognizer,
     PasswordRecognizer,
     SecurityQaRecognizer,
@@ -535,3 +536,46 @@ def test_other_partial_pan():
     assert spans(r, "mastercarded ending in 1234") == []
     assert spans(r, "Televisa ending in 1234") == []
     assert spans(r, "rediscover card ending in 1234") == []
+
+
+# ---------------- MAC address ----------------
+
+def test_mac_colon_hyphen_and_dotted_forms():
+    r = MacAddressRecognizer()
+    assert spans(r, "device 00:1A:2B:3C:4D:5E here") == ["00:1A:2B:3C:4D:5E"]
+    assert spans(r, "device 00-1A-2B-3C-4D-5E here") == ["00-1A-2B-3C-4D-5E"]
+    assert spans(r, "device 001A.2B3C.4D5E here") == ["001A.2B3C.4D5E"]
+
+
+def test_mac_needs_no_context_word():
+    fs = run(MacAddressRecognizer(), "seen 00:1A:2B:3C:4D:5E once")
+    assert len(fs) == 1 and fs[0].score == pytest.approx(0.85)
+
+
+def test_mac_context_boosts():
+    fs = run(MacAddressRecognizer(), "mac address 00:1A:2B:3C:4D:5E")
+    assert fs and fs[0].score == pytest.approx(0.95)
+
+
+def test_mac_does_not_fire_on_a_time():
+    r = MacAddressRecognizer()
+    assert spans(r, "ran 00:05:9A over") == []
+    assert spans(r, "elapsed 10:30:45 total") == []
+    assert spans(r, "at 23:59:59 exactly") == []
+
+
+def test_mac_separators_may_not_be_mixed():
+    assert spans(MacAddressRecognizer(), "x 00:1A-2B:3C-4D:5E y") == []
+
+
+def test_mac_rejects_the_addresses_that_identify_nothing():
+    r = MacAddressRecognizer()
+    assert spans(r, "mac 00:00:00:00:00:00 here") == []
+    assert spans(r, "mac ff:ff:ff:ff:ff:ff here") == []
+
+
+def test_dotted_mac_requires_a_hex_letter():
+    """`1234.5678.9012` is a version string as often as it is an address."""
+    r = MacAddressRecognizer()
+    assert spans(r, "release 1234.5678.9012 shipped") == []
+    assert spans(r, "release 001A.2B3C.4D5E shipped") == ["001A.2B3C.4D5E"]

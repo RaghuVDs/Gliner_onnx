@@ -243,6 +243,32 @@ def iban_country_exists(iban: str) -> bool:
     return iban[:2] in _ISO_3166_ALPHA2
 
 
+#: MAC separators, dropped before the 12-hex-digit check.
+_MAC_SEPARATORS = str.maketrans("", "", ":-.")
+
+#: Addresses that identify no device: the unspecified address and the
+#: broadcast address. Both appear in configuration dumps and logs as
+#: placeholders, so redacting them is noise rather than protection.
+_NON_IDENTIFYING_MACS = frozenset({"000000000000", "ffffffffffff"})
+
+
+def mac_address_valid(text: str) -> bool:
+    """EUI-48 MAC address: twelve hex digits once separators are dropped.
+
+    The shape does the work — six colon- or hyphen-separated octet pairs is not
+    a time, a version or an IPv6 address — so this validator only removes the
+    two values that are structurally fine and identify nothing.
+    """
+    hexits = text.translate(_MAC_SEPARATORS).lower()
+    if len(hexits) != 12:
+        return False
+    try:
+        int(hexits, 16)
+    except ValueError:
+        return False
+    return hexits not in _NON_IDENTIFYING_MACS
+
+
 def contains_digit(text: str) -> bool:
     """Whether ``text`` holds any decimal digit.
 

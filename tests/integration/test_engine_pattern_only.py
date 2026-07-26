@@ -161,3 +161,16 @@ def test_iban_propagates_to_its_other_occurrences(redactor):
         "Ops later quoted GB82WEST12345698765432 back to the caller."
     )
     assert "GB82WEST12345698765432" not in redactor.redact(text).redacted_text
+
+
+def test_mac_address_redacts_as_an_online_identifier(redactor):
+    text = "Device MAC address 00:1A:2B:3C:4D:5E on the router."
+    res = redactor.redact(text)
+    assert res.redacted_text == "Device MAC address <ONLINE_IDENTIFIER> on the router."
+
+
+def test_an_ip_and_a_mac_on_one_line_keep_their_own_labels(redactor):
+    text = "IP address is 10.0.0.45, and device MAC address 00:1A:2B:3C:4D:5E."
+    by_sde = {f.sde_id: text[f.start:f.end] for f in redactor.analyze(text)}
+    assert by_sde["SDE_57"] == "10.0.0.45"
+    assert by_sde["SDE_23"] == "00:1A:2B:3C:4D:5E"

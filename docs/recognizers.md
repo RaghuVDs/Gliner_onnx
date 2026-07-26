@@ -127,6 +127,7 @@ discovered.
 | SDE_84 | GUID | RFC-4122 shape | — | — | 0.90 |
 | SDE_84 | Merchant/token/PAR | generic id, **context required** | must contain a digit | merchant id, token, par | 0.45 / +0.40 |
 | SDE_23 | Online identifier | 16–128 id chars, **context required** | must contain a digit | cookie, session id, device id | 0.40 / +0.45 |
+| SDE_23 | MAC address | six `:`/`-` octet pairs, or three `.` quads | 12 hex digits; not all-zero / broadcast; dotted form needs a hex letter | mac, hardware address, bssid | 0.85 / +0.10 |
 | SDE_48 | Employee ID | ≤2 letters + 5–9 digits, **context required** | — | employee id, badge number | 0.45 / +0.40 |
 | SDE_62 | MR number | 9–18 digits, **context required** | — | membership rewards | 0.45 / +0.45 |
 | SDE_68 | Partner/FF number | ≤2 letters + 6–12 digits, **context required** | — | frequent flyer, loyalty | 0.45 / +0.40 |
@@ -188,6 +189,36 @@ fully covered and disappears. That is asserted end to end in
 The grouped pattern is confined to the checksum arm. Without MOD-97 to reject
 the wrong spans it collects, a candidate allowed to cross grouping spaces is
 the wide net with nothing underneath it.
+
+### The MAC address, and the recognizer it does not compete with
+
+Six colon-separated octet pairs is a strong enough shape to need no context
+word, but it shares an alphabet with two things, and both are handled by the
+shape rather than by a guard added afterwards.
+
+**A time has three groups, not six.** `00:05:9A` and `10:30:45` are exactly
+what a timestamped call transcript is full of — every line of the reference
+transcript opens with one — so requiring six groups is what separates them.
+A range check on the values could not: `00:05:9A:3C:7B:00` is a real address in
+that same transcript.
+
+**An IPv6 address has eight groups of one to four hex digits**, and six groups
+without `::` is not a valid one, so `Ipv6Recognizer` already declines a MAC at
+its `ipaddress` validator. That was verified before this recognizer was added
+rather than assumed, and it is asserted in both directions: a MAC is never
+labelled SDE_57 and an IPv6 address is never labelled SDE_23. The consequence
+is that **EUI-64 (eight-group) MACs are deliberately out of scope** — they are
+indistinguishable from an IPv6 address by shape, and the IP recognizer already
+redacts them.
+
+The Cisco dotted form is the weak one and gets a value guard: `1234.5678.9012`
+is a three-by-four hex group and also a firmware version, which is the
+`version 10.2.31.4` mistake in a new alphabet. That form therefore requires a
+hex letter, and an all-digit Cisco-notation MAC is the accepted, tested cost.
+
+`3C:22:FB:8A:11:04` moved out of the negatives corpus into the coverage corpus
+when this landed. It was a correct negative only because nothing detected MAC
+addresses; the string was always a real one.
 
 ## Normalization defenses (applied before all recognizers)
 

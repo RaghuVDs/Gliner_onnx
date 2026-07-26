@@ -623,6 +623,14 @@ _IBAN_SHAPE_VALUES = (
     "US77PNCB40000087654321", "US66FITB90000087654329",
 )
 
+_MAC_VALUES = (
+    "00:1A:2B:3C:4D:5E", "00:05:9A:3C:7B:00", "AA:BB:CC:DD:EE:01",
+    "8C:85:90:11:22:33", "3C:22:FB:8A:11:04", "F0:18:98:2C:6D:41",
+    "00-1A-2B-3C-4D-5E", "D4-6D-6D-9A-1B-77", "B8-27-EB-4F-2A-90",
+    "001A.2B3C.4D5E", "0050.56C0.0008", "A4B1.C2D3.E4F5",
+)
+
+
 def _cycler(values: tuple[str, ...]) -> Callable[[], str]:
     """A zero-RNG factory that walks ``values`` in order, forever."""
     state = {"i": 0}
@@ -637,6 +645,7 @@ def _cycler(values: tuple[str, ...]) -> Callable[[], str]:
 
 gen_iban = _cycler(_IBAN_VALUES)
 gen_iban_shape = _cycler(_IBAN_SHAPE_VALUES)
+gen_mac = _cycler(_MAC_VALUES)
 
 
 # ------------------------------------------------------- coverage corpus
@@ -917,6 +926,14 @@ _COVERAGE_SPEC: list[CoverageSpec] = [
         "Bank of America IBAN is {v} for the ACH leg.",
         "international IBAN number on my checkbook is {v}.",
     ]),
+    ("SDE_23", gen_mac, [
+        "Device MAC address {v} was registered to the account.",
+        "The adapter reported {v} during the session.",
+        "Hardware address {v} appears in the access log.",
+        "Windows reported the physical address {v} on the laptop.",
+        "The switch port learned {v} from the uplink.",
+        "Wireless bssid {v} recorded at the branch.",
+    ]),
 ]
 
 
@@ -1055,7 +1072,12 @@ _STATIC_NEGATIVES = [
     "Build 2026.07.24.1 shipped to the staging ring on Friday afternoon.",
     "Release 8.0.1.4 fixed the timeout, and release 8.0.1.5 fixed the retry.",
     "The product key on the box reads ABCDE-FGHIJ-KLMNO-PQRST-UVWXY.",
-    "Interface MAC 3C:22:FB:8A:11:04 was cloned onto the replacement switch.",
+    # `Interface MAC 3C:22:FB:8A:11:04 was cloned onto the replacement switch.`
+    # used to sit here. It was a correct negative only because nothing detected
+    # MAC addresses; the string was always a real one, so with SDE_23 covering
+    # them it is gold data in the coverage corpus instead. Deleting it from a
+    # negatives corpus that must measure zero findings is the honest move --
+    # the alternatives were narrowing the recognizer or lowering the floor.
     "The GLASSES on the shelf were dusty and nobody had claimed them.",
     "Accounts for BOSSES only, no exceptions, per the posted notice.",
     "Assess the success of the business unit before the next planning cycle.",
@@ -1079,6 +1101,12 @@ _STATIC_NEGATIVES = [
     "The iban migration runbook lives beside INTERNATIONALPAYMENTS2026 in the wiki.",
     "Bank account onboarding for TREASURYOPERATIONS filed under the usual folder.",
     "International bank account guidance was rewritten by the payments team.",
+    # MAC: times, versions and the word `mac` itself.
+    "The Mac laptop network adapter was replaced and the asset record updated.",
+    "[00:01:52] AGENT: the meeting ran 00:05:9A over and 10:30:45 elapsed.",
+    "Firmware release 1234.5678.9012 shipped to the branch fleet on schedule.",
+    "The maintenance window runs 09:00:00 to 17:30:00 daily without exception.",
+    "Physical address changes go through facilities, not through the helpdesk.",
 ]
 
 

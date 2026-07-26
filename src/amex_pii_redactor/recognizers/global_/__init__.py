@@ -14,6 +14,7 @@ from .geo import GeoCoordinatesRecognizer
 from .identifiers import (
     EmployeeIdRecognizer,
     GuidRecognizer,
+    MacAddressRecognizer,
     MembershipRewardRecognizer,
     OnlineIdentifierRecognizer,
     PartnerAccountRecognizer,
@@ -50,6 +51,7 @@ def build() -> list[Recognizer]:
         EmailRecognizer(),
         Ipv4Recognizer(),
         Ipv6Recognizer(),
+        MacAddressRecognizer(),
         PasswordRecognizer(),
         SecurityQaRecognizer(),
         GuidRecognizer(),
