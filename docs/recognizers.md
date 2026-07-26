@@ -523,3 +523,55 @@ original.
 
 None of this is visible by reading the labels; it only shows up when measured.
 Re-measure before rewording one for readability.
+
+### Partial name spans, and why they are not extended
+
+A partial span is a real hazard rather than a cosmetic one. Identity propagation
+searches the document for every finding's *text*, so a finding of `Sarah` where
+the page says `Sarah Jenkins` does not mislabel one span — it redacts every
+`Sarah` in the document. `Sarah Jenkins` recurring is evidence about a person;
+`Sarah` recurring is a common first name.
+
+The obvious repair is to extend a partial into the capitalised word that follows
+it, before propagation runs. It is **not** done, for two measured reasons.
+
+**The premise no longer holds.** Partial spans were a property of the
+`"person name"` label, which returned `'Eleanor'` for `Eleanor Vance` and
+`'(Sarah'` for `(Sarah Jenkins)`. Under `"name"`, across `corpus_ml`,
+`corpus_ml_coverage` and `corpus_multiwindow`:
+
+| | ML SDE_55 spans | partial | exact | rule would fire |
+|---|---:|---:|---:|---:|
+| `"name"` (shipped) | 137 | **0** | 124 | **0** |
+| `"person name"` (reverted, counterfactual) | 154 | 1 | 143 | 1 |
+
+Reverting the label reproduces partials — one, `'Elena'` for `Elena Duarte`,
+which the rule does complete. One case is not an evidence base, and the shipped
+label has none at all.
+
+**Where the construction actually occurs, the rule is wrong every time.** A
+complete name followed by a capitalised word does not appear anywhere in the
+three corpora, so they score the rule 0/0 and make it look free. On sixteen
+call-centre sentences that *do* contain it, the model returned the complete name
+sixteen times out of sixteen, and the rule would have absorbed `Monday`,
+`American`, `Tuesday`, `Fraud`, `Compliance`, `Level`, `Regarding`, `January`,
+`Branch`, `Springfield`, `Visa`, `Tier`, `Wednesday`, `Legal`, `Boston` and
+`Phoenix` — a day, a city, a department and a card network, none of them part of
+anybody's name. **1 help against 16 harms**, and the help is unreachable under
+the shipped label.
+
+The deeper objection is that the rule overrides the model with a regex. GLiNER's
+decoder scores *every* (start, width) span up to `max_width` and greedily takes
+the highest-scoring non-overlapping ones, so a returned `Sarah` means
+`Sarah Jenkins` was already scored and ranked lower. A character rule that
+reverses that comparison is not adding information.
+
+The one defensible route, if partials ever return, is to re-score the extended
+span rather than assert it — `GlinerOnnxModel._score_span` already does exactly
+that for near-misses, and `docs/performance.md` records that a single narrow
+re-score inflates every score and needs two window widths to be trusted. That is
+`rescore`-shaped work, off by default, not a span rewrite.
+
+`tests/integration/test_name_span_completeness.py` pins all of it, so a future
+attempt fails against the sixteen sentences instead of measuring 0/0 against
+corpora that cannot see the cost.
