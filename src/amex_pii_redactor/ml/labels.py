@@ -6,8 +6,23 @@ config in :class:`GlinerOnnxModel`.
 """
 from __future__ import annotations
 
+# The prompt label is not documentation -- it is the query, and this model is
+# measurably sensitive to its wording.
+#
+# `"person name"` scored the same names 3-5x lower than `"name"` *and*
+# mis-bounded the span, returning `'Eleanor'` where `"name"` returns
+# `'Eleanor Vance'`. Switching took the ML regression lock from F1 0.974 to
+# 1.000 and every person name in a real call transcript from leaking to
+# redacted.
+#
+# Nor do more labels mean more coverage: mapping *both* wordings to SDE_55 was
+# worse than either alone (that lock fell to 0.889), because a zero-shot model
+# divides its probability across the labels it is given rather than taking the
+# best of them. Read the table in `docs/recognizers.md` before rewording any of
+# these, and re-measure -- do not assume a clearer-sounding label is a better
+# query.
 ML_LABELS: dict[str, str] = {
-    "person name": "SDE_55",
+    "name": "SDE_55",
     "street address": "SDE_80",
     "organization name": "SDE_49",
     "health information": "SDE_25",

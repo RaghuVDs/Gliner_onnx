@@ -82,10 +82,21 @@ def test_ocr_recall_floor(pattern_redactor):
 
 @pytest.mark.model
 def test_ml_f1_floor():
+    """Measured 0.974 for most of v0.2, and **1.000** since the prompt label
+    for person names changed from `"person name"` to `"name"`.
+
+    That is a one-word change to a *query*, not a caption: GLiNER scores spans
+    against the label strings it is given, and `"person name"` scored the same
+    names 3-5x lower while mis-bounding the span. The floor is raised to 0.95
+    rather than left at 0.70, because a gate that tolerates a 0.27 fall cannot
+    notice someone rewording a label for readability -- which is exactly the
+    kind of edit that looks harmless in review.
+    """
     with Redactor(RedactorConfig()) as r:
         tallies = score_docs(r, load("corpus_ml.jsonl"), "overlap")
         total = aggregate(tallies)
-        assert total.f1 >= 0.70, f"ML overlap F1 {total.f1:.3f} < 0.70"
+        assert total.f1 >= 0.95, f"ML overlap F1 {total.f1:.3f} < 0.95"
+        assert total.precision >= 0.95, f"ML precision {total.precision:.3f} < 0.95"
 
 
 # ===================================================== v2 measurement gates

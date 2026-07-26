@@ -46,15 +46,40 @@ def test_off_by_default():
     assert RedactorConfig().rescore_floor == 1.0
 
 
-def test_it_recovers_a_name_the_primary_pass_buried():
-    """The case it exists for: conversational text where the model, reading the
-    whole document, scores a real name just under its threshold."""
-    off = names_left(RedactorConfig(cores=8), TRANSCRIPT, ["Eleanor Vance"])
-    on = names_left(
-        RedactorConfig(cores=8, rescore_floor=0.55), TRANSCRIPT, ["Eleanor Vance"]
-    )
-    assert off == ["Eleanor Vance"], "precondition: the default misses this name"
-    assert on == [], "re-scoring should recover it"
+def test_it_recovers_values_the_primary_pass_buried():
+    """The case it exists for: long documents where the model, reading a wide
+    window, scores a real value just under its threshold.
+
+    Stated over the corpus rather than one hand-picked name. An earlier version
+    of this test asserted that the default missed `Eleanor Vance`, and correctly
+    failed the moment a prompt-label fix made the default catch it — a
+    precondition on one example is a test that expires.
+    """
+    import json
+    from pathlib import Path
+
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures"
+    docs = [
+        json.loads(line)
+        for line in (fixtures / "corpus_multiwindow.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+
+    def survivors(config):
+        left = 0
+        with Redactor(config) as r:
+            for doc in docs:
+                text = doc["text"]
+                out = r.redact(text).redacted_text
+                values = {text[e["start"]:e["end"]] for e in doc["entities"]}
+                left += sum(1 for v in values if v in out)
+        return left
+
+    baseline = survivors(RedactorConfig(cores=8))
+    rescored = survivors(RedactorConfig(cores=8, rescore_floor=0.55))
+    assert baseline > 0, "precondition: the default leaves something to recover"
+    assert rescored < baseline, f"re-scoring recovered nothing ({rescored} vs {baseline})"
 
 
 def test_it_never_removes_a_finding():

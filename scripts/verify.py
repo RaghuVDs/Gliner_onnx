@@ -57,7 +57,7 @@ F1_FLOORS = {
     "corpus_structured.jsonl": 0.99,
     "corpus_messy.jsonl": 0.97,
     "corpus_ocr.jsonl": 0.95,
-    "corpus_ml.jsonl": 0.70,
+    "corpus_ml.jsonl": 0.95,
 }
 
 RUNTIME_DEPENDENCIES = {"onnxruntime", "tokenizers", "numpy"}

@@ -347,3 +347,39 @@ Propagated findings carry `DetectionSource.PROPAGATED` and the score of the
 finding they came from, so the audit trail distinguishes "recognized here" from
 "matched by identity". They lose every tie in resolution: a detector that fired
 on *this* occurrence knows more about it than one that fired elsewhere.
+
+## The prompt label is the query, not a caption
+
+GLiNER is zero-shot: it scores spans against the *label strings* you put in the
+prompt. Those strings are therefore part of the algorithm, and this model is
+sharply sensitive to them. Measured on the same three sentences:
+
+| sentence | `"person name"` | `"name"` |
+|---|---|---|
+| `it's Eleanor Vance.` | `'Eleanor'` = 0.109 | `'Eleanor Vance.'` = **0.552** |
+| `This is Marcus Aurelius Brody.` | `'Marcus'` = 0.167 | `'Marcus Aurelius Brody.'` = **0.474** |
+| `AGENT_4912 (Sarah Jenkins)` | `'(Sarah'` = 0.225 | `'(Sarah Jenkins)'` = **0.341** |
+
+Two failures at once under `"person name"`: a score 3–5x lower, *and* the wrong
+span — it takes the first token and stops. Across the corpora:
+
+| | `"person name"` | `"name"` |
+|---|---:|---:|
+| ML regression lock, F1 | 0.974 | **1.000** |
+| `ml_coverage` SDE_55 recall | 0.833 | **1.000** |
+| multiwindow precision | 0.794 | **0.848** |
+| multiwindow whole values removed | **1.000** | 0.950 |
+
+The last row is the cost and it is real: four values in ten long synthetic
+documents survive that did not before. It is accepted because everything else
+moved the other way, including a real call transcript going from four leaked
+person names to none.
+
+**More labels is not more coverage.** Mapping *both* wordings to `SDE_55` was
+worse than either alone — the ML lock fell to 0.889 and its recall to 0.667 —
+because a zero-shot model divides probability across the labels it is given
+rather than taking the best of them. Adding a synonym subtracts from the
+original.
+
+None of this is visible by reading the labels; it only shows up when measured.
+Re-measure before rewording one for readability.
