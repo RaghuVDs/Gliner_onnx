@@ -1,8 +1,9 @@
-"""The dictation view: spelled-out letter runs.
+"""The dictation view: spelled-out letter runs and interrupted digit groups.
 
 The adversarial pairs are the point of this file. Every construct that must now
 collapse is stated next to the near-miss that must not, because the whole risk
-of this feature is a rule that cannot tell `e-l-e-a-n-o-r` from `Coca-Cola`.
+of this feature is a rule that cannot tell `e-l-e-a-n-o-r` from `Coca-Cola`, or
+a dictated pause from a column of a fixed-width report.
 """
 from __future__ import annotations
 
@@ -15,7 +16,11 @@ import pytest
 from amex_pii_redactor import Redactor, RedactorConfig
 from amex_pii_redactor.engine import Redactor as _Engine
 from amex_pii_redactor.normalize import deobfuscate, dictate, normalize
-from amex_pii_redactor.normalize.dictation import _SPELLED_SEPARATOR, _applicable
+from amex_pii_redactor.normalize.dictation import (
+    _DIGIT_PAUSE,
+    _SPELLED_SEPARATOR,
+    _applicable,
+)
 from amex_pii_redactor.recognizers import (
     DEOBF_VIEW,
     DICTATION_VIEW,
@@ -206,6 +211,113 @@ def test_the_redacted_output_keeps_no_fragment_of_the_address():
         assert fragment not in out
 
 
+# ------------------------------------------------- unit: interrupted digits
+
+#: A pause the existing `SEP_RUN` (which caps a run at three) cannot cross.
+PAUSE_COLLAPSES = [
+    ("3782... 822463... 10005", "3782 822463 10005"),
+    ("4111.... 1111", "4111 1111"),
+    ("021 ... 000", "021 000"),
+    ("555 . . . 1234", "555 1234"),
+    ("3782\t...\t822463", "3782 822463"),
+]
+
+#: The near-miss. Every one of these is a shape that would become a candidate
+#: if the separator class had simply been widened instead.
+PAUSE_REFUSED = [
+    "3782...822463",          # three chars: SEP_RUN already crosses it
+    "3782.. 822463",          # three chars
+    "at 14:32... 5551234",    # two-digit group before the pause -> a clock
+    "1.2.3... 456",           # two-digit group -> a version string
+    "totals 1234    5678",    # four spaces, no dot -> column alignment
+    "1234\t\t\t\t5678",       # tabs, no dot -> column alignment
+    "4111 1111. logged 1111",  # the historical leak shape: no digit after
+    "3782...\n822463",        # a newline says these are different numbers
+    "12... 345",              # two digits before
+    "123... 45",              # two digits after
+    "123" + "." * 40 + "456",  # longer than the bound
+]
+
+
+@pytest.mark.parametrize(("text", "expected"), PAUSE_COLLAPSES)
+def test_an_interrupted_digit_group_is_rejoined(text, expected):
+    assert _view(text) == expected
+
+
+@pytest.mark.parametrize("text", PAUSE_REFUSED)
+def test_a_pause_near_miss_is_left_alone(text):
+    assert _view(text) == text
+
+
+def test_the_ellipsis_character_works_because_nfkc_expands_it():
+    """`…` is `...` by the time this rule runs, so it needs no rule of its own —
+    and the expansion is a 1->3 map, so this also exercises the offset chain."""
+    text = "The card number is 3782… 822463… 10005"
+    assert _view(text) == "The card number is 3782 822463 10005"
+
+
+def test_the_rejoined_pan_keeps_the_whole_original_span():
+    text = "The card number is 3782... 822463... 10005 thanks"
+    with Redactor(RedactorConfig.pattern_only()) as r:
+        findings = [f for f in r.analyze(text) if f.sde_id == "SDE_01"]
+    assert len(findings) == 1
+    assert findings[0].matched_text == "3782... 822463... 10005"
+    assert text[findings[0].start:findings[0].end] == findings[0].matched_text
+
+
+@pytest.mark.parametrize(
+    ("text", "sde_id"),
+    [
+        ("The card number is 3782... 822463... 10005", "SDE_01"),
+        ("card 4111... 1111... 1111... 1111", "SDE_03"),
+        ("routing is 021... 000... 021", "SDE_02"),
+    ],
+)
+def test_a_dictated_number_reaches_its_checksum_gated_recognizer(text, sde_id):
+    with Redactor(RedactorConfig.pattern_only()) as r:
+        assert sde_id in {f.sde_id for f in r.analyze(text)}, text
+
+
+def test_a_pause_between_numbers_that_fails_its_checksum_finds_nothing():
+    """The view widens the net; the validator is still what closes it."""
+    with Redactor(RedactorConfig.pattern_only()) as r:
+        assert r.analyze("card 1234... 567890... 12345") == []
+
+
+def test_the_valid_pan_inside_an_inflated_candidate_is_still_found():
+    """The regression this whole design exists to avoid.
+
+    Widening `SEP_RUN` let a greedy run cross `". logged"`, build an over-long
+    candidate that failed Luhn, and delete the valid PAN inside it -- `finditer`
+    resumes past a rejected match. A view cannot do that, because the standard
+    view is scanned as well. This asserts the property directly.
+    """
+    text = "card 4111111111111111. Logged 1111 at 14:32"
+    with Redactor(RedactorConfig.pattern_only()) as r:
+        findings = [f for f in r.analyze(text) if f.sde_id == "SDE_03"]
+    assert [f.matched_text for f in findings] == ["4111111111111111"]
+
+
+def test_a_rewritten_view_can_only_add_findings(differential_texts):
+    """The subset relation the two-view design buys, over every corpus.
+
+    Whatever the dictation view does, the standard view is scanned unchanged,
+    so no original span found without it may go missing with it.
+    """
+    dictated = [
+        "The card number is 3782... 822463... 10005",
+        "card 4111111111111111. Logged 1111 at 14:32",
+        "routing is 021... 000... 021",
+        "mail e-l-e-a-n-o-r dot v-a-n-c-e at example dot c-o-m",
+    ]
+    cfg = RedactorConfig.pattern_only()
+    with Redactor(replace(cfg, dictation=False)) as off, Redactor(cfg) as on:
+        for text in list(differential_texts) + dictated:
+            before = {(f.sde_id, f.start, f.end) for f in off.analyze(text)}
+            after = {(f.sde_id, f.start, f.end) for f in on.analyze(text)}
+            assert before <= after, f"dictation lost a finding on {text[:60]!r}"
+
+
 # --------------------------------------------------------------- differential
 
 
@@ -289,3 +401,38 @@ def test_the_whole_pipeline_stays_bounded_on_dictation_spam(blob):
 def test_the_pattern_has_no_quantifier():
     """The ReDoS argument above is structural; this is what makes it checkable."""
     assert not re.search(r"[*+]|\{\d", _SPELLED_SEPARATOR.pattern)
+
+
+@pytest.mark.parametrize(
+    "blob",
+    [
+        "1" * 100_000,                   # every position a lookbehind candidate
+        "123" + "." * 100_000 + "456",   # one run far longer than the bound
+        "123... " * 15_000,              # every run matches
+        "123.. " * 15_000,               # every run just misses the length bound
+        "12 " * 30_000,                  # every run just misses the digit bound
+        ". " * 50_000,                   # separators with no digits at all
+        ("123" + " " * 24) * 4_000,      # at the upper bound, no dot
+    ],
+)
+def test_the_digit_pause_rule_cannot_backtrack_catastrophically(blob):
+    """One bounded quantifier, no nesting, and the run's character class excludes
+    digits — so the run is maximal and unique and backtracking is linear."""
+    t0 = time.perf_counter()
+    _DIGIT_PAUSE.findall(blob)
+    assert time.perf_counter() - t0 < 5.0, len(blob)
+
+
+@pytest.mark.parametrize(
+    "blob", ["123... " * 15_000, "3782... 822463... 10005 " * 4_000]
+)
+def test_the_whole_pipeline_stays_bounded_on_pause_spam(blob):
+    with Redactor(RedactorConfig.pattern_only()) as r:
+        t0 = time.perf_counter()
+        r.analyze(blob)
+        assert time.perf_counter() - t0 < 10.0, len(blob)
+
+
+def test_every_quantifier_in_the_digit_rule_is_bounded():
+    """An unbounded `+` or `*` on the separator run is the ReDoS shape here."""
+    assert not re.search(r"[*+]", _DIGIT_PAUSE.pattern)

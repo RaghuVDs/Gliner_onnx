@@ -1,12 +1,13 @@
 """Dictation view: rewrites data the way people read it aloud.
 
-Call transcripts and dictated records spell things out, and a value spelled
-letter by letter survives no pattern grammar written for typed text::
+Call transcripts and dictated records spell things out and pause mid-number, and
+neither survives a pattern grammar written for typed text::
 
     e-l-e-a-n-o-r dot v-a-n-c-e at example dot c-o-m
     That's E-L-E-A-N-O-R... Vance, V-A-N-C-E
+    the card number is 3782... 822463... 10005
 
-This is **surface noise around an intact value**, so it is fixed the way the
+Both are **surface noise around an intact value**, so both are fixed the way the
 de-obfuscation view fixes ``(at)``: derive a rewritten view through
 :meth:`NormalizedText.derive`, which carries an exact character map back to the
 original, and leave the recognizers alone.
@@ -81,6 +82,40 @@ _SPELLED_SEPARATOR = re.compile(
     rf"{_LONE_RIGHT}"
 )
 
+#: An interrupted digit group: ``3782... 822463... 10005``.
+#:
+#: This is fixed **in the view and not in** ``charset.SEP_RUN`` because widening
+#: that class is exactly what caused a measured leak. A greedy run crossed
+#: ``". logged"``, built an over-long candidate that failed Luhn, and -- because
+#: ``finditer`` resumes past a match the validator rejected -- deleted the valid
+#: PAN inside it. Recall got *worse*; see ``docs/recognizers.md``. A view cannot
+#: do that, because the standard view is scanned as well and still yields every
+#: span it yielded before, so a rewritten view can only ever add candidates.
+#:
+#: Three conditions, and each one is a false positive that would otherwise be
+#: invited:
+#:
+#: - **Four or more characters.** ``SEP_RUN`` already crosses one to three, so
+#:   anything shorter is handled and rewriting it would change results on text
+#:   this rule is not aimed at. ``"... "`` is four, which is the whole gap.
+#: - **A dot in the run.** A dot is the pause; four or more *spaces* is column
+#:   alignment, and gluing two fixed-width columns into one candidate is how a
+#:   report becomes a false PAN. Because the run is drawn from ``[ \t.]``,
+#:   everything before its first dot is whitespace, so ``(?=[ \t]{0,8}\.)`` says
+#:   exactly "there is a dot in here" and says it without a second scan.
+#: - **Three digits on each side.** People dictate numbers in groups of three or
+#:   more. ``at 14:32... 5551234`` is a clock and ``1.2.3... 456`` is a version
+#:   string; both are refused because the group before the pause is too short to
+#:   be a dictated one.
+#:
+#: Newlines are excluded deliberately: a line break between two numbers says they
+#: are different numbers, which is the opposite of a pause.
+#:
+#: The replacement is a single space rather than the empty string. It stays
+#: inside ``SEP_RUN`` so the existing candidate grammar crosses it unchanged, and
+#: it does not assert an adjacency the speaker never uttered.
+_DIGIT_PAUSE = re.compile(r"(?<=[0-9]{3})(?=[ \t]{0,8}\.)[ \t.]{4,24}(?=[0-9]{3})")
+
 #: ``(pattern, replacement, required literals)`` -- the same shape as
 #: ``deobfuscate._DEOBF_RULES``. At least one literal occurs in every match of
 #: its pattern, so a document containing none of them cannot be rewritten by
@@ -93,6 +128,7 @@ _SPELLED_SEPARATOR = re.compile(
 #: thousands of documents per file skipping the pass, not one.
 _DICTATION_RULES: tuple[tuple[Pattern[str], str, tuple[str, ...]], ...] = (
     (_SPELLED_SEPARATOR, "", ("-", ".", " ")),
+    (_DIGIT_PAUSE, " ", (".",)),
 )
 
 

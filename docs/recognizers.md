@@ -162,7 +162,8 @@ corpora in `tests/fixtures/`. Override any of them via
 - Zero-width / bidi control stripping
 - Curly quotes, dash variants, middle-dot → ASCII
 - Email obfuscation view: `(at)`/`[at]`/` at ` → `@`, `(dot)`/` dot ` → `.`
-- Dictation view: spelled-out letter runs (`e-l-e-a-n-o-r` → `eleanor`)
+- Dictation view: spelled-out letter runs (`e-l-e-a-n-o-r` → `eleanor`) and
+  interrupted digit groups (`3782... 822463... 10005`)
 
 ## The dictation view
 
@@ -225,6 +226,49 @@ Deliberately **not** handled:
   on the window it was cut into (`docs/performance.md`). Recovering this name
   means giving the model a second pass over different text, which is the change
   that has already been rejected three times.
+
+### Interrupted digit groups, and why not in `SEP_RUN`
+
+`3782... 822463... 10005` is a card number a speaker paused inside. `SEP_RUN`
+already tolerates `.` but caps a run at three characters, and `"... "` is four.
+
+**Widening the separator class is what caused an earlier leak**, and it is worth
+being precise about the shape of it, because it is not the failure one expects.
+A greedy run crossed `". logged"`, built an over-long candidate, and failed
+Luhn — and a regex that matches and then fails its validator is not free:
+`finditer` resumes past it, so the inflated candidate *deleted* the valid PAN
+inside it. The symptom was false **negatives**, not false positives. Recall got
+worse.
+
+A view cannot do that, and the reason is structural rather than careful: the
+standard view is scanned as well, so every span found before is still found at
+the same score, and `PatternRecognizer` de-duplicates the overlap by original
+span. A rewritten view can only ever *add* candidates. It is the same argument
+as the two-pattern edge tolerance above, and a test asserts the subset relation
+over all ten corpora. `card 4111111111111111. Logged 1111 at 14:32` is pinned
+directly.
+
+The rule collapses a run to a single space — inside `SEP_RUN`, so the existing
+candidate grammar crosses it unchanged — under three conditions, each of which
+is a false positive that would otherwise be invited:
+
+| condition | rejects |
+|---|---|
+| four or more characters | `3782...822463` — already handled by `SEP_RUN` |
+| a dot in the run | `1234    5678` — column alignment, not a pause |
+| three digits either side | `14:32... 5551234` a clock, `1.2.3... 456` a version |
+
+Newlines are excluded deliberately: a line break between two numbers says they
+are different numbers, which is the opposite of a pause. The `…` character needs
+no rule of its own — NFKC has already expanded it to `...` in the standard view.
+
+**Only the checksum-gated recognizers read this view**: `SDE_01`/`SDE_03` (Luhn
++ IIN + exact length) and `SDE_02` routing (ABA weighted mod-10). That is the
+same condition as aggressive OCR letters and edge tolerance, and for the same
+reason — a rewritten view widens the net, and only a checksum closes it tightly
+enough to pay for it. SSN, phone, EIN/ITIN and the bank-account shapes keep the
+standard view alone; their gates reject far less of what a wider net collects,
+and nothing has yet asked for the recall.
 
 Every rule only ever **removes or shortens a separator**; none invents a
 character. That bounds the damage a wrong rewrite can do — gluing two values

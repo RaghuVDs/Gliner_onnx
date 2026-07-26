@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from ..base import PatternDef, PatternRecognizer
+from ..base import DICTATION_VIEW, STD_VIEW, PatternDef, PatternRecognizer
 from ..charset import (
     SEP_RUN,
     canonicalize_digits,
@@ -79,6 +79,17 @@ def _pan_patterns() -> list[PatternDef]:
     ]
 
 
+#: The views a checksum-gated numeric recognizer scans. The dictation view
+#: rejoins a number a speaker paused in the middle of ("3782... 822463...
+#: 10005"), and the standard view is scanned as well -- which is what makes the
+#: addition safe rather than a trade. A rewritten view admits longer candidates,
+#: and a candidate that fails Luhn is not free: `finditer` resumes past it, so an
+#: inflated candidate deletes the valid number inside it. Scanning both views
+#: means every span found before is still found at the same score in the
+#: standard one, and `PatternRecognizer` de-duplicates the overlap by original
+#: span. Same argument as the two-pattern edge tolerance above it.
+_NUMERIC_VIEWS = (STD_VIEW, DICTATION_VIEW)
+
 _CARD_CONTEXT = (
     "card", "credit", "debit", "amex", "american express", "visa",
     "mastercard", "discover", "jcb", "pan", "account number", "card number",
@@ -108,6 +119,7 @@ class AmexPanRecognizer(PatternRecognizer):
             context_boost=0.10,
             ocr_aggressive=True,
             share_scan=True,
+            views=_NUMERIC_VIEWS,
         )
 
     def validate(self, match: re.Match[str]) -> bool | float:
@@ -131,6 +143,7 @@ class OtherPanRecognizer(PatternRecognizer):
             context_boost=0.10,
             ocr_aggressive=True,
             share_scan=True,
+            views=_NUMERIC_VIEWS,
         )
 
     def validate(self, match: re.Match[str]) -> bool | float:
