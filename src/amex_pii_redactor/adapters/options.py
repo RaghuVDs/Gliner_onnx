@@ -70,6 +70,13 @@ class RedactOptions:
     collect_output: bool | None = None
     """Return the redacted document in the result. ``None`` collects only when
     no output path was given — collecting a streamed file defeats the point."""
+    convert_to: str | None = None
+    """Write the redacted document in a *different* format.
+
+    Only meaningful for an input format that has no writer (`xls`: xlrd 2.x
+    reads only). There the choice is convert or analyze, and it has to be the
+    caller's, because writing something that is not an `.xls` where an `.xls`
+    was asked for is a broken pipeline discovered downstream."""
     limits: Limits = field(default_factory=Limits)
     report: ReportOptions = field(default_factory=ReportOptions)
 

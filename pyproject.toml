@@ -39,6 +39,10 @@ dev = [
     "pytest-cov",
     "ruff",
     "mypy",
+    # Test-only. xlrd 2.x cannot write, so there is no way to build an .xls
+    # fixture with the library the adapter uses; xlwt is how the xls suite
+    # makes its own input. Never imported by src/.
+    "xlwt>=1.3",
 ]
 
 [tool.setuptools.packages.find]

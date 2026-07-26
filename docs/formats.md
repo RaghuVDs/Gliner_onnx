@@ -18,22 +18,69 @@ with Redactor() as r:
 | format | extensions | fidelity | streaming | extra |
 |---|---|---|---|---|
 | `text` | `.txt` `.text` `.log` `.md` | byte-exact | no | — |
+| `fixedwidth` | — (sniffed from `.txt`, or `format=`) | semantic | no | — |
 | `csv` | `.csv` | semantic | yes | — |
 | `tsv` | `.tsv` `.tab` | semantic | yes | — |
 | `json` | `.json` | semantic | no | — |
 | `jsonl` | `.jsonl` `.ndjson` | semantic (unchanged lines byte-exact) | yes | — |
 | `xml` | `.xml` | semantic | no | — |
 | `html` | `.html` `.htm` `.xhtml` | byte-exact | no | — |
-| `yaml` | `.yaml` `.yml` | — | — | `yaml` |
-| `xlsx` | `.xlsx` `.xlsm` | — | — | `xlsx` |
-| `xls` | `.xls` | — | — | `xls` |
-| `parquet` | `.parquet` | — | — | `arrow` |
-| `orc` | `.orc` | — | — | `arrow` |
-| `avro` | `.avro` | — | — | `avro` |
+| `yaml` | `.yaml` `.yml` | semantic | yes (per document) | `yaml` |
+| `xlsx` | `.xlsx` `.xlsm` | semantic | no | `xlsx` |
+| `xls` | `.xls` | read-only (convert out) | no | `xls` |
+| `parquet` | `.parquet` | semantic | yes (by row group) | `arrow` |
+| `orc` | `.orc` | semantic | yes (by stripe) | `arrow` |
+| `avro` | `.avro` | semantic | yes (by block) | `avro` |
 
-The last six are declared but not implemented here. They are declared anyway so
-that handing over a `.parquet` says *"install the arrow extra"* rather than
-*"unknown format"*.
+Every format in the table is implemented. The registry keeps entries for formats
+whose extra is not installed so that handing over a `.parquet` says *"install the
+arrow extra"* rather than *"unknown format"*.
+
+### Binary formats
+
+`xlsx` and the other container formats are **binary**: the spec says so, and
+three things follow from that flag.
+
+- The output goes to a **bytes sink**, with the same temp-file-then-`os.replace`
+  guarantee. Half a zip is not a spreadsheet missing some rows; it is a file no
+  reader will open.
+- **No encoding is probed.** A workbook has no document encoding to detect — the
+  text inside it is decoded by the format's own reader, to its own rules — so
+  probing one answers "undecodable" to a question nobody asked. The result
+  reports `encoding="binary"` rather than a plausible-looking `"utf-8"`.
+- **No newline policy is applied.** Translating line endings across a zip would
+  rewrite `0x0d` bytes inside compressed data.
+
+The redacted document comes back as `result.redacted_bytes`;
+`result.redacted_text` is `None`. They are separate attributes so that a caller
+reaching for the text of a binary format gets nothing rather than a decoded
+approximation that looks like it worked.
+
+**Compressed containers get an expansion cap** before their reader is allowed
+near them (`limits.max_archive_expansion`, default 200). It is read from the
+archive *directory*, so a 42 KB zip that declares 4.5 PB is refused without a
+byte being decompressed. The cap is much looser than the entity-expansion cap of
+10 because it guards a different thing: OOXML is XML in a zip and deflates
+20-50x as a matter of course, while a bomb is three orders of magnitude past
+this. The absolute `max_bytes` bound applies to the expanded total as well,
+because a modest ratio is still a bomb if the file is large enough.
+
+A declared format can therefore fail in **two** ways, and they are different
+errors on purpose:
+
+- `MissingExtraError` — the adapter exists, its dependency does not. The
+  message carries the exact `pip install` that fixes it.
+- `AdapterUnavailableError` — the registry declares the format and this build
+  ships no adapter for it. No install helps; the message says so.
+
+Both are `FormatError`. The second one exists because the first one does not
+cover every case: `yaml` declares the `yaml` extra, PyYAML is commonly already
+installed, so the extras gate passed and dispatch imported an adapter module
+that had never been written — the operator got
+`ModuleNotFoundError: amex_pii_redactor.adapters.yaml`, a private path with no
+suggested action. `AdapterSpec.load()` closes that for every present and future
+spec, and a test walks the whole registry asserting each entry either loads a
+class or raises one of the two.
 
 **Fidelity is a promise, and each adapter's tests check the one it makes.**
 
@@ -164,6 +211,49 @@ and ML windows at arbitrary points. Prose is also the one format where every
 finding has a real document offset, so `result.findings` carries them and
 `document_findings` is true.
 
+### `fixedwidth`
+
+A fixed-width table wears `.txt` like any other text file, so no extension and
+no magic byte can find it. Dispatch sniffs the head of a `text` document and
+hands over only when the alignment is unambiguous; `format="fixedwidth"` is how
+a caller says *"I know, do it anyway"*, and `format="text"` forces prose.
+
+**The sniff is the feature, and refusing is half of it.** A fixed-width table
+and a block of aligned prose are the same bytes. Guessing wrong does not merely
+fail to help: it attributes one column's name to another column's values, which
+is how a `qty` column gets redacted as a routing number and a routing number
+under `qty` gets left alone. Re-cutting a document also changes which borderline
+entities the model finds, in both directions — see "Why this keeps happening" in
+`docs/performance.md`. So every one of these must hold, or the document stays
+prose:
+
+1. At least four non-empty lines. Two aligned sentences are a coincidence.
+2. No blank line inside the body. Prose has paragraphs; a table does not.
+3. A gutter of **two or more** columns that is a space in *every* data line.
+   Not "most": a boundary that holds for 95% of rows splits a value in the
+   other 5%, and half a routing number matches nothing at all.
+4. At least two fields.
+5. Every field non-blank in at least 90% of rows.
+6. Every field named by the header, and **every token of every name contains a
+   letter**. A header names a column; a token with no letter is data. This is
+   what keeps `INFO  2024-01-01 started` — which otherwise satisfies all of the
+   above — from being read as a table.
+
+Gutters are computed from the **data lines only**. `primary_account_numberBALANCE`
+is a real header from the corpus and has no gap in it at all, so including the
+header would reject the very files this adapter exists for. For the same reason
+a field's name is the header text from that field's start to the *next field's*
+start, not the header sliced at the data's field boundary: a data field is only
+as wide as its widest value, and slicing there gives `primary_account_` and
+loses the word the recognizer needs.
+
+Output pads a redacted field to the **next field's start** rather than to its
+own width, so the following column does not move: `<BANK_ACCOUNT_NUMBER>` is 21
+characters and will not fit a nine-column account field, but it fits the 22
+columns before the balance begins. A mask too long even for that widens the
+row. Fields nothing was found in are copied character for character, and each
+line's own ending and trailing whitespace are put back as they arrived.
+
 ### `csv` / `tsv`
 
 Streaming, one group per row, one unit per non-empty cell. The header row
@@ -206,6 +296,198 @@ than a bare `RecursionError`.
 JSON Lines *is* streamed, one line per record. A line with no findings is
 written back **byte for byte**, so a handful of redactions does not become a
 whole-file diff, and each line keeps its own ending.
+
+### `yaml`
+
+Shares the JSON adapter's walk, key paths and write-back: **keys are never
+scanned**, the key path is the value's `fieldctx`. Multi-document streams are
+streamed one document at a time (`safe_load_all` is lazy), so a 10,000-document
+stream holds one document and one batch. A single document is materialized —
+no YAML parser can do better.
+
+**Loading is `SafeLoader` only, never `yaml.load`.** The adapter subclasses
+`yaml.SafeLoader` to *add* constructors and never to remove one, so
+`!!python/object/apply` is refused exactly as `safe_load` refuses it. A test
+asserts the subclass relationship structurally, so a later edit cannot widen it
+by accident.
+
+**Number-like scalars are kept as the characters the author typed.** This is
+the one place the YAML adapter deliberately diverges from the JSON one, and the
+reason is YAML 1.1 implicit typing:
+
+```yaml
+routing_number: 021000021     # safe_load -> 4456465, an octal int
+```
+
+Two things go wrong at once. The value stops being text, so no recognizer sees
+it and the ABA ships from a run that reported zero findings. And re-serializing
+writes `4456465` back into the file — a redaction run that also corrupts data.
+Leading-zero digit runs are precisely how routing numbers, account numbers and
+zero-padded identifiers get written. So `!!int`, `!!float` and `!!timestamp`
+scalars are constructed as their **source text plus their tag**: they are
+scanned as strings, and an untouched one is emitted verbatim in its original
+plain style, so it re-reads as the same int, float or date. `0x1f`, `1_000_000`,
+`1:30`, `00042` and `1985-03-14` all round-trip character for character; a
+`dob:` is now findable where a `datetime.date` was not. In JSON a number really
+is a number and there is no source text to preserve, which is why that adapter
+still leaves numbers alone.
+
+Three fidelity costs, stated rather than discovered:
+
+- **Comments do not survive.** PyYAML's emitter has none.
+- **Merge keys are expanded.** `<<: *defaults` is flattened by the parser before
+  the adapter sees anything, so the merged keys come back written out.
+- **Aliases survive only where the redacted document still shares the object.**
+  Two sites of one anchored scalar sit under different key paths and can get
+  different answers from ambient context; a redacted site therefore gets its own
+  value and the anchor expands. Re-aliasing would force one site's answer onto
+  the other, and that goes wrong in the direction that leaves a value in the
+  clear.
+
+Two constructs are **refused** rather than walked past. `!!set`, `!!omap` and
+`!!pairs` hold their values in a Python `set` or in tuples, which the write-back
+cannot address — skipping them would report a clean run over values nothing
+scanned. And a **duplicate key** is a `MalformedDocumentError`: PyYAML keeps the
+last one and drops the rest in silence, so redacting such a file would delete
+data as well as secrets. A `<<` merge that an explicit key overrides is not a
+duplicate and is not refused.
+
+### `xlsx` / `xlsm`
+
+One unit per non-empty **string** cell, one group per row. The header row names
+its column and **the sheet name is context too** — a tab called `Routing
+Numbers` says what its column holds when the header only says `value`.
+
+**Formula cells are skipped.** `cell.value` on a formula cell hands back the
+formula *source* as an ordinary `str`, so the naive loop splices a mask into
+`=CONCATENATE(...)` and produces a workbook Excel refuses to open. They are
+skipped by openpyxl's `data_type`, not by "starts with `=`": a user can type
+`=not a formula` into a text cell and that is data.
+
+**Non-string cells are left exactly as found.** A cell holding the integer 1000
+is not a cell holding `"1000"`, and retyping one into the other changes what
+every formula, pivot and downstream import sees. That does mean an account
+number stored as a *number* is not scanned — it is not in the clear as text
+either, and the alternative corrupts the workbook.
+
+Fidelity is semantic: same sheets in the same order, same dimensions, same
+non-string values, same number formats, merged ranges and column widths.
+openpyxl is what reproduces the workbook, so what it does not carry over —
+charts, images, pivot caches — is not carried over here. The workbook is
+**materialized**, and that is a deliberate trade: openpyxl's `read_only`
+workbook cannot be written back at all, and its `write_only` workbook cannot
+carry a cell's number format, so a date column would return as five-digit
+serial numbers. `limits.max_bytes` and the archive-expansion cap are what bound
+memory instead.
+
+`.xlsm` is loaded with `keep_vba=True`, so a macro workbook is not silently
+demoted to one without macros.
+
+### `xls` — read-only
+
+**xlrd 2.x cannot write.** It dropped writing years ago, so there is no round
+trip to make here: anything this adapter emits is a *different* file format
+from the one it read. That is in the API rather than papered over, because both
+of the quiet answers are worse than an error — writing an `.xls`-named file
+that is not an `.xls` breaks a pipeline downstream, and writing an empty one
+leaves a leak nobody notices.
+
+| call | result |
+|---|---|
+| `redact_file("book.xls")` | analyze + report; `redacted_text` and `redacted_bytes` both `None` |
+| `redact_file("book.xls", output_path=..., options=RedactOptions(convert_to="xlsx"))` | the same scan, written as a workbook |
+| `convert_to="csv"` | the same, as one table |
+| `output_path=` with no `convert_to` | `ReadOnlyFormatError`, naming both conversions |
+
+`convert_to="csv"` **refuses a multi-sheet workbook** rather than stacking the
+sheets into one file: three tables in one CSV is not the same document and
+nothing downstream would say so. Cell handling matches the `xlsx` adapter —
+text cells only, header row and sheet name as `fieldctx`. BIFF stores every
+scalar as a double, so the conversion restores the types on the way out: a
+boolean arrives as `1` and an integer as `1000.0`, and copying those through
+would turn a TRUE column into ones and a count column into decimals.
+
+A binary input converted to a text output writes **UTF-8** — there is no input
+encoding to carry over, because `"binary"` is not a codec.
+
+### `parquet` / `orc`
+
+One implementation (`adapters/arrow.py`), two thin adapters, because the two
+formats present the same problems.
+
+**Only string-bearing columns are touched at all.** A column of timestamps or
+decimals is passed through as the Arrow array it arrived as — no conversion, no
+copy, no chance of a rounding difference appearing in a file that was supposed
+to have been redacted and nothing else. A column whose type *contains* a string
+anywhere — inside a struct, a list, a map, a dictionary encoding — is converted
+to Python objects, walked, and rebuilt **at its original type**. Membership is
+decided structurally rather than from a list of type names, because a list of
+type names goes stale.
+
+**The schema path is the `fieldctx`.** `customer.billing.routing_number` is what
+makes nine digits recognisable in a 40M-row export where nothing near the value
+says what it is — the columnar equivalent of a CSV header, and the reason these
+adapters exist rather than scanning the file as bytes.
+
+**A binary column is scanned when it holds UTF-8**, because a `binary` column is
+very often text somebody declined to declare. One that does not decode is left
+alone: it is not text, and re-encoding a guess would corrupt it.
+
+**The compression codec is carried over.** A file written with zstd comes back
+zstd; snappy-by-default would change a file's size and read cost in a run that
+was only supposed to redact it.
+
+Streaming is by the unit each format actually offers:
+
+- **Parquet: the row group.** It is the smallest thing the format lets anyone
+  read — asking `iter_batches` for 100 rows still decodes the whole group — so
+  the honest claim is "one group resident, not one file". One input row group
+  becomes one output row group. Within a group the scan is sub-batched from
+  `batch_units`, which bounds the part this library controls: the materialized
+  Python values. A file deliberately written as one 200k-row group is decoded
+  as one 200k-row group, and a test says so rather than leaving it to be found.
+- **ORC: the stripe**, via `read_stripe`.
+
+**Expansion caps.** Parquet declares compressed and uncompressed size per row
+group in its footer, so the same `check_archive` the xlsx adapter runs against a
+zip directory runs here against the footer — nothing decoded to find out. An ORC
+footer declares only the compressed content length, so there the decoded size is
+accumulated per stripe and checked against `max_bytes`: one stripe later than
+Parquet, and one stripe is bounded by whatever wrote the file.
+
+A file with no rows still has a schema. An `ORCWriter` that is never written to
+closes into a stub too short to reopen, so an empty table is written explicitly
+— losing the schema would turn "empty" into "corrupt".
+
+### `avro`
+
+Records arrive as dicts whose keys *are* the schema's field names, so the key
+path is the `fieldctx` for the same reason it is in JSON — and here the names
+are declared rather than incidental. Streaming is by block, Avro's own unit:
+`block_reader` decompresses one block and `fastavro.write.Writer` appends
+records incrementally, so a 1M-record file holds one block. Each block declares
+its compressed size and yields its decompressed buffer, so the expansion ratio
+is checked against `max_archive_expansion` as the file is read.
+
+**The schema is walked alongside the data**, not inferred from it, because two
+Avro types both arrive as Python `bytes`:
+
+- `bytes` is variable length; a mask can replace it, and one holding UTF-8 is
+  scanned like any string.
+- `fixed` is a declared width. A 5-character mask in a `fixed(16)` makes the
+  file unwritable, so those fields are **skipped** — stated here rather than
+  discovered at `writer()`.
+
+Union branches are resolved to the one that actually holds the value, and
+**named type references are resolved against the definitions collected up
+front**. Avro spells a record out once and says `"type": "Address"` afterwards;
+without that map the second and every later use would be walked with no schema,
+and a schema-blind walk cannot tell `bytes` from `fixed`, so it would skip both
+and the field would silently stop being scanned. A test covers exactly that
+second use.
+
+Codec and user metadata are carried over; `avro.codec` and `avro.schema` are
+not, because the writer owns them.
 
 ### `xml`
 
@@ -288,21 +570,21 @@ Measured on the 64-document tabular corpus (691 gold values), 2026-07-25:
 | path | gold values removed | |
 |---|---:|---|
 | scanned as plain text | 488 / 691 | 0.706 |
-| **through its adapter** | **663 / 691** | **0.959** |
+| **through its adapter** | **691 / 691** | **1.000** |
 
 Per SDE, the difference is entirely the one that depends on a column header:
-bank/routing numbers go from **0.185 to 0.888**. SSNs, cards, emails and phones
+bank/routing numbers go from **0.185 to 1.000**. SSNs, cards, emails and phones
 are 1.000 either way — they carry enough shape to stand alone, which is exactly
 why the header-dependent case is the one worth measuring.
 
-**csv and json leak nothing at all.** Every remaining survivor is fixed-width
-text, and that is a gap rather than a bug: a fixed-width table is a table, but
-nothing in the bytes says so — the same layout is produced by aligned prose, and
-guessing wrong attributes one column's name to another column's values. Until
-an adapter declares those boundaries, `.txt` is scanned as prose and only rows
-near the header get its context. The gap is pinned by a strict `xfail` in
-`tests/benchmarks/test_tabular_coverage.py`, so closing it shows up as a
-failing test rather than being forgotten.
+**Nothing in the corpus leaks any more.** csv and json never did; the last
+survivors were the 28 account numbers in fixed-width text, which the `fixedwidth`
+sniff now reaches. Ten of the twelve fixed-width documents qualify — the other
+two are single-space delimited rather than aligned, so they correctly stay prose,
+and the emails in them are found by shape alone. The strict `xfail` in
+`tests/benchmarks/test_tabular_coverage.py` that pinned the gap is now a plain
+assertion, and a second one asserts the whole corpus rather than a floor under
+it.
 
 ## Optional extras
 

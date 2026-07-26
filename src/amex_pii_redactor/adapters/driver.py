@@ -93,7 +93,10 @@ class FileRedactionResult:
 
     redacted_text: str | None
     """The redacted document, when it was collected. ``None`` when output was
-    streamed to a path — a 40 GB file has no business being returned."""
+    streamed to a path — a 40 GB file has no business being returned — and
+    always ``None`` for a binary format, which has ``redacted_bytes`` instead.
+    A binary document has no `str` form, and returning a decoded approximation
+    of one would look like it worked."""
     findings: tuple[Finding, ...]
     """Document-absolute findings. Empty when the format re-serializes and
     therefore has no stable document coordinates; ``document_findings`` says
@@ -108,6 +111,8 @@ class FileRedactionResult:
     findings_total: int
     document_findings: bool
     output_path: str | None = None
+    redacted_bytes: bytes | None = None
+    """The redacted document for a binary format, when it was collected."""
 
     def __bool__(self) -> bool:
         return True

@@ -47,6 +47,27 @@ class MissingExtraError(FormatError):
     """This format needs an optional dependency that is not installed."""
 
 
+class ReadOnlyFormatError(FormatError):
+    """This format can be read and reported on, but not written back.
+
+    Raised rather than silently writing something else: an operator who asked
+    for `book.xls` out and got a file that is not an `.xls` has a broken
+    pipeline they will discover downstream, and one who got an empty file has
+    a leak they may not discover at all.
+    """
+
+
+class AdapterUnavailableError(FormatError):
+    """The registry declares this format but no adapter implements it.
+
+    Distinct from :class:`MissingExtraError`, which the operator can fix with
+    a `pip install`. This one is a defect in *this* build — the spec names a
+    factory that is not there — and no action the operator takes will help, so
+    the message says so rather than surfacing a bare `ModuleNotFoundError`
+    naming a private module path.
+    """
+
+
 class MalformedDocumentError(FormatError):
     """The document is not well-formed for its declared format."""
 

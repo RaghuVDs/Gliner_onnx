@@ -12,13 +12,17 @@ import io
 import os
 from pathlib import Path
 from types import TracebackType
-from typing import Protocol, TextIO
+from typing import IO, Any, Protocol, TextIO
 
 
 class Sink(Protocol):
-    """Somewhere an adapter can write its redacted document."""
+    """Somewhere an adapter can write its redacted document.
 
-    def __enter__(self) -> TextIO: ...
+    Text or bytes: a spreadsheet has no `str` form, so the same temp-then-
+    replace guarantee has to be available in both widths.
+    """
+
+    def __enter__(self) -> IO[Any]: ...
 
     def __exit__(
         self,
@@ -75,6 +79,70 @@ class AtomicTextSink:
         # therefore atomic. /tmp may well be a different mount.
         self._tmp = directory / f".{self.path.name}.amexpii.{os.getpid()}.tmp"
         self._fh = open(self._tmp, "w", encoding=self.encoding, newline="")
+        return self._fh
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        assert self._tmp is not None
+        if self._fh is not None:
+            self._fh.close()
+            self._fh = None
+        if exc_type is None:
+            os.replace(self._tmp, self.path)
+        else:
+            self._tmp.unlink(missing_ok=True)
+        self._tmp = None
+
+
+class CollectingBytesSink:
+    """:class:`CollectingSink` for a format whose output is not text.
+
+    A spreadsheet or a Parquet file has no `str` form, so the caller gets
+    ``data`` and ``FileRedactionResult.redacted_bytes`` rather than
+    ``redacted_text``. Keeping them separate attributes is deliberate: a
+    caller that reaches for ``redacted_text`` on a binary format gets ``None``,
+    not a mojibake string that looks like it worked.
+    """
+
+    def __init__(self) -> None:
+        self._buf = io.BytesIO()
+        self.data: bytes | None = None
+
+    def __enter__(self) -> IO[bytes]:
+        return self._buf
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        if exc_type is None:
+            self.data = self._buf.getvalue()
+        self._buf.close()
+
+
+class AtomicBinarySink:
+    """:class:`AtomicTextSink` for bytes. Same temp-then-replace guarantee.
+
+    Binary formats need it more, not less: half a zip is not a spreadsheet
+    that lost some rows, it is a file no reader will open at all.
+    """
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        self._tmp: Path | None = None
+        self._fh: IO[bytes] | None = None
+
+    def __enter__(self) -> IO[bytes]:
+        directory = self.path.parent
+        directory.mkdir(parents=True, exist_ok=True)
+        self._tmp = directory / f".{self.path.name}.amexpii.{os.getpid()}.tmp"
+        self._fh = open(self._tmp, "wb")
         return self._fh
 
     def __exit__(

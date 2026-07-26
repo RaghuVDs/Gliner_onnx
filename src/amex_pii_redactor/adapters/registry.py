@@ -21,15 +21,18 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from ..errors import FormatMismatchError, MissingExtraError, UnknownFormatError
+from ..errors import (
+    AdapterUnavailableError,
+    FormatMismatchError,
+    MissingExtraError,
+    UnknownFormatError,
+)
 from .base import Fidelity
 from .extras import EXTRAS, have
 
 if TYPE_CHECKING:
-    from typing import TextIO
-
     from .base import Adapter, Source
     from .options import RedactOptions
 
@@ -51,12 +54,19 @@ class AdapterSpec:
     """``"package.module:ClassName"``, imported on use and never before."""
     fidelity: Fidelity = Fidelity.SEMANTIC
     streaming: bool = False
+    binary: bool = False
+    """The document is a binary container, so it gets a bytes sink and no
+    encoding probe. Probing a zip archive for a text encoding answers
+    "undecodable" to a question nobody asked."""
+    read_only: bool = False
+    """This format can be analyzed and reported on but not written back —
+    there is no writer for it. Output needs ``RedactOptions.convert_to``."""
 
     @property
     def installed(self) -> bool:
         return self.extra is None or have(self.modules)
 
-    def build(self, source: Source, out: TextIO, options: RedactOptions) -> Adapter:
+    def build(self, source: Source, out: Any, options: RedactOptions) -> Adapter:
         if not self.installed:
             assert self.extra is not None
             raise MissingExtraError(
@@ -64,10 +74,58 @@ class AdapterSpec:
                 f"(module{'s' if len(self.modules) > 1 else ''} "
                 f"{', '.join(repr(m) for m in self.modules)}): {EXTRAS[self.extra]}"
             )
-        module_name, _, attr = self.factory.partition(":")
-        cls = getattr(import_module(module_name), attr)
+        cls = self.load()
         adapter: Adapter = cls(source=source, out=out, options=options)
         return adapter
+
+    def load(self) -> type:
+        """Import the factory class, or say which half of the promise broke.
+
+        The extras gate above answers "can the operator fix this?"; this one
+        answers "did this build ship the adapter at all?". They are different
+        failures and were not always distinguishable: a spec whose extra *is*
+        installed used to fall straight through to ``import_module`` and
+        surface ``ModuleNotFoundError: amex_pii_redactor.adapters.yaml`` — an
+        internal path, no suggested action, and nothing saying the file was
+        never written. Every declared format now fails as a
+        :class:`FormatError` whatever is missing.
+        """
+        module_name, _, attr = self.factory.partition(":")
+        if not module_name or not attr:
+            raise AdapterUnavailableError(
+                f"format {self.name!r} declares no adapter factory "
+                f"(factory={self.factory!r}). This is a defect in this build of "
+                f"amex-pii-redactor, not something an install can fix."
+            )
+        try:
+            module = import_module(module_name)
+        except ModuleNotFoundError as exc:
+            if exc.name != module_name:
+                # The adapter module exists and its *own* import failed. That
+                # is a different bug and must not be relabelled as "format not
+                # implemented", which would send the reader to the wrong file.
+                raise
+            raise AdapterUnavailableError(
+                f"format {self.name!r} is declared in the adapter registry but "
+                f"module {module_name!r} does not exist, so nothing can read it. "
+                f"This is a defect in this build of amex-pii-redactor, not "
+                f"something an install can fix; use format= to pick a format "
+                f"that is implemented, or report it."
+            ) from exc
+        try:
+            cls = getattr(module, attr)
+        except AttributeError as exc:
+            raise AdapterUnavailableError(
+                f"format {self.name!r} names factory {self.factory!r} but "
+                f"{module_name!r} has no {attr!r}. This is a defect in this "
+                f"build of amex-pii-redactor, not something an install can fix."
+            ) from exc
+        if not isinstance(cls, type):
+            raise AdapterUnavailableError(
+                f"format {self.name!r} names factory {self.factory!r}, which is "
+                f"{type(cls).__name__} and not a class"
+            )
+        return cls
 
 
 _PKG = "amex_pii_redactor.adapters"
@@ -84,6 +142,16 @@ SPECS: tuple[AdapterSpec, ...] = (
         media_types=("text/plain",),
         factory=f"{_PKG}.text:TextAdapter",
         fidelity=Fidelity.BYTE_EXACT,
+    ),
+    AdapterSpec(
+        # No extensions: a fixed-width table wears `.txt` like any other text
+        # file, so it is never dispatched by name. The `text` adapter sniffs
+        # for it and hands over only when the alignment is unambiguous;
+        # `format="fixedwidth"` is how a caller says "I know, do it anyway".
+        name="fixedwidth",
+        extensions=(),
+        factory=f"{_PKG}.fixedwidth:FixedWidthAdapter",
+        fidelity=Fidelity.SEMANTIC,
     ),
     AdapterSpec(
         name="csv",
@@ -150,6 +218,7 @@ SPECS: tuple[AdapterSpec, ...] = (
         extra="xlsx",
         modules=("openpyxl",),
         factory=f"{_PKG}.xlsx:XlsxAdapter",
+        binary=True,
     ),
     AdapterSpec(
         name="xls",
@@ -159,6 +228,8 @@ SPECS: tuple[AdapterSpec, ...] = (
         extra="xls",
         modules=("xlrd",),
         factory=f"{_PKG}.xls:XlsAdapter",
+        binary=True,
+        read_only=True,
     ),
     AdapterSpec(
         name="parquet",
@@ -167,6 +238,8 @@ SPECS: tuple[AdapterSpec, ...] = (
         extra="arrow",
         modules=("pyarrow",),
         factory=f"{_PKG}.parquet:ParquetAdapter",
+        binary=True,
+        streaming=True,
     ),
     AdapterSpec(
         name="orc",
@@ -175,6 +248,8 @@ SPECS: tuple[AdapterSpec, ...] = (
         extra="arrow",
         modules=("pyarrow",),
         factory=f"{_PKG}.orc:OrcAdapter",
+        binary=True,
+        streaming=True,
     ),
     AdapterSpec(
         name="avro",
@@ -183,6 +258,8 @@ SPECS: tuple[AdapterSpec, ...] = (
         extra="avro",
         modules=("fastavro",),
         factory=f"{_PKG}.avro:AvroAdapter",
+        binary=True,
+        streaming=True,
     ),
 )
 
