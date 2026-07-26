@@ -19,9 +19,9 @@ from .config import RedactorConfig
 from .cores import CoreBudget
 from .errors import ConfigError
 from .masking import build_redacted
-from .normalize import NormalizedText, deobfuscate, normalize
+from .normalize import NormalizedText, deobfuscate, dictate, normalize
 from .propagate import propagate as propagate_values
-from .recognizers import DEOBF_VIEW, STD_VIEW, build_recognizers
+from .recognizers import DEOBF_VIEW, DICTATION_VIEW, STD_VIEW, build_recognizers
 from .recognizers.base import NO_AMBIENT, AmbientContext, RawFinding, ScanInput
 from .resolution import resolve_overlaps
 from .result import DetectionSource, Finding, RedactionResult
@@ -43,6 +43,14 @@ class Redactor:
         self._recognizers = build_recognizers(self.config)
         self._needs_deobf = self.config.deobfuscate and any(
             DEOBF_VIEW in r.views for r in self._recognizers
+        )
+        # Dictation runs for a recognizer that reads its view *or* whenever the
+        # de-obfuscated view is wanted, because that view is derived from this
+        # one: `e-l-e-a-n-o-r dot v-a-n-c-e at example dot c-o-m` is only an
+        # address once both rewrites have run, and neither reaches it alone.
+        self._needs_dictation = self.config.dictation and (
+            self._needs_deobf
+            or any(DICTATION_VIEW in r.views for r in self._recognizers)
         )
         self._policy = self._sde_policy()
         self._ml = None            # lazy GlinerOnnxModel
@@ -240,16 +248,31 @@ class Redactor:
             self._cache.clear()
 
     def _build_views(self, text: str) -> Mapping[str, NormalizedText]:
+        """The views to scan: standard, then each rewrite that changed anything.
+
+        The rewrites **chain** — de-obfuscation is derived from the dictation
+        view rather than from the standard one — because the two constructs
+        occur in the same breath and each leaves the other's input unreadable.
+
+        Identity comparison throughout: a rewrite that matched nothing returns
+        the view it was handed, so scanning it would repeat every pass to reach
+        exactly the same spans (which the recognizer's own dedup then
+        collapses). Omitting it is safe because a recognizer that reads a
+        derived view must also read the standard one — enforced in
+        PatternRecognizer. It is also what makes this feature provably inert on
+        text that contains no dictated construct: `base is std`, and every view
+        below is the one that was built before.
+        """
         std = normalize(text)
         views: dict[str, NormalizedText] = {STD_VIEW: std}
+        base = std
+        if self._needs_dictation:
+            base = dictate(std)
+            if base is not std:
+                views[DICTATION_VIEW] = base
         if self._needs_deobf:
-            deobf = deobfuscate(std)
-            # Identity means no rule rewrote anything, so this view is `std`
-            # again and scanning it would repeat every pass to reach the same
-            # spans (which the recognizer's own dedup then collapses). Omitting
-            # it is safe because a recognizer that reads the de-obfuscated view
-            # must also read the standard one — enforced in PatternRecognizer.
-            if deobf is not std:
+            deobf = deobfuscate(base)
+            if deobf is not base:
                 views[DEOBF_VIEW] = deobf
         return views
 

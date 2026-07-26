@@ -1,7 +1,12 @@
-"""SDE_45: email address. Scans both the standard and de-obfuscated views."""
+"""SDE_45: email address. Scans the standard, dictation and de-obfuscated views.
+
+The dictation view is read directly as well as through the de-obfuscated one:
+``e-l-e-a-n-o-r@example.com`` is spelled out but not obfuscated, so no
+de-obfuscation rule fires on it and that view is never built.
+"""
 from __future__ import annotations
 
-from ..base import DEOBF_VIEW, STD_VIEW, PatternDef, PatternRecognizer
+from ..base import DEOBF_VIEW, DICTATION_VIEW, STD_VIEW, PatternDef, PatternRecognizer
 
 _EMAIL = (
     r"(?<![A-Za-z0-9._%+\-])"
@@ -19,5 +24,5 @@ class EmailRecognizer(PatternRecognizer):
             [PatternDef(_EMAIL, 0.95)],
             context_words=("email", "e-mail", "mail", "contact", "send", "write"),
             context_boost=0.05,
-            views=(STD_VIEW, DEOBF_VIEW),
+            views=(STD_VIEW, DICTATION_VIEW, DEOBF_VIEW),
         )

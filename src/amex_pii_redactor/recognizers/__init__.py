@@ -4,6 +4,7 @@ from __future__ import annotations
 from ..config import RedactorConfig
 from .base import (
     DEOBF_VIEW,
+    DICTATION_VIEW,
     NO_AMBIENT,
     STD_VIEW,
     AmbientContext,
@@ -16,6 +17,7 @@ from .base import (
 
 __all__ = [
     "DEOBF_VIEW",
+    "DICTATION_VIEW",
     "NO_AMBIENT",
     "STD_VIEW",
     "AmbientContext",

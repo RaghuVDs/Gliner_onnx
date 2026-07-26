@@ -1,0 +1,117 @@
+"""Dictation view: rewrites data the way people read it aloud.
+
+Call transcripts and dictated records spell things out, and a value spelled
+letter by letter survives no pattern grammar written for typed text::
+
+    e-l-e-a-n-o-r dot v-a-n-c-e at example dot c-o-m
+    That's E-L-E-A-N-O-R... Vance, V-A-N-C-E
+
+This is **surface noise around an intact value**, so it is fixed the way the
+de-obfuscation view fixes ``(at)``: derive a rewritten view through
+:meth:`NormalizedText.derive`, which carries an exact character map back to the
+original, and leave the recognizers alone.
+
+Every rule here **removes or shortens a separator**; not one of them invents a
+character. That is deliberate, and it is the property that bounds the damage a
+wrong rewrite can do: a rule that only deletes separators can glue two values
+together, which the validators reject, but it can never manufacture the digits
+or the ``@`` that an entity is made of.
+
+Composition matters and is load-bearing. The engine derives the de-obfuscated
+view **from this one**, so the spelled-out address above collapses to
+``eleanor dot vance at example dot com`` here and only then becomes
+``eleanor.vance@example.com``. Neither view alone reaches it.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from re import Pattern
+
+from .normalizer import NormalizedText
+
+#: One separator between two dictated letters. Single characters only: the
+#: lookarounds that decide whether a separator sits inside a spelled-out run
+#: have to be fixed-width, and every form the transcripts actually contain
+#: (``e-l-e-a-n-o-r``, ``E L E A N O R``, ``e.l.e.a.n.o.r``) uses one. ``E. L.
+#: E.``, whose separator is two characters, is a known gap rather than a silent
+#: one. Dash variants are already ASCII ``-`` by the time this runs -- the
+#: standard view maps them -- so listing the ASCII hyphen is exhaustive.
+_LETTER_SEP = r"[\-. ]"
+
+#: What may not sit against a letter for that letter to be a token of its own.
+#: The apostrophe is in here because of ``That's E-L-E-A-N-O-R``: without it the
+#: ``s`` of a possessive reads as a lone letter, the space after it reads as a
+#: separator, and the run swallows the word in front of it to give
+#: ``That'sELEANOR``. ``O'Rourke`` is the same shape from the other side.
+_GLUE = r"A-Za-z0-9'’"
+
+#: A single letter, and the assertions that make it *single*. ``(?<=[A-Za-z])``
+#: alone would accept the ``a`` of ``Coca-Cola``; the negative lookbehind is
+#: what requires the neighbouring character to be none of :data:`_GLUE`.
+_LONE_LEFT = rf"(?<=[A-Za-z])(?<![{_GLUE}][A-Za-z])"
+_LONE_RIGHT = rf"(?=[A-Za-z](?![{_GLUE}]))"
+
+#: A separator inside a run of **three or more** single letters, which is the
+#: whole rule: two single letters is every hyphenated word in the language
+#: (``e-mail``, ``X-Ray``, ``T-Mobile``, ``A-1``, ``Coca-Cola``), three is
+#: somebody spelling a name.
+#:
+#: The third letter may be on either side, so a run collapses from either end.
+#: Both branches are checked *before* the separator is consumed, because a
+#: lookbehind written after it reads one character too far right and leaves the
+#: last separator of every run in place -- ``e-l-e-a-n-o-r`` came out as
+#: ``eleano-r``, which is worse than not collapsing at all, because it is a
+#: shape no recognizer expects and no test would have thought to assert.
+#:
+#: The third letter has to be lone as well, which is the whole of the second
+#: assertion in each branch. Checking only that *a* letter sits there counts the
+#: ``d`` of ``and`` as the third member of a run, so ``and a T-Mobile`` collapsed
+#: to ``and aT-Mobile``: two ordinary words and a brand, rewritten because one
+#: article stood between them.
+#:
+#: Note what is matched: the separator alone, replaced by the empty string. The
+#: letters are never touched, so ``derive`` maps each surviving letter back to
+#: the one original character it came from and only the deleted separators fold.
+_SPELLED_SEPARATOR = re.compile(
+    rf"{_LONE_LEFT}"
+    rf"(?:(?<=[A-Za-z]{_LETTER_SEP}[A-Za-z])(?<![{_GLUE}][A-Za-z]{_LETTER_SEP}[A-Za-z])"
+    rf"|(?={_LETTER_SEP}[A-Za-z]{_LETTER_SEP}[A-Za-z](?![{_GLUE}])))"
+    rf"{_LETTER_SEP}"
+    rf"{_LONE_RIGHT}"
+)
+
+#: ``(pattern, replacement, required literals)`` -- the same shape as
+#: ``deobfuscate._DEOBF_RULES``. At least one literal occurs in every match of
+#: its pattern, so a document containing none of them cannot be rewritten by
+#: that rule and the pass over it is skipped.
+#:
+#: This literal set is a weaker filter than the de-obfuscation view's
+#: ``" dot "``, and it earns its place somewhere else: on the ``redact_file``
+#: tabular path ``analyze`` is called per *cell*, and a cell holding
+#: ``378282246310005`` or ``Eleanor`` contains no separator at all. That is
+#: thousands of documents per file skipping the pass, not one.
+_DICTATION_RULES: tuple[tuple[Pattern[str], str, tuple[str, ...]], ...] = (
+    (_SPELLED_SEPARATOR, "", ("-", ".", " ")),
+)
+
+
+def _applicable(norm: NormalizedText) -> Iterator[tuple[Pattern[str], str]]:
+    """The rules whose required literal is present, in declaration order."""
+    low = norm.text_lower
+    for pattern, repl, literals in _DICTATION_RULES:
+        # A pure optimization: a rule whose literal is absent could not have
+        # matched anyway, so skipping it cannot change a single finding.
+        if not any(lit in low for lit in literals):
+            continue
+        yield pattern, repl
+
+
+def dictate(norm: NormalizedText) -> NormalizedText:
+    """Derive the dictation view from the standard normalized view.
+
+    Returns ``norm`` itself when no rule rewrote anything, so the caller can
+    tell a view that adds nothing from one that does -- and so a document with
+    no dictated construct in it is provably unaffected by this module.
+    """
+    return norm.derive(_applicable(norm))

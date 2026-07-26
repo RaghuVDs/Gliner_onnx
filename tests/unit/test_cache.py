@@ -45,6 +45,7 @@ ALTERNATIVES: dict[str, object] = {
     "max_chunk_words": 220,
     "chunk_overlap_words": 32,
     "deobfuscate": False,
+    "dictation": False,
     "model_cache_dir": "/tmp/model-cache",
     "saturation": 4,
     "result_cache": 16,
