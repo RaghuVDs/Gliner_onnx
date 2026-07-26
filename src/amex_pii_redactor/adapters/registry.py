@@ -228,6 +228,8 @@ SPECS: tuple[AdapterSpec, ...] = (
         extra="arrow",
         modules=("pyarrow",),
         factory=f"{_PKG}.parquet:ParquetAdapter",
+        binary=True,
+        streaming=True,
     ),
     AdapterSpec(
         name="orc",
@@ -236,6 +238,8 @@ SPECS: tuple[AdapterSpec, ...] = (
         extra="arrow",
         modules=("pyarrow",),
         factory=f"{_PKG}.orc:OrcAdapter",
+        binary=True,
+        streaming=True,
     ),
     AdapterSpec(
         name="avro",

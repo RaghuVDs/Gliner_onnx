@@ -27,12 +27,12 @@ with Redactor() as r:
 | `yaml` | `.yaml` `.yml` | semantic | yes (per document) | `yaml` |
 | `xlsx` | `.xlsx` `.xlsm` | semantic | no | `xlsx` |
 | `xls` | `.xls` | read-only (convert out) | no | `xls` |
-| `parquet` | `.parquet` | — | — | `arrow` |
-| `orc` | `.orc` | — | — | `arrow` |
+| `parquet` | `.parquet` | semantic | yes (by row group) | `arrow` |
+| `orc` | `.orc` | semantic | yes (by stripe) | `arrow` |
 | `avro` | `.avro` | — | — | `avro` |
 
-The last three are declared but not implemented here. They are declared anyway so
-that handing over a `.parquet` says *"install the arrow extra"* rather than
+`avro` is declared but not implemented here. It is declared anyway so that
+handing over a `.avro` says *"install the avro extra"* rather than
 *"unknown format"*.
 
 ### Binary formats
@@ -365,6 +365,55 @@ would turn a TRUE column into ones and a count column into decimals.
 
 A binary input converted to a text output writes **UTF-8** — there is no input
 encoding to carry over, because `"binary"` is not a codec.
+
+### `parquet` / `orc`
+
+One implementation (`adapters/arrow.py`), two thin adapters, because the two
+formats present the same problems.
+
+**Only string-bearing columns are touched at all.** A column of timestamps or
+decimals is passed through as the Arrow array it arrived as — no conversion, no
+copy, no chance of a rounding difference appearing in a file that was supposed
+to have been redacted and nothing else. A column whose type *contains* a string
+anywhere — inside a struct, a list, a map, a dictionary encoding — is converted
+to Python objects, walked, and rebuilt **at its original type**. Membership is
+decided structurally rather than from a list of type names, because a list of
+type names goes stale.
+
+**The schema path is the `fieldctx`.** `customer.billing.routing_number` is what
+makes nine digits recognisable in a 40M-row export where nothing near the value
+says what it is — the columnar equivalent of a CSV header, and the reason these
+adapters exist rather than scanning the file as bytes.
+
+**A binary column is scanned when it holds UTF-8**, because a `binary` column is
+very often text somebody declined to declare. One that does not decode is left
+alone: it is not text, and re-encoding a guess would corrupt it.
+
+**The compression codec is carried over.** A file written with zstd comes back
+zstd; snappy-by-default would change a file's size and read cost in a run that
+was only supposed to redact it.
+
+Streaming is by the unit each format actually offers:
+
+- **Parquet: the row group.** It is the smallest thing the format lets anyone
+  read — asking `iter_batches` for 100 rows still decodes the whole group — so
+  the honest claim is "one group resident, not one file". One input row group
+  becomes one output row group. Within a group the scan is sub-batched from
+  `batch_units`, which bounds the part this library controls: the materialized
+  Python values. A file deliberately written as one 200k-row group is decoded
+  as one 200k-row group, and a test says so rather than leaving it to be found.
+- **ORC: the stripe**, via `read_stripe`.
+
+**Expansion caps.** Parquet declares compressed and uncompressed size per row
+group in its footer, so the same `check_archive` the xlsx adapter runs against a
+zip directory runs here against the footer — nothing decoded to find out. An ORC
+footer declares only the compressed content length, so there the decoded size is
+accumulated per stripe and checked against `max_bytes`: one stripe later than
+Parquet, and one stripe is bounded by whatever wrote the file.
+
+A file with no rows still has a schema. An `ORCWriter` that is never written to
+closes into a stub too short to reopen, so an empty table is written explicitly
+— losing the schema would turn "empty" into "corrupt".
 
 ### `xml`
 
