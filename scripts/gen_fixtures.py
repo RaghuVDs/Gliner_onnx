@@ -1017,6 +1017,43 @@ def mixed_docs(passes: int = 4) -> list[dict]:
     return docs
 
 
+# --------------------------------------------- spoken credentials (zero RNG)
+#
+# A credential read aloud does not follow its connector immediately: the caller
+# hesitates, and the transcript keeps the hesitation. Every template here is a
+# fixed string paired with a fixed value, so this factory draws **no** random
+# numbers -- it can be appended to any corpus without moving the shared seed
+# stream, and therefore without moving a single number the frozen four carry.
+
+_SPOKEN_CREDENTIALS: list[tuple[str, str]] = [
+    ('The temporary passcode is... let me see... it\'s "{v}". '
+     "Capital T, r, zero, p, one.", "Tr0p1cal#2026!"),
+    ('[00:02:49] CALLER: Yep, just came through. The temporary passcode is...\n'
+     'let me see... it\'s "{v}". Capital T, r, zero.', "Tr0p1cal#2026!"),
+    ('password is... "{v}"', "Copper#Kettle9"),
+    ('passcode is, uh, "{v}" and it expires tonight.', "Tr0ub4dor&3"),
+    ('The password is -- hold on -- "{v}" is what the reset mailed.',
+     "m1dnight_Harbor!"),
+    ('passphrase is... um... it\'s "{v}" for the encrypted archive.',
+     "correct-horse-battery"),
+    ('the passcode was reset to... hang on... "{v}" this morning.',
+     "Zephyr-Quill-42"),
+    ('password is… sorry … "{v}", read back twice.', "gr33n-Lantern-77"),
+    ('pwd is, one sec, "{v}" per the ticket.', "Ph0enix!Summer26"),
+    ('passcode is... that\'s "{v}" on the replacement profile.',
+     "P@ssw0rd_May2026!"),
+    ('password is...\n"{v}" was the wrapped line in the transcript.',
+     "Qw3rty$Falcon"),
+    ('The passcode is... wait... "{v}" — he spelled it out after.',
+     "b1ueRidge*Trail"),
+]
+
+
+def spoken_credential_docs() -> list[dict]:
+    """Gold SDE_09 values sitting behind a spoken hesitation."""
+    return [doc_from(t, (v, "SDE_09")) for t, v in _SPOKEN_CREDENTIALS]
+
+
 # ------------------------------------------------------- tabular / key-value
 
 _ACCT_KEYS = ["account_number", "accountNumber", "ACCOUNT-NUMBER", "acct.no",
@@ -1157,6 +1194,31 @@ _STATIC_NEGATIVES = [
     "Model MDL-83920194 is the part listed on the maintenance order sheet.",
     "Handling code DLX-83920194 routes to the overflow queue automatically.",
     "The download link expired, so please request a fresh one again today.",
+    # Spoken credentials: a hesitation between a password keyword and a
+    # quotable string is the exact shape the bridge admits, so the sentences it
+    # must *not* reach across belong in the corpus that measures zero findings.
+    'Your password is expired, contact "IT Support" for a reset today.',
+    'The password is wrong and he said it\'s "fine" now, so we moved on.',
+    'The password is not working. He said "hello" on the call and hung up.',
+    'Password reset failed. The article "Choosing a passphrase" explains why.',
+    'Her passcode question was unanswered, so we quoted "policy 4.2" to her.',
+    "The password is case sensitive... remember that for the next attempt.",
+    "passcode is... unknown at this time and the branch will confirm later.",
+    'The password is... "expired" according to the log we pulled this morning.',
+    'The passphrase is... it\'s "wrong", he said, and asked for another reset.',
+    'The password is, um, "Choosing a passphrase" is the article he meant.',
+    'The password is -- wait -- "Security Bulletin 2026-04" covers this case.',
+    'The password is fine. Um, "Hello" was all he said before the line dropped.',
+    'The password is stored in the vault under "prod" and nobody else has it.',
+    "The password is on hold on the account and the branch will call back.",
+    # `The passcode is wait-listed for rotation behind the quarterly batch.`
+    # was drafted for this block and removed after measuring it. SDE_09 reports
+    # `wait-listed` on it -- and did so before the bridge existed, because a
+    # hyphenated lowercase run is not a "plain word" to `_NOT_A_PLAIN_WORD`.
+    # Narrowing that guard would delete `correct-horse-battery`, which is real
+    # gold data, so the sentence is not a negative this recognizer can pass.
+    # Leaving it here would have meant a negatives corpus that no longer
+    # measures zero; it is pinned as a known gap in test_credentials.py instead.
 ]
 
 
@@ -1522,7 +1584,10 @@ def main() -> None:
         _write(name, docs)
 
     rng.seed(V2_SEED)
-    _write("corpus_coverage.jsonl", coverage_docs() + mixed_docs())
+    # `spoken_credential_docs` is appended last and draws no random numbers, so
+    # every corpus written below it regenerates byte-identically.
+    _write("corpus_coverage.jsonl",
+           coverage_docs() + mixed_docs() + spoken_credential_docs())
     _write("corpus_tabular.jsonl", tabular_docs())
     _write("corpus_negatives.jsonl", real_negative_docs())
     _write("corpus_ocr_hard.jsonl", ocr_docs(90, protect_edges=False))

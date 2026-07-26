@@ -42,6 +42,20 @@
 {"text": "Model MDL-83920194 is the part listed on the maintenance order sheet.", "entities": []}
 {"text": "Handling code DLX-83920194 routes to the overflow queue automatically.", "entities": []}
 {"text": "The download link expired, so please request a fresh one again today.", "entities": []}
+{"text": "Your password is expired, contact \"IT Support\" for a reset today.", "entities": []}
+{"text": "The password is wrong and he said it's \"fine\" now, so we moved on.", "entities": []}
+{"text": "The password is not working. He said \"hello\" on the call and hung up.", "entities": []}
+{"text": "Password reset failed. The article \"Choosing a passphrase\" explains why.", "entities": []}
+{"text": "Her passcode question was unanswered, so we quoted \"policy 4.2\" to her.", "entities": []}
+{"text": "The password is case sensitive... remember that for the next attempt.", "entities": []}
+{"text": "passcode is... unknown at this time and the branch will confirm later.", "entities": []}
+{"text": "The password is... \"expired\" according to the log we pulled this morning.", "entities": []}
+{"text": "The passphrase is... it's \"wrong\", he said, and asked for another reset.", "entities": []}
+{"text": "The password is, um, \"Choosing a passphrase\" is the article he meant.", "entities": []}
+{"text": "The password is -- wait -- \"Security Bulletin 2026-04\" covers this case.", "entities": []}
+{"text": "The password is fine. Um, \"Hello\" was all he said before the line dropped.", "entities": []}
+{"text": "The password is stored in the vault under \"prod\" and nobody else has it.", "entities": []}
+{"text": "The password is on hold on the account and the branch will call back.", "entities": []}
 {"text": "The card number the member read back, 4857118185838411, failed validation twice.", "entities": []}
 {"text": "Reference 4505054604312588 was logged for audit and rejected by the gateway.", "entities": []}
 {"text": "Routing 014569758 failed the checksum, so the wire was returned.", "entities": []}

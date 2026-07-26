@@ -647,3 +647,15 @@
 {"text": "Employee id C6267833 logged in from 157.177.57.67 to reopen the case.", "entities": [{"sde_id": "SDE_48", "start": 12, "end": 20}, {"sde_id": "SDE_57", "start": 36, "end": 49}]}
 {"text": "Passport number 559652967 and driver's license D2882096 were both imaged.", "entities": [{"sde_id": "SDE_08", "start": 16, "end": 25}, {"sde_id": "SDE_05", "start": 47, "end": 55}]}
 {"text": "Membership rewards 4872926398 was merged into frequent flyer number AA650361769.", "entities": [{"sde_id": "SDE_62", "start": 19, "end": 29}, {"sde_id": "SDE_68", "start": 68, "end": 79}]}
+{"text": "The temporary passcode is... let me see... it's \"Tr0p1cal#2026!\". Capital T, r, zero, p, one.", "entities": [{"sde_id": "SDE_09", "start": 49, "end": 63}]}
+{"text": "[00:02:49] CALLER: Yep, just came through. The temporary passcode is...\nlet me see... it's \"Tr0p1cal#2026!\". Capital T, r, zero.", "entities": [{"sde_id": "SDE_09", "start": 92, "end": 106}]}
+{"text": "password is... \"Copper#Kettle9\"", "entities": [{"sde_id": "SDE_09", "start": 16, "end": 30}]}
+{"text": "passcode is, uh, \"Tr0ub4dor&3\" and it expires tonight.", "entities": [{"sde_id": "SDE_09", "start": 18, "end": 29}]}
+{"text": "The password is -- hold on -- \"m1dnight_Harbor!\" is what the reset mailed.", "entities": [{"sde_id": "SDE_09", "start": 31, "end": 47}]}
+{"text": "passphrase is... um... it's \"correct-horse-battery\" for the encrypted archive.", "entities": [{"sde_id": "SDE_09", "start": 29, "end": 50}]}
+{"text": "the passcode was reset to... hang on... \"Zephyr-Quill-42\" this morning.", "entities": [{"sde_id": "SDE_09", "start": 41, "end": 56}]}
+{"text": "password is… sorry … \"gr33n-Lantern-77\", read back twice.", "entities": [{"sde_id": "SDE_09", "start": 22, "end": 38}]}
+{"text": "pwd is, one sec, \"Ph0enix!Summer26\" per the ticket.", "entities": [{"sde_id": "SDE_09", "start": 18, "end": 34}]}
+{"text": "passcode is... that's \"P@ssw0rd_May2026!\" on the replacement profile.", "entities": [{"sde_id": "SDE_09", "start": 23, "end": 40}]}
+{"text": "password is...\n\"Qw3rty$Falcon\" was the wrapped line in the transcript.", "entities": [{"sde_id": "SDE_09", "start": 16, "end": 29}]}
+{"text": "The passcode is... wait... \"b1ueRidge*Trail\" — he spelled it out after.", "entities": [{"sde_id": "SDE_09", "start": 28, "end": 43}]}
