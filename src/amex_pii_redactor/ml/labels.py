@@ -21,6 +21,23 @@ from __future__ import annotations
 # best of them. Read the table in `docs/recognizers.md` before rewording any of
 # these, and re-measure -- do not assume a clearer-sounding label is a better
 # query.
+#
+# Every wording below has now been swept by `scripts/label_sweep.py`, which
+# holds the other ten fixed and scores the ML corpora plus the negatives corpus
+# one candidate at a time. Three changed; eight kept their wording *because the
+# alternatives measured worse*, which is a result, not an absence of one. Two
+# things that sweep established, both counterintuitive:
+#
+# - A wording that wins one corpus can lose badly on another. `"profession"`
+#   beat `"job title"` on `ml_coverage` (F1 0.857 vs 0.818) and produced 73
+#   false positives on the multi-window corpus against 2. Never adopt a wording
+#   on one number.
+# - Deleting a label is not free either. SDE_83's label contributes *zero* true
+#   positives (its pattern recognizer finds all nine) and 12 spurious findings
+#   on the negatives corpus, yet removing it made overall precision worse on
+#   both ML corpora: the freed probability mass went to the remaining labels,
+#   which then over-fired. Subtracting a label adds to the others, exactly as
+#   adding one subtracts.
 ML_LABELS: dict[str, str] = {
     "name": "SDE_55",
     "street address": "SDE_80",

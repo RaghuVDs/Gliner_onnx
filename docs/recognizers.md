@@ -137,7 +137,7 @@ discovered.
 
 | SDE | Model label | Threshold |
 |-----|-------------|-----------|
-| SDE_55 | person name | 0.30 |
+| SDE_55 | name | 0.30 |
 | SDE_80 | street address | 0.30 |
 | SDE_49 | organization name | **0.45** (calibrated: internal team mentions score ~0.37) |
 | SDE_25 | health information | 0.30 |
@@ -148,6 +148,9 @@ discovered.
 | SDE_77 | social media handle | 0.30 |
 | SDE_85 | login name | 0.30 |
 | SDE_83 | travel record locator | 0.30 |
+
+Every one of these strings has been measured against alternatives; see
+"Sweeping the labels" below for what was tried and rejected.
 
 Threshold guidance from the model card: 0.2 = high recall, 0.3 = production
 default, 0.6 = high precision. The UINT8-quantized model shifts scores
@@ -383,3 +386,82 @@ original.
 
 None of this is visible by reading the labels; it only shows up when measured.
 Re-measure before rewording one for readability.
+
+## Sweeping the labels
+
+`scripts/label_sweep.py` swaps one label at a time, holds the other ten at their
+shipped wording, and scores `corpus_ml`, `corpus_ml_coverage`,
+`corpus_multiwindow` and `corpus_negatives` with the model on:
+
+```bash
+python scripts/label_sweep.py --all              # screen, small corpora
+python scripts/label_sweep.py --sde SDE_66 --full   # confirm, + multiwindow
+```
+
+Run 2026-07-26 over all eleven labels, ~50 candidate wordings. **Three changed:**
+
+| SDE | was | now | why |
+|---|---|---|---|
+| SDE_66 | `occupation` | `job title` | multiwindow false positives **42 -> 2**; negatives contribution 5 -> 0 |
+| SDE_85 | `username` | `login name` | `ml_coverage` precision **0.600 -> 1.000** (6 fp -> 0); negatives 23 -> 17 |
+| SDE_77 | `social media profile` | `social media handle` | `ml_coverage` F1 **0.700 -> 0.941**, precision 0.636 -> 1.000 |
+
+Applied together (the combination is worth more than the parts, because these
+labels were competing for the same spans):
+
+| | before | after |
+|---|---:|---:|
+| ML regression lock, F1 | 1.000 | 1.000 |
+| `ml_coverage` F1 | 0.840 | **0.858** |
+| multiwindow F1 | 0.880 | **0.980** |
+| multiwindow precision | 0.848 | **0.986** |
+| multiwindow SDE_55 recall | 0.900 | **0.993** |
+| multiwindow SDE_66 false positives | 42 | **0** |
+| negatives corpus, ML findings | 23 | **8** |
+
+The multiwindow SDE_55 row is the one that matters operationally: 14 person
+names that survived redaction in long documents no longer do. `"occupation"`
+was claiming spans that `"name"` would otherwise have won, so fixing an
+apparently unrelated label recovered person names.
+
+### What was rejected, and why it looked good first
+
+The rejections are the more useful half of the sweep:
+
+- **`profession` for SDE_66** scored *better* than `job title` on `ml_coverage`
+  (F1 0.857 vs 0.818) and produced **73** false positives on multiwindow
+  against 2. Screening on one corpus would have shipped it.
+- **`account username` for SDE_85** likewise: best `ml_coverage` F1 of any
+  candidate (0.947) and the worst multiwindow result (overall F1 0.805, 28
+  false positives). The two best-looking candidates in the whole sweep were
+  both traps.
+- **`biometric` for SDE_13** fixes the one missing true positive (recall 0.889
+  -> 1.000) but takes the negatives corpus from 23 findings to 33 and drops its
+  weakest true positive to 0.332, against a 0.30 threshold — margin spent for a
+  single span.
+- **`emergency contact name` for SDE_46** is the only wording that scores this
+  SDE at all (recall 0.000 -> 0.222); it costs 15 extra multiwindow false
+  positives. SDE_46's values are *already redacted* as SDE_55 — this is label
+  confusion, not a leak (see `tests/benchmarks/test_ml_coverage.py`), so the
+  trade buys audit-tier accuracy for two spans at real precision cost. Left
+  alone deliberately.
+- **Deleting SDE_83's label** was measured, because it earns nothing: its nine
+  true positives all come from its pattern recognizer and its label invents 12
+  findings on the negatives corpus. Removing it made overall precision **worse**
+  on both ML corpora (multiwindow F1 0.880 -> 0.834). The freed probability mass
+  went to the remaining labels, which over-fired. Same for SDE_64.
+
+That last result is the mirror of the synonym finding, and worth stating plainly:
+**adding a label subtracts from the others, and removing one adds to them.** The
+label set is a zero-sum allocation, so neither growing nor shrinking it is
+automatically safe — only measurement settles it.
+
+### Safety margin
+
+The sweep reports the weakest true positive per wording, because a label can
+hold its F1 while sliding toward the threshold. One shipped label is close:
+**SDE_25 `health information` has a true positive at 0.329 against a 0.30
+threshold.** `diagnosis` (0.675) and `medical condition` (0.611) both roughly
+double that margin, but each costs multiwindow precision and negatives-corpus
+findings, so neither was adopted. It is a known thin spot rather than a fixed
+one; re-check it whenever the model is requantized.
