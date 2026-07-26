@@ -20,6 +20,7 @@ from .cores import CoreBudget
 from .errors import ConfigError
 from .masking import build_redacted
 from .normalize import NormalizedText, deobfuscate, normalize
+from .propagate import propagate as propagate_values
 from .recognizers import DEOBF_VIEW, STD_VIEW, build_recognizers
 from .recognizers.base import NO_AMBIENT, AmbientContext, RawFinding, ScanInput
 from .resolution import resolve_overlaps
@@ -123,14 +124,29 @@ class Redactor:
         # cache has switched itself off, hashing the text would be the entire
         # remaining cost of a cache that is no longer doing anything.
         if cache is None or not cache.enabled:
-            return resolve_overlaps(self.detect(text, ambient=ambient))
+            return self._resolved(text, ambient)
         key = make_key(text, ambient or NO_AMBIENT, self._fingerprint)
         hit = cache.get(key)
         if hit is not None:
             return list(hit)
-        findings = resolve_overlaps(self.detect(text, ambient=ambient))
+        findings = self._resolved(text, ambient)
         cache.put(key, tuple(findings))
         return findings
+
+    def _resolved(
+        self, text: str, ambient: AmbientContext | None
+    ) -> list[Finding]:
+        """Detect, resolve, then claim every other occurrence of what was found.
+
+        Propagation runs *after* resolution so it sees the winning label for a
+        span rather than every candidate for it, and its output is re-resolved
+        because a propagated span can overlap one a detector found later.
+        """
+        found = resolve_overlaps(self.detect(text, ambient=ambient))
+        if not self.config.propagate:
+            return found
+        extra = propagate_values(text, found)
+        return resolve_overlaps(found + extra) if extra else found
 
     def redact(
         self, text: str, *, ambient: AmbientContext | None = None

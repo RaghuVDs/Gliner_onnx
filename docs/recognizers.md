@@ -300,3 +300,50 @@ Driving that corpus to 1.000 would mean removing the validators, trading a
 recall gap for a precision collapse. It is floored at 0.65 recall / 0.95
 precision so it can move, and so that a *rise* without a corresponding
 validator change gets looked at rather than celebrated.
+
+## Identity propagates; detection does not
+
+Detection is per-occurrence. Identity is not. A model that reads
+`Cardmember Marcus Whitfield called` has learned something about the *string*,
+not about that sentence — and in a 2400-word transcript that name appears
+nineteen more times in phrasings it scores lower.
+
+Measured before this pass, on documents of that shape: **248 of 280 occurrences
+covered (0.886), but only 71 of 80 distinct values gone (0.887)**. Per-occurrence
+recall of 0.886 sounds survivable. "Nine of ten people's names are still in the
+file" is the same measurement stated honestly, and a document with one surviving
+occurrence is not redacted.
+
+So every finding's text is searched for again across the document, and the
+occurrences no detector claimed are claimed by identity. The values come from
+what the detectors found in *this* text, so a name the library has never seen
+propagates exactly as well as a common one.
+
+| corpus | before | after |
+|---|---:|---:|
+| multiwindow, occurrences | 0.886 | **1.000** |
+| multiwindow, whole values | 0.887 | **1.000** |
+| multiwindow overlap-F1 | 0.816 | **0.877** |
+
+Precision did not pay for it — it rose slightly (0.773 to 0.794), and every
+other corpus is byte-identical, including zero findings on the negatives.
+
+Three guards, because the failure mode is redacting the document instead of the
+data in it:
+
+- **Word boundaries.** `Vance` must not match inside `Vancouver`.
+- **A distinctive value.** `08/28` is a card expiry shared by millions of cards
+  and is exactly as much a fraction; `341` is a CVV and a house number. A value
+  qualifies on a run of letters or a long run of digits — read off the value,
+  not from a list of strings that are too common.
+- **Identity-bearing SDEs only**, decided by the catalog's own categories.
+  `PIA` is Personally Identifiable *Attribute* — a birthday, an occupation, an
+  employer — and many people share one, so a repeat is not the same fact about
+  the same person. Everything else names a single entity. A new element inherits
+  the right answer from its classification rather than from an enumeration
+  somebody has to remember to update.
+
+Propagated findings carry `DetectionSource.PROPAGATED` and the score of the
+finding they came from, so the audit trail distinguishes "recognized here" from
+"matched by identity". They lose every tie in resolution: a detector that fired
+on *this* occurrence knows more about it than one that fired elsewhere.

@@ -86,6 +86,14 @@ class RedactorConfig:
     to the gates. Until then this knob exists, is measured, and is off.
     """
     chunk_overlap_words: int = 24
+    propagate: bool = True
+    """Redact every occurrence of a value that was identified once.
+
+    Detection is per-occurrence; identity is not. Without this, a name the
+    model recognizes in one sentence and not in the next survives in the
+    output, and a document with one surviving occurrence is not redacted. See
+    :mod:`amex_pii_redactor.propagate` for the guards.
+    """
     deobfuscate: bool = True
     model_cache_dir: str | None = None
     saturation: int | None = None

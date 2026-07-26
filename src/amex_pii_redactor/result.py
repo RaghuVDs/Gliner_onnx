@@ -11,6 +11,12 @@ class DetectionSource(str, enum.Enum):
     PATTERN = "pattern"
     PATTERN_CONTEXT = "pattern+context"
     ML = "ml"
+    PROPAGATED = "propagated"
+    """A value another detector identified elsewhere in the same document.
+
+    Carries the score of the finding it came from, so the audit trail shows
+    both that the value was recognized and that *this* occurrence was matched
+    by identity rather than by shape."""
 
 
 @dataclass(frozen=True, slots=True)

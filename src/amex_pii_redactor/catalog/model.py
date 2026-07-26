@@ -60,3 +60,23 @@ class SDE:
     risk: Risk
     sde_classification: SdeClass
     detectable: bool
+
+    @property
+    def identity_bearing(self) -> bool:
+        """Whether this element names *the same thing* wherever it appears.
+
+        Read off the catalog's own categories rather than listed anywhere, so a
+        new element inherits the right answer from how it was classified.
+
+        ``PIA`` is Personally Identifiable *Attribute* — a date of birth, an
+        occupation, an employer. Many people share one, so a second occurrence
+        of the same text is not the same fact about the same person. Every
+        other category names a single entity: an account number, an address, a
+        password, a person.
+
+        This is what decides whether a value found once may be redacted
+        everywhere else it occurs (see :mod:`amex_pii_redactor.propagate`).
+        Getting it wrong in the permissive direction redacts the document
+        instead of the data in it.
+        """
+        return any(c is not Category.PIA for c in self.categories)

@@ -36,6 +36,13 @@ _SOURCE_RANK = {
     DetectionSource.PATTERN: 0,
     DetectionSource.PATTERN_CONTEXT: 1,
     DetectionSource.ML: 2,
+    # Weakest tie-break, deliberately. A propagated span is evidence about the
+    # *value*, carried from somewhere else in the document; a detector that
+    # fired on this occurrence knows something about this occurrence. When both
+    # claim the same span at the same score, the direct hit should own the
+    # label -- and every source must appear here, because a missing one is a
+    # KeyError at resolution rather than a wrong answer.
+    DetectionSource.PROPAGATED: 3,
 }
 
 
