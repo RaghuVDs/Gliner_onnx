@@ -117,13 +117,14 @@ def test_every_detectable_sde_has_gold_data():
 
 
 def test_coverage_corpus_floor(pattern_redactor):
-    """All 25 pattern-detectable SDEs, in prose.
+    """All 26 pattern-detectable SDEs, in prose.
 
     Measured 2026-07-25 when this corpus was built: P 0.882, R 0.979, F1 0.928
     (599 tp / 80 fp / 13 fn on 612 gold). The five defects it exposed were then
     fixed -- generic identifier shapes matching ordinary English, four
     credential span bugs, and a CVV reaching inside an expiry date -- and it now
-    measures **612 tp, 0 fp, 0 fn**.
+    measures **693 tp, 0 fp, 0 fn** (612 before the IBAN, MAC, insurance and
+    prefixed-licence gold landed).
 
     The floor is set just under that rather than at the old margin, because a
     floor left at 0.90 would let every one of those defects come back

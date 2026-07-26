@@ -79,10 +79,10 @@ Two deliberate limits:
   field into a redaction hole. A field name that mentions no context word
   already suppresses weak candidates by leaving them below threshold.
 
-### Why three recognizers require a digit
+### Why four recognizers require a digit
 
-SDE_07, SDE_23 and SDE_84 match any long alphanumeric run and require a context
-word nearby. In prose that combination turns on itself: the context word
+SDE_07, SDE_23, SDE_84 and SDE_56 match any long alphanumeric run and require a
+context word nearby. In prose that combination turns on itself: the context word
 satisfies the requirement and the surrounding long words satisfy the pattern, so
 the recognizer redacts *the sentence describing the identifier* rather than the
 identifier. Measured on the coverage corpus, it produced 80 false positives —
@@ -97,6 +97,13 @@ unchanged at 0.979, and cleared both false positives on the negatives corpus.
 The accepted cost is an all-letter identifier, which is indistinguishable from a
 word by shape alone. It is tested as a known gap rather than left to be
 discovered.
+
+SDE_56 (insurance policy) requires a **letter as well**, and the extra rule
+earns its keep on a shape the other three do not have: a hyphenated token.
+`2026-07-24` sitting beside `policy number` is all digits and hyphens, so the
+digit rule alone accepts it and the recognizer redacts the date. Requiring a
+letter rejects every date format while every gold policy number keeps one. The
+cost is the all-digit policy number, pinned as a known gap.
 
 ## Pattern recognizers
 
@@ -113,7 +120,10 @@ discovered.
 | SDE_82 | NANP phone | separated, parenthesized, +1, bare 10-digit | area/exchange 2–9, no N11 area | phone, call, cell, fax | 0.70 / 0.35 +0.30 |
 | SDE_02 | Routing (ABA) | bare 9 digits | ABA prefix + weighted checksum | routing, aba, wire, ach | 0.40 / +0.50 |
 | SDE_02 | Bank account | 6–17 digits, **context required** | length after separator strip | account number, checking | 0.45 / +0.40 |
+| SDE_02 | IBAN | `CC` + 2 check digits + 11–30 alnum; grouped form too | ISO 3166 registry country, registry length, ISO 7064 MOD-97-10 | iban, wire, swift | 0.90 / +0.10 |
+| SDE_02 | IBAN shape | same compact shape, **context required** | ISO 3166-1 country code, and MOD-97 must *fail* | iban, international bank account | 0.45 / +0.40 |
 | SDE_05 | Driver's license | common state shapes, **context required** | — | driver's license, dl# | 0.40–0.50 / +0.40 |
+| SDE_05 | Driver's license (`DL-` prefixed) | `DL-` + 5–12 digits, optional `-ST`; **no context needed** | state suffix must be a USPS code | driver's license, dl# | 0.70–0.80 / +0.15 |
 | SDE_08 | Passport | 9 digits / letter+8, **context required** | — | passport | 0.40–0.50 / +0.45 |
 | SDE_06 | Green card | 3 letters+10 digits / A+8–9, **context required** | — | green card, uscis, a-number | 0.50–0.55 / +0.40 |
 | SDE_07 | National ID | generic id shape, **context required** | must contain a digit | national id, identity card | 0.45 / +0.40 |
@@ -125,6 +135,7 @@ discovered.
 | SDE_84 | GUID | RFC-4122 shape | — | — | 0.90 |
 | SDE_84 | Merchant/token/PAR | generic id, **context required** | must contain a digit | merchant id, token, par | 0.45 / +0.40 |
 | SDE_23 | Online identifier | 16–128 id chars, **context required** | must contain a digit | cookie, session id, device id | 0.40 / +0.45 |
+| SDE_23 | MAC address | six `:`/`-` octet pairs, or three `.` quads | 12 hex digits; not all-zero / broadcast; dotted form needs a hex letter | mac, hardware address, bssid | 0.85 / +0.10 |
 | SDE_48 | Employee ID | ≤2 letters + 5–9 digits, **context required** | — | employee id, badge number | 0.45 / +0.40 |
 | SDE_62 | MR number | 9–18 digits, **context required** | — | membership rewards | 0.45 / +0.45 |
 | SDE_68 | Partner/FF number | ≤2 letters + 6–12 digits, **context required** | — | frequent flyer, loyalty | 0.45 / +0.40 |
@@ -132,6 +143,7 @@ discovered.
 | SDE_83 | Travel record locator | 6 mixed alphanumerics, **context required** | must hold a letter *and* a digit | record locator, booking reference, pnr | 0.45 / +0.45 |
 | SDE_64 | Mother's maiden name | capitalised word after the phrase + a connector (self-contextual) | — | — | 0.85 |
 | SDE_80 | Street address | number + street-suffix grammar; City, ST ZIP; ZIP+4 | — | address, ship to, zip | 0.55–0.75 / +0.20 |
+| SDE_56 | Insurance policy | hyphenated token or letter-prefix + digits, **context required** | must hold a letter *and* a digit | policy number, insurance policy, insurer | 0.45 / +0.40 |
 
 ### Which conversational name frames are safe, and which are not
 
@@ -297,6 +309,119 @@ default, 0.6 = high precision. The UINT8-quantized model shifts scores
 slightly vs fp32; the calibrated defaults above were tuned on the labeled
 corpora in `tests/fixtures/`. Override any of them via
 `RedactorConfig.per_label_thresholds`.
+
+### Why the IBAN is two recognizers
+
+An IBAN carries a real checksum, so the strong arm is built the way Luhn and
+ABA are built: the pattern casts a wide net — including the printed
+four-character grouped form — and ISO 7064 MOD-97-10 plus the registry's
+per-country length decides. That arm needs no context word at all, which is
+what makes it strong.
+
+It is not sufficient on its own, and the reason is worth stating rather than
+discovering. **Every IBAN in the reference call transcript is a `US..` value**,
+and the United States issues no IBANs; all five fail MOD-97 (residues 94, 6,
+50, 70, 3). A checksum-only recognizer would have redacted none of them while
+scoring perfectly on synthetic corpora. So a second, deliberately weak arm
+matches the same compact shape, is *context-required* on `iban` and its
+spellings, and carries a value guard beyond the shape — the leading pair must
+be a real ISO 3166-1 code, which rejects roughly two of three random
+two-letter prefixes. The shape arm rejects anything the checksum arm accepts,
+so a candidate has exactly one owner and a valid IBAN can never report at the
+weak arm's score.
+
+**The span is the whole token, and that is the point.** `BankAccountRecognizer`
+already matched the digit tail of `US33CHEM00000012345678` and left `US33CHEM`
+— the country and the bank — in the clear. Both findings are SDE_02 and
+therefore the same P1 risk, so the risk hierarchy does not separate them;
+overlap resolution's span-length tie-break does, and the losing finding is
+fully covered and disappears. That is asserted end to end in
+`tests/adversarial/test_iban.py`, not as a claim about the pattern.
+
+The grouped pattern is confined to the checksum arm. Without MOD-97 to reject
+the wrong spans it collects, a candidate allowed to cross grouping spaces is
+the wide net with nothing underneath it.
+
+### The MAC address, and the recognizer it does not compete with
+
+Six colon-separated octet pairs is a strong enough shape to need no context
+word, but it shares an alphabet with two things, and both are handled by the
+shape rather than by a guard added afterwards.
+
+**A time has three groups, not six.** `00:05:9A` and `10:30:45` are exactly
+what a timestamped call transcript is full of — every line of the reference
+transcript opens with one — so requiring six groups is what separates them.
+A range check on the values could not: `00:05:9A:3C:7B:00` is a real address in
+that same transcript.
+
+**An IPv6 address has eight groups of one to four hex digits**, and six groups
+without `::` is not a valid one, so `Ipv6Recognizer` already declines a MAC at
+its `ipaddress` validator. That was verified before this recognizer was added
+rather than assumed, and it is asserted in both directions: a MAC is never
+labelled SDE_57 and an IPv6 address is never labelled SDE_23. The consequence
+is that **EUI-64 (eight-group) MACs are deliberately out of scope** — they are
+indistinguishable from an IPv6 address by shape, and the IP recognizer already
+redacts them.
+
+The Cisco dotted form is the weak one and gets a value guard: `1234.5678.9012`
+is a three-by-four hex group and also a firmware version, which is the
+`version 10.2.31.4` mistake in a new alphabet. That form therefore requires a
+hex letter, and an all-digit Cisco-notation MAC is the accepted, tested cost.
+
+`3C:22:FB:8A:11:04` moved out of the negatives corpus into the coverage corpus
+when this landed. It was a correct negative only because nothing detected MAC
+addresses; the string was always a real one.
+
+### The `DL-` prefix, and the hyphen that is a precision rule
+
+The state-shape driver's licence arm is context-required because `D2882096` is
+a part number as much as a licence. `DL-83920194-OR` is not ambiguous, so the
+prefixed arm scores above threshold on its own — which matters, because in
+`He read out DL-83920194-OR` there is no context word to find. Before this arm
+the model claimed those tokens and labelled them `USERNAME`.
+
+**`DL` must be followed by a hyphen.** An earlier draft allowed `DL83920194`
+and the coverage corpus rejected it immediately: `DL` is Delta's IATA code, so
+two letters glued to six-to-twelve digits is a frequent-flyer number, and three
+SDE_68 gold values were taken as licences. The separator is what makes the
+prefix a prefix. `DL83920194` and `DL 83920194` fall back to the
+context-required arm, which is the right gate for an ambiguous shape.
+
+Two patterns, not one with an optional suffix, for the reason the OCR edge
+tolerance section gives: `finditer` resumes past a match its validator refused,
+so a single pattern would match `DL-83920194-ZZ`, fail the USPS check, and
+delete the licence inside it. The shorter pattern runs independently, and where
+the suffix is real the longer span wins overlap resolution on length.
+
+### Bounded quantifiers are a DoS control, not a style rule
+
+`SEP_RUN` is bounded "to prevent catastrophic backtracking", and the context-term
+separator runs are bounded because "the bound is what keeps the alternation
+linear-time". The same rule was missing from the city-state-zip pattern, whose
+`[A-Za-z.\-]+` was unbounded.
+
+That is quadratic on a run of letters and hyphens. A hyphen is a non-word
+character, so `\b` matches before *every* letter: `A-A-A-…` yields one start
+position per pair, and at each one the `+` consumes the rest of the run and
+gives it back a character at a time looking for a comma that never arrives.
+
+| input | before | after |
+|---|---:|---:|
+| `"A-" * 2007` | 0.078 s | 0.0015 s |
+| `"A-" * 4007` | 0.290 s | 0.0025 s |
+| `"A-" * 8007` | 1.146 s | 0.0050 s |
+| `"A-" * 16007` | 5.369 s | 0.0105 s |
+
+Four-times-per-doubling became two. A 400 KB document of that shape took over
+ten minutes and now takes milliseconds. Bounding both letter runs to 30
+characters — past `Winchester-on-the-Severn`, the longest real place-name token
+— leaves every corpus byte-identical, asserted as a differential over all ten.
+
+The existing ReDoS tests could not have found it. They use digit runs and
+single-token letter runs, and `"A" * 200_000` has exactly one `\b` at its start,
+which is why it is fast while `A-A-A-…` is not. It surfaced only when the
+insurance and prefixed-licence recognizers wanted a hyphen-separated
+adversarial input.
 
 ## Normalization defenses (applied before all recognizers)
 

@@ -4,7 +4,10 @@ from __future__ import annotations
 from ...recognizers.base import Recognizer
 from .address import StreetAddressRecognizer
 from .bank import BankAccountRecognizer, RoutingNumberRecognizer
-from .drivers_license import DriversLicenseRecognizer
+from .drivers_license import (
+    DriversLicenseRecognizer,
+    PrefixedDriversLicenseRecognizer,
+)
 from .passport_ids import GreenCardRecognizer, NationalIdRecognizer, PassportRecognizer
 from .phone import NanpPhoneRecognizer
 from .ssn import SsnPartialRecognizer, SsnRecognizer
@@ -19,6 +22,7 @@ def build() -> list[Recognizer]:
         RoutingNumberRecognizer(),
         BankAccountRecognizer(),
         DriversLicenseRecognizer(),
+        PrefixedDriversLicenseRecognizer(),
         PassportRecognizer(),
         GreenCardRecognizer(),
         NationalIdRecognizer(),

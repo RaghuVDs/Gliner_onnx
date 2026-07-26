@@ -137,3 +137,57 @@ def test_repeated_calls_are_deterministic(redactor):
     a = redactor.redact(text).redacted_text
     b = redactor.redact(text).redacted_text
     assert a == b
+
+
+def test_iban_redacts_as_a_bank_account_number(redactor):
+    text = "Bank IBAN is GB82WEST12345698765432 for the wire."
+    res = redactor.redact(text)
+    assert res.redacted_text == "Bank IBAN is <BANK_ACCOUNT_NUMBER> for the wire."
+
+
+def test_iban_country_prefix_is_not_left_behind(redactor):
+    """`BankAccountRecognizer` claims the digit tail; the IBAN must win the
+    whole token or the redacted output still names the issuing bank."""
+    text = "Bank IBAN is US33CHEM00000012345678 for the wire."
+    res = redactor.redact(text)
+    assert res.redacted_text == "Bank IBAN is <BANK_ACCOUNT_NUMBER> for the wire."
+
+
+def test_iban_propagates_to_its_other_occurrences(redactor):
+    """SDE_02 is BAN, not PIA, so identity propagation applies: the second
+    mention carries no context word of its own."""
+    text = (
+        "Bank IBAN is GB82WEST12345698765432 on the wire form. "
+        "Ops later quoted GB82WEST12345698765432 back to the caller."
+    )
+    assert "GB82WEST12345698765432" not in redactor.redact(text).redacted_text
+
+
+def test_mac_address_redacts_as_an_online_identifier(redactor):
+    text = "Device MAC address 00:1A:2B:3C:4D:5E on the router."
+    res = redactor.redact(text)
+    assert res.redacted_text == "Device MAC address <ONLINE_IDENTIFIER> on the router."
+
+
+def test_an_ip_and_a_mac_on_one_line_keep_their_own_labels(redactor):
+    text = "IP address is 10.0.0.45, and device MAC address 00:1A:2B:3C:4D:5E."
+    by_sde = {f.sde_id: text[f.start:f.end] for f in redactor.analyze(text)}
+    assert by_sde["SDE_57"] == "10.0.0.45"
+    assert by_sde["SDE_23"] == "00:1A:2B:3C:4D:5E"
+
+
+def test_insurance_policy_redacts_with_its_own_mask(redactor):
+    text = "Policy number INS-POL-881920-A is active."
+    res = redactor.redact(text)
+    assert res.redacted_text == "Policy number <INSURANCE_POLICY> is active."
+
+
+def test_prefixed_drivers_license_redacts_whole(redactor):
+    text = "Driver's license DL-83920194-OR was verified."
+    res = redactor.redact(text)
+    assert res.redacted_text == "Driver's license <DRIVERS_LICENSE> was verified."
+
+
+def test_prefixed_drivers_license_needs_no_context(redactor):
+    text = "He read out DL-56473829-WA and then hung up."
+    assert "DL-56473829-WA" not in redactor.redact(text).redacted_text

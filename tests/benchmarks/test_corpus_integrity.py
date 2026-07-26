@@ -20,7 +20,7 @@ from .f1_harness import FIXTURES, load
 
 ALL_CORPORA = sorted(p.name for p in FIXTURES.glob("corpus_*.jsonl"))
 
-#: The 25 SDEs with a pattern arm, and the 10 that only the model can find.
+#: The 26 SDEs with a pattern arm, and the 10 that only the model can find.
 ML_ONLY = {"SDE_13", "SDE_25", "SDE_46", "SDE_49", "SDE_55",
            "SDE_64", "SDE_66", "SDE_77", "SDE_83", "SDE_85"}
 PATTERN_SDES = {s.sde_id for s in detectable_sdes()} - ML_ONLY

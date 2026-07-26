@@ -147,6 +147,128 @@ def itin_valid(digits: str) -> bool:
     return (70 <= group <= 88) or (90 <= group <= 92) or (94 <= group <= 99)
 
 
+#: ISO 13616 / SWIFT IBAN registry: country code -> exact total length.
+#: Doubles as the list of countries that issue IBANs at all, which is the
+#: cheaper half of the gate — the United States, Canada and Australia are
+#: absent, so a `US..` token can never satisfy :func:`iban_valid` no matter
+#: what its check digits say.
+_IBAN_LENGTHS: dict[str, int] = {
+    "AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16,
+    "BG": 22, "BH": 22, "BI": 27, "BR": 29, "BY": 28, "CH": 21, "CR": 22,
+    "CY": 28, "CZ": 24, "DE": 22, "DJ": 27, "DK": 18, "DO": 28, "EE": 20,
+    "EG": 29, "ES": 24, "FI": 18, "FO": 18, "FR": 27, "GB": 22, "GE": 22,
+    "GI": 23, "GL": 18, "GR": 27, "GT": 28, "HN": 28, "HR": 21, "HU": 28,
+    "IE": 22, "IL": 23, "IQ": 23, "IS": 26, "IT": 27, "JO": 30, "KW": 30,
+    "KZ": 20, "LB": 28, "LC": 32, "LI": 21, "LT": 20, "LU": 20, "LV": 21,
+    "LY": 25, "MC": 27, "MD": 24, "ME": 22, "MK": 19, "MN": 20, "MR": 27,
+    "MT": 31, "MU": 30, "NI": 28, "NL": 18, "NO": 15, "OM": 23, "PK": 24,
+    "PL": 28, "PS": 29, "PT": 25, "QA": 29, "RO": 24, "RS": 22, "RU": 33,
+    "SA": 24, "SC": 31, "SD": 18, "SE": 24, "SI": 19, "SK": 24, "SM": 27,
+    "SO": 23, "ST": 25, "SV": 28, "TL": 23, "TN": 24, "TR": 26, "UA": 29,
+    "VA": 22, "VG": 24, "XK": 20,
+}
+
+#: Every ISO 3166-1 alpha-2 code. Only the *shape* arm of the IBAN pair uses
+#: this — see :func:`iban_country_exists`. Written as one whitespace-separated
+#: string because 249 quoted two-letter literals is unreviewable; the unit test
+#: checks the parsed set for shape and size.
+_ISO_3166_SOURCE = (
+    "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI "
+    "BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN "
+    "CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK "
+    "FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM "
+    "HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN "
+    "KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK "
+    "ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP "
+    "NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW "
+    "SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF "
+    "TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI "
+    "VN VU WF WS XK YE YT ZA ZM ZW"
+)
+_ISO_3166_ALPHA2: frozenset[str] = frozenset(_ISO_3166_SOURCE.split())
+
+
+def iban_mod97(iban: str) -> int:
+    """ISO 7064 MOD-97-10 residue of an already-canonical IBAN.
+
+    The first four characters move to the end, each letter expands to its
+    zero-based position plus ten (``A`` -> 10 ... ``Z`` -> 35), and the result
+    is read as one decimal integer. A well-formed IBAN leaves residue 1.
+
+    Folded modulo-by-modulo rather than built into one big integer: an IBAN is
+    at most 34 characters so either would be fast, but this keeps the arithmetic
+    on machine-word ints and states the algorithm the way ISO 7064 does.
+    """
+    total = 0
+    for ch in iban[4:] + iban[:4]:
+        if ch.isdigit():
+            total = (total * 10 + (ord(ch) - 48)) % 97
+        else:
+            total = (total * 100 + (ord(ch) - 55)) % 97
+    return total
+
+
+def iban_valid(iban: str) -> bool:
+    """Full IBAN validity: registry country, registry length, MOD-97-10.
+
+    This is the checksum gate that lets :class:`IbanRecognizer` skip context
+    entirely, the same trade Luhn and the ABA weighted sum buy elsewhere. All
+    three conditions matter: the residue alone accepts one random string in 97,
+    and the per-country length is what stops a truncated or padded IBAN from
+    being repaired into a different valid one.
+
+    ``iban`` must already be canonical — upper case, no separators. The
+    recognizer strips grouping spaces before calling.
+    """
+    if not 15 <= len(iban) <= 34 or not iban.isalnum():
+        return False
+    if not (iban[:2].isalpha() and iban[2:4].isdigit()):
+        return False
+    if _IBAN_LENGTHS.get(iban[:2]) != len(iban):
+        return False
+    return iban_mod97(iban) == 1
+
+
+def iban_country_exists(iban: str) -> bool:
+    """Whether an IBAN-shaped token names a real country.
+
+    The value guard for the *shape* arm, which has no checksum to lean on. It
+    is deliberately the ISO 3166-1 list rather than the IBAN registry: a
+    document that writes `IBAN US33CHEM00000012345678` has still disclosed an
+    account, and the United States issues no IBANs at all, so gating that arm
+    on the registry would reject every such value by construction. Roughly two
+    of three two-letter combinations are not ISO codes, so this still rejects
+    the bulk of random alphanumeric tokens.
+    """
+    return iban[:2] in _ISO_3166_ALPHA2
+
+
+#: MAC separators, dropped before the 12-hex-digit check.
+_MAC_SEPARATORS = str.maketrans("", "", ":-.")
+
+#: Addresses that identify no device: the unspecified address and the
+#: broadcast address. Both appear in configuration dumps and logs as
+#: placeholders, so redacting them is noise rather than protection.
+_NON_IDENTIFYING_MACS = frozenset({"000000000000", "ffffffffffff"})
+
+
+def mac_address_valid(text: str) -> bool:
+    """EUI-48 MAC address: twelve hex digits once separators are dropped.
+
+    The shape does the work — six colon- or hyphen-separated octet pairs is not
+    a time, a version or an IPv6 address — so this validator only removes the
+    two values that are structurally fine and identify nothing.
+    """
+    hexits = text.translate(_MAC_SEPARATORS).lower()
+    if len(hexits) != 12:
+        return False
+    try:
+        int(hexits, 16)
+    except ValueError:
+        return False
+    return hexits not in _NON_IDENTIFYING_MACS
+
+
 def contains_digit(text: str) -> bool:
     """Whether ``text`` holds any decimal digit.
 

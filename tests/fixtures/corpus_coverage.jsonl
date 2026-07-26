@@ -526,6 +526,87 @@
 {"text": "reference number APN6548R5J21FBS was quoted by the merchant.", "entities": [{"sde_id": "SDE_84", "start": 17, "end": 32}]}
 {"text": "PAR C4GT7NNR8WQ links the tokens to one account.", "entities": [{"sde_id": "SDE_84", "start": 4, "end": 15}]}
 {"text": "payment token GBK061MKWWH8SJRD was reused across both attempts.", "entities": [{"sde_id": "SDE_84", "start": 14, "end": 30}]}
+{"text": "Settlement wired to IBAN GB82WEST12345698765432 on the value date.", "entities": [{"sde_id": "SDE_02", "start": 25, "end": 47}]}
+{"text": "The member's IBAN DE89370400440532013000 was confirmed by the branch.", "entities": [{"sde_id": "SDE_02", "start": 18, "end": 40}]}
+{"text": "Payout account NL91ABNA0417164300 is registered to the same holder.", "entities": [{"sde_id": "SDE_02", "start": 15, "end": 33}]}
+{"text": "Refund returned to CH9300762011623852957 after the chargeback closed.", "entities": [{"sde_id": "SDE_02", "start": 19, "end": 40}]}
+{"text": "IBAN FR1420041010050500013M02606 appears on the mandate form.", "entities": [{"sde_id": "SDE_02", "start": 5, "end": 32}]}
+{"text": "Beneficiary iban is TR330006100519786457841326 per the remittance advice.", "entities": [{"sde_id": "SDE_02", "start": 20, "end": 46}]}
+{"text": "Settlement wired to IBAN ES9121000418450200051332 on the value date.", "entities": [{"sde_id": "SDE_02", "start": 25, "end": 49}]}
+{"text": "The member's IBAN BE68539007547034 was confirmed by the branch.", "entities": [{"sde_id": "SDE_02", "start": 18, "end": 34}]}
+{"text": "Payout account IT60X0542811101000000123456 is registered to the same holder.", "entities": [{"sde_id": "SDE_02", "start": 15, "end": 42}]}
+{"text": "Refund returned to PL61109010140000071219812874 after the chargeback closed.", "entities": [{"sde_id": "SDE_02", "start": 19, "end": 47}]}
+{"text": "IBAN NO9386011117947 appears on the mandate form.", "entities": [{"sde_id": "SDE_02", "start": 5, "end": 20}]}
+{"text": "Beneficiary iban is SE4550000000058398257466 per the remittance advice.", "entities": [{"sde_id": "SDE_02", "start": 20, "end": 44}]}
+{"text": "Settlement wired to IBAN PT50000201231234567890154 on the value date.", "entities": [{"sde_id": "SDE_02", "start": 25, "end": 50}]}
+{"text": "The member's IBAN IE29AIBK93115212345678 was confirmed by the branch.", "entities": [{"sde_id": "SDE_02", "start": 18, "end": 40}]}
+{"text": "Payout account AT611904300234573201 is registered to the same holder.", "entities": [{"sde_id": "SDE_02", "start": 15, "end": 35}]}
+{"text": "Refund returned to DK5000400440116243 after the chargeback closed.", "entities": [{"sde_id": "SDE_02", "start": 19, "end": 37}]}
+{"text": "IBAN GB82WEST12345698765432 appears on the mandate form.", "entities": [{"sde_id": "SDE_02", "start": 5, "end": 27}]}
+{"text": "Beneficiary iban is DE89370400440532013000 per the remittance advice.", "entities": [{"sde_id": "SDE_02", "start": 20, "end": 42}]}
+{"text": "The caller read the IBAN US33CHEM00000012345678 from the checkbook.", "entities": [{"sde_id": "SDE_02", "start": 25, "end": 47}]}
+{"text": "Bank of America IBAN is US89BARC20000098765432 for the ACH leg.", "entities": [{"sde_id": "SDE_02", "start": 24, "end": 46}]}
+{"text": "international IBAN number on my checkbook is US55BOFA30000023456789.", "entities": [{"sde_id": "SDE_02", "start": 45, "end": 67}]}
+{"text": "The caller read the IBAN US77PNCB40000087654321 from the checkbook.", "entities": [{"sde_id": "SDE_02", "start": 25, "end": 47}]}
+{"text": "Bank of America IBAN is US66FITB90000087654329 for the ACH leg.", "entities": [{"sde_id": "SDE_02", "start": 24, "end": 46}]}
+{"text": "international IBAN number on my checkbook is US33CHEM00000012345678.", "entities": [{"sde_id": "SDE_02", "start": 45, "end": 67}]}
+{"text": "The caller read the IBAN US89BARC20000098765432 from the checkbook.", "entities": [{"sde_id": "SDE_02", "start": 25, "end": 47}]}
+{"text": "Bank of America IBAN is US55BOFA30000023456789 for the ACH leg.", "entities": [{"sde_id": "SDE_02", "start": 24, "end": 46}]}
+{"text": "international IBAN number on my checkbook is US77PNCB40000087654321.", "entities": [{"sde_id": "SDE_02", "start": 45, "end": 67}]}
+{"text": "Device MAC address 00:1A:2B:3C:4D:5E was registered to the account.", "entities": [{"sde_id": "SDE_23", "start": 19, "end": 36}]}
+{"text": "The adapter reported 00:05:9A:3C:7B:00 during the session.", "entities": [{"sde_id": "SDE_23", "start": 21, "end": 38}]}
+{"text": "Hardware address AA:BB:CC:DD:EE:01 appears in the access log.", "entities": [{"sde_id": "SDE_23", "start": 17, "end": 34}]}
+{"text": "Windows reported the physical address 8C:85:90:11:22:33 on the laptop.", "entities": [{"sde_id": "SDE_23", "start": 38, "end": 55}]}
+{"text": "The switch port learned 3C:22:FB:8A:11:04 from the uplink.", "entities": [{"sde_id": "SDE_23", "start": 24, "end": 41}]}
+{"text": "Wireless bssid F0:18:98:2C:6D:41 recorded at the branch.", "entities": [{"sde_id": "SDE_23", "start": 15, "end": 32}]}
+{"text": "Device MAC address 00-1A-2B-3C-4D-5E was registered to the account.", "entities": [{"sde_id": "SDE_23", "start": 19, "end": 36}]}
+{"text": "The adapter reported D4-6D-6D-9A-1B-77 during the session.", "entities": [{"sde_id": "SDE_23", "start": 21, "end": 38}]}
+{"text": "Hardware address B8-27-EB-4F-2A-90 appears in the access log.", "entities": [{"sde_id": "SDE_23", "start": 17, "end": 34}]}
+{"text": "Windows reported the physical address 001A.2B3C.4D5E on the laptop.", "entities": [{"sde_id": "SDE_23", "start": 38, "end": 52}]}
+{"text": "The switch port learned 0050.56C0.0008 from the uplink.", "entities": [{"sde_id": "SDE_23", "start": 24, "end": 38}]}
+{"text": "Wireless bssid A4B1.C2D3.E4F5 recorded at the branch.", "entities": [{"sde_id": "SDE_23", "start": 15, "end": 29}]}
+{"text": "Device MAC address 00:1A:2B:3C:4D:5E was registered to the account.", "entities": [{"sde_id": "SDE_23", "start": 19, "end": 36}]}
+{"text": "The adapter reported 00:05:9A:3C:7B:00 during the session.", "entities": [{"sde_id": "SDE_23", "start": 21, "end": 38}]}
+{"text": "Hardware address AA:BB:CC:DD:EE:01 appears in the access log.", "entities": [{"sde_id": "SDE_23", "start": 17, "end": 34}]}
+{"text": "Windows reported the physical address 8C:85:90:11:22:33 on the laptop.", "entities": [{"sde_id": "SDE_23", "start": 38, "end": 55}]}
+{"text": "The switch port learned 3C:22:FB:8A:11:04 from the uplink.", "entities": [{"sde_id": "SDE_23", "start": 24, "end": 41}]}
+{"text": "Wireless bssid F0:18:98:2C:6D:41 recorded at the branch.", "entities": [{"sde_id": "SDE_23", "start": 15, "end": 32}]}
+{"text": "The member's policy number INS-POL-881920-A was quoted on the benefits call.", "entities": [{"sde_id": "SDE_56", "start": 27, "end": 43}]}
+{"text": "insurance policy POL-2026-4471 covers the trip cancellation.", "entities": [{"sde_id": "SDE_56", "start": 17, "end": 30}]}
+{"text": "policy no WPH00477120 was confirmed by the carrier.", "entities": [{"sde_id": "SDE_56", "start": 10, "end": 21}]}
+{"text": "Certificate number HLTH-88192-B appears on the enrollment form.", "entities": [{"sde_id": "SDE_56", "start": 19, "end": 31}]}
+{"text": "The insurer listed policy id GRP-4471-00219 against the claim.", "entities": [{"sde_id": "SDE_56", "start": 29, "end": 43}]}
+{"text": "policyholder record shows AET-77213904 as the active coverage.", "entities": [{"sde_id": "SDE_56", "start": 26, "end": 38}]}
+{"text": "The member's policy number CIG-2026-88192-C was quoted on the benefits call.", "entities": [{"sde_id": "SDE_56", "start": 27, "end": 43}]}
+{"text": "insurance policy UHC0044719 covers the trip cancellation.", "entities": [{"sde_id": "SDE_56", "start": 17, "end": 27}]}
+{"text": "policy no POL-88192-04-B was confirmed by the carrier.", "entities": [{"sde_id": "SDE_56", "start": 10, "end": 24}]}
+{"text": "Certificate number BCBS-4471902 appears on the enrollment form.", "entities": [{"sde_id": "SDE_56", "start": 19, "end": 31}]}
+{"text": "The insurer listed policy id INS-POL-881920-A against the claim.", "entities": [{"sde_id": "SDE_56", "start": 29, "end": 45}]}
+{"text": "policyholder record shows POL-2026-4471 as the active coverage.", "entities": [{"sde_id": "SDE_56", "start": 26, "end": 39}]}
+{"text": "The member's policy number WPH00477120 was quoted on the benefits call.", "entities": [{"sde_id": "SDE_56", "start": 27, "end": 38}]}
+{"text": "insurance policy HLTH-88192-B covers the trip cancellation.", "entities": [{"sde_id": "SDE_56", "start": 17, "end": 29}]}
+{"text": "policy no GRP-4471-00219 was confirmed by the carrier.", "entities": [{"sde_id": "SDE_56", "start": 10, "end": 24}]}
+{"text": "Certificate number AET-77213904 appears on the enrollment form.", "entities": [{"sde_id": "SDE_56", "start": 19, "end": 31}]}
+{"text": "The insurer listed policy id CIG-2026-88192-C against the claim.", "entities": [{"sde_id": "SDE_56", "start": 29, "end": 45}]}
+{"text": "policyholder record shows UHC0044719 as the active coverage.", "entities": [{"sde_id": "SDE_56", "start": 26, "end": 36}]}
+{"text": "He read out DL-83920194-OR and then confirmed the address.", "entities": [{"sde_id": "SDE_05", "start": 12, "end": 26}]}
+{"text": "Driver's license number DL-56473829-WA is also logged on the account.", "entities": [{"sde_id": "SDE_05", "start": 24, "end": 38}]}
+{"text": "The agent noted DL-90817263-TX against the verification step.", "entities": [{"sde_id": "SDE_05", "start": 16, "end": 30}]}
+{"text": "DL-21436587-FL was quoted back to the caller for confirmation.", "entities": [{"sde_id": "SDE_05", "start": 0, "end": 14}]}
+{"text": "License on file reads DL-97531864-AZ and expires next spring.", "entities": [{"sde_id": "SDE_05", "start": 22, "end": 36}]}
+{"text": "Identification supplied was DL-44556677-NY at the branch counter.", "entities": [{"sde_id": "SDE_05", "start": 28, "end": 42}]}
+{"text": "He read out DL-83920194 and then confirmed the address.", "entities": [{"sde_id": "SDE_05", "start": 12, "end": 23}]}
+{"text": "Driver's license number DL-66778899 is also logged on the account.", "entities": [{"sde_id": "SDE_05", "start": 24, "end": 35}]}
+{"text": "The agent noted DL-11223344-CA against the verification step.", "entities": [{"sde_id": "SDE_05", "start": 16, "end": 30}]}
+{"text": "DL-55667788-IL was quoted back to the caller for confirmation.", "entities": [{"sde_id": "SDE_05", "start": 0, "end": 14}]}
+{"text": "License on file reads DL-83920194-OR and expires next spring.", "entities": [{"sde_id": "SDE_05", "start": 22, "end": 36}]}
+{"text": "Identification supplied was DL-56473829-WA at the branch counter.", "entities": [{"sde_id": "SDE_05", "start": 28, "end": 42}]}
+{"text": "He read out DL-90817263-TX and then confirmed the address.", "entities": [{"sde_id": "SDE_05", "start": 12, "end": 26}]}
+{"text": "Driver's license number DL-21436587-FL is also logged on the account.", "entities": [{"sde_id": "SDE_05", "start": 24, "end": 38}]}
+{"text": "The agent noted DL-97531864-AZ against the verification step.", "entities": [{"sde_id": "SDE_05", "start": 16, "end": 30}]}
+{"text": "DL-44556677-NY was quoted back to the caller for confirmation.", "entities": [{"sde_id": "SDE_05", "start": 0, "end": 14}]}
+{"text": "License on file reads DL-83920194 and expires next spring.", "entities": [{"sde_id": "SDE_05", "start": 22, "end": 33}]}
+{"text": "Identification supplied was DL-66778899 at the branch counter.", "entities": [{"sde_id": "SDE_05", "start": 28, "end": 39}]}
 {"text": "Verified SSN 290-50-0866 for the member reachable on 513.737.2531.", "entities": [{"sde_id": "SDE_11", "start": 13, "end": 24}, {"sde_id": "SDE_82", "start": 53, "end": 65}]}
 {"text": "Card 4580634729826764 (exp 05/2027) was used at the merchant.", "entities": [{"sde_id": "SDE_03", "start": 5, "end": 21}, {"sde_id": "SDE_35", "start": 27, "end": 34}]}
 {"text": "Wire to routing number 088305691, checking account 788652736, same day.", "entities": [{"sde_id": "SDE_02", "start": 23, "end": 32}, {"sde_id": "SDE_02", "start": 51, "end": 60}]}

@@ -175,3 +175,111 @@ def test_itin():
     assert v.itin_valid("912941234")      # group 94-99
     assert not v.itin_valid("912891234")  # group 89 gap
     assert not v.itin_valid("812701234")  # doesn't start with 9
+
+
+# ---------- IBAN ----------
+
+#: One real IBAN per length class the registry defines, shortest to longest.
+REAL_IBANS = [
+    "NO9386011117947",                 # 15, the shortest the registry allows
+    "BE68539007547034",                # 16
+    "NL91ABNA0417164300",              # 18
+    "SI56263300012039086",             # 19
+    "CH9300762011623852957",           # 21
+    "GB82WEST12345698765432",          # 22
+    "DE89370400440532013000",          # 22
+    "SA0380000000608010167519",        # 24
+    "TR330006100519786457841326",      # 26
+    "FR1420041010050500013M02606",     # 27, letters inside the BBAN
+    "BR9700360305000010009795493P1",   # 29
+    "MT84MALT011000012345MTLCAST001S", # 31
+    "LC55HEMM000100010012001200023015",# 32, the longest in common use
+]
+
+
+@pytest.mark.parametrize("iban", REAL_IBANS)
+def test_iban_valid(iban):
+    assert v.iban_valid(iban)
+    assert v.iban_mod97(iban) == 1
+
+
+@pytest.mark.parametrize(
+    ("iban", "why"),
+    [
+        ("GB82TEST12345698765432", "check digits do not match the BBAN"),
+        ("GB83WEST12345698765432", "check digits off by one"),
+        ("US33CHEM00000012345678", "US issues no IBANs, and mod-97 is 94"),
+        ("GB82WEST1234569876543", "one short of the GB registry length"),
+        ("GB82WEST123456987654321", "one over the GB registry length"),
+        ("ZZ82WEST12345698765432", "ZZ is not a country at all"),
+        ("GBX2WEST12345698765432", "check digits are not digits"),
+        ("82GBWEST12345698765432", "country code is not letters"),
+        ("GB82WEST 12345698765432", "separators must be stripped by the caller"),
+        ("NO938601111794", "14 characters, below the floor"),
+        ("", "empty"),
+    ],
+)
+def test_iban_invalid(iban, why):
+    assert not v.iban_valid(iban), why
+
+
+def test_iban_mod97_matches_the_bigint_definition():
+    """The folded modulo must agree with ISO 7064 stated literally.
+
+    Folding the remainder at every character is an optimization over building
+    one 68-digit integer; this pins that it is only an optimization.
+    """
+    for iban in REAL_IBANS + ["GB82TEST12345698765432", "US33CHEM00000012345678"]:
+        rearranged = iban[4:] + iban[:4]
+        literal = int("".join(
+            ch if ch.isdigit() else str(ord(ch) - 55) for ch in rearranged
+        ))
+        assert v.iban_mod97(iban) == literal % 97
+
+
+@pytest.mark.parametrize("iban", ["US33CHEM00000012345678", "GB82TEST12345698765432",
+                                  "IN12ABCD1234567890", "AU99XXXX1234567890"])
+def test_iban_country_exists_accepts_real_iso_codes(iban):
+    """The shape arm's guard is ISO 3166-1, not the IBAN registry — US, IN and
+    AU issue no IBANs but are still countries, and a value written as an IBAN
+    beside the word `IBAN` has still disclosed an account."""
+    assert v.iban_country_exists(iban)
+
+
+@pytest.mark.parametrize("iban", ["ZZ99ABCD1234567890", "QX01ABCD1234567890",
+                                  "XA55ABCD1234567890", "AB12ABCD1234567890"])
+def test_iban_country_exists_rejects_non_countries(iban):
+    assert not v.iban_country_exists(iban)
+
+
+def test_the_iban_registry_lengths_are_self_consistent():
+    """Every registry length must be inside the format's own 15-34 bound, and
+    every key a two-letter upper-case code. A typo here would silently reject
+    a whole country."""
+    for code, length in v._IBAN_LENGTHS.items():
+        assert len(code) == 2 and code.isupper() and code.isalpha(), code
+        assert 15 <= length <= 34, (code, length)
+        assert code in v._ISO_3166_ALPHA2, f"{code} is not an ISO 3166-1 code"
+
+
+# ---------- MAC address ----------
+
+@pytest.mark.parametrize("mac", [
+    "00:1A:2B:3C:4D:5E", "00-1A-2B-3C-4D-5E", "001A.2B3C.4D5E",
+    "00:05:9A:3C:7B:00", "aa:bb:cc:dd:ee:ff", "001A2B3C4D5E",
+])
+def test_mac_address_valid(mac):
+    assert v.mac_address_valid(mac)
+
+
+@pytest.mark.parametrize(("mac", "why"), [
+    ("00:00:00:00:00:00", "unspecified address identifies no device"),
+    ("ff:ff:ff:ff:ff:ff", "broadcast address identifies no device"),
+    ("FF:FF:FF:FF:FF:FF", "broadcast, upper case"),
+    ("00:1A:2B:3C:4D", "ten hex digits"),
+    ("00:1A:2B:3C:4D:5E:6F", "fourteen hex digits"),
+    ("00:1G:2B:3C:4D:5E", "G is not hex"),
+    ("", "empty"),
+])
+def test_mac_address_invalid(mac, why):
+    assert not v.mac_address_valid(mac), why

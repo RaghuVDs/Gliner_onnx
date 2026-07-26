@@ -20,8 +20,12 @@ from amex_pii_redactor.recognizers.global_ import (
     EmailRecognizer,
     GeoCoordinatesRecognizer,
     GuidRecognizer,
+    IbanRecognizer,
+    IbanShapeRecognizer,
+    InsurancePolicyRecognizer,
     Ipv4Recognizer,
     Ipv6Recognizer,
+    MacAddressRecognizer,
     OtherPanRecognizer,
     PasswordRecognizer,
     SecurityQaRecognizer,
@@ -34,6 +38,7 @@ from amex_pii_redactor.regions.us import (
     ItinRecognizer,
     NanpPhoneRecognizer,
     PassportRecognizer,
+    PrefixedDriversLicenseRecognizer,
     RoutingNumberRecognizer,
     SsnPartialRecognizer,
     SsnRecognizer,
@@ -399,6 +404,56 @@ def test_bank_account_context_required():
     assert spans(r, "value 00123456789") == []
 
 
+# ---------------- IBAN ----------------
+
+def test_iban_checksum_arm_needs_no_context():
+    fs = run(IbanRecognizer(), "transfer to NL91ABNA0417164300 today")
+    assert len(fs) == 1 and fs[0].score == pytest.approx(0.90)
+
+
+def test_iban_checksum_arm_takes_the_whole_token():
+    """Country code and check digits are part of the account identifier."""
+    assert spans(IbanRecognizer(), "iban GB82WEST12345698765432 ok") == [
+        "GB82WEST12345698765432"
+    ]
+
+
+def test_iban_grouped_form():
+    assert spans(IbanRecognizer(), "iban GB82 WEST 1234 5698 7654 32 ok") == [
+        "GB82 WEST 1234 5698 7654 32"
+    ]
+    assert spans(IbanRecognizer(), "iban GB82-WEST-1234-5698-7654-32 ok") == [
+        "GB82-WEST-1234-5698-7654-32"
+    ]
+
+
+def test_iban_bad_checksum_is_not_the_checksum_arm():
+    assert spans(IbanRecognizer(), "iban GB82TEST12345698765432 ok") == []
+
+
+def test_iban_shape_arm_requires_context():
+    r = IbanShapeRecognizer()
+    assert spans(r, "iban US33CHEM00000012345678 ok") == ["US33CHEM00000012345678"]
+    assert spans(r, "code US33CHEM00000012345678 ok") == []
+
+
+def test_iban_shape_arm_declines_what_the_checksum_arm_proved():
+    """One candidate, one owner: a valid IBAN never reports at 0.85."""
+    assert spans(IbanShapeRecognizer(), "iban GB82WEST12345698765432 ok") == []
+
+
+def test_iban_shape_arm_needs_a_real_country_code():
+    r = IbanShapeRecognizer()
+    assert spans(r, "iban ZZ99NOTACOUNTRY1234 ok") == []
+    assert spans(r, "iban US33CHEM00000012345678 ok") != []
+
+
+def test_iban_shape_arm_does_not_read_grouped_spans():
+    """Without a checksum, a candidate that may span separators is the wide net
+    with nothing underneath it."""
+    assert spans(IbanShapeRecognizer(), "iban US33 CHEM 0000 0012 3456 78 ok") == []
+
+
 # ---------------- DL / passport / tax ----------------
 
 def test_drivers_license():
@@ -496,3 +551,114 @@ def test_other_partial_pan():
     assert spans(r, "mastercarded ending in 1234") == []
     assert spans(r, "Televisa ending in 1234") == []
     assert spans(r, "rediscover card ending in 1234") == []
+
+
+# ---------------- MAC address ----------------
+
+def test_mac_colon_hyphen_and_dotted_forms():
+    r = MacAddressRecognizer()
+    assert spans(r, "device 00:1A:2B:3C:4D:5E here") == ["00:1A:2B:3C:4D:5E"]
+    assert spans(r, "device 00-1A-2B-3C-4D-5E here") == ["00-1A-2B-3C-4D-5E"]
+    assert spans(r, "device 001A.2B3C.4D5E here") == ["001A.2B3C.4D5E"]
+
+
+def test_mac_needs_no_context_word():
+    fs = run(MacAddressRecognizer(), "seen 00:1A:2B:3C:4D:5E once")
+    assert len(fs) == 1 and fs[0].score == pytest.approx(0.85)
+
+
+def test_mac_context_boosts():
+    fs = run(MacAddressRecognizer(), "mac address 00:1A:2B:3C:4D:5E")
+    assert fs and fs[0].score == pytest.approx(0.95)
+
+
+def test_mac_does_not_fire_on_a_time():
+    r = MacAddressRecognizer()
+    assert spans(r, "ran 00:05:9A over") == []
+    assert spans(r, "elapsed 10:30:45 total") == []
+    assert spans(r, "at 23:59:59 exactly") == []
+
+
+def test_mac_separators_may_not_be_mixed():
+    assert spans(MacAddressRecognizer(), "x 00:1A-2B:3C-4D:5E y") == []
+
+
+def test_mac_rejects_the_addresses_that_identify_nothing():
+    r = MacAddressRecognizer()
+    assert spans(r, "mac 00:00:00:00:00:00 here") == []
+    assert spans(r, "mac ff:ff:ff:ff:ff:ff here") == []
+
+
+def test_dotted_mac_requires_a_hex_letter():
+    """`1234.5678.9012` is a version string as often as it is an address."""
+    r = MacAddressRecognizer()
+    assert spans(r, "release 1234.5678.9012 shipped") == []
+    assert spans(r, "release 001A.2B3C.4D5E shipped") == ["001A.2B3C.4D5E"]
+
+
+# ---------------- Insurance policy ----------------
+
+def test_insurance_policy_context_required():
+    r = InsurancePolicyRecognizer()
+    assert spans(r, "policy number INS-POL-881920-A here") == ["INS-POL-881920-A"]
+    assert spans(r, "value INS-POL-881920-A here") == []
+
+
+def test_insurance_policy_prefixed_form():
+    r = InsurancePolicyRecognizer()
+    assert spans(r, "policy no WPH00477120 here") == ["WPH00477120"]
+
+
+def test_insurance_policy_needs_a_letter_and_a_digit():
+    """The letter is what rejects a date; the digit rejects hyphenated English."""
+    r = InsurancePolicyRecognizer()
+    assert spans(r, "policy number 2026-07-24 here") == []
+    assert spans(r, "policy number mid-afternoon here") == []
+    assert spans(r, "policy number POL-2026-4471 here") == ["POL-2026-4471"]
+
+
+def test_insurance_policy_scores_below_threshold_without_context():
+    fs = run(InsurancePolicyRecognizer(), "policy number INS-POL-881920-A")
+    assert fs and fs[0].score == pytest.approx(0.85)
+
+
+# ---------------- Prefixed driver's licence ----------------
+
+def test_prefixed_dl_needs_no_context():
+    """Both arms fire and both are above threshold; the longer wins later.
+
+    The suffix arm and the bare arm are separate patterns on purpose (see the
+    recognizer), so at this level there are two overlapping candidates. Overlap
+    resolution collapses them -- `test_engine_pattern_only` asserts that half.
+    """
+    fs = run(PrefixedDriversLicenseRecognizer(), "he read out DL-83920194-OR then")
+    by_len = sorted(fs, key=lambda f: f.end - f.start, reverse=True)
+    assert [f.score for f in by_len] == [pytest.approx(0.80), pytest.approx(0.70)]
+    assert (by_len[0].start, by_len[0].end) == (12, 26)
+
+
+def test_prefixed_dl_state_suffix_is_optional_but_the_hyphen_is_not():
+    """`DL66778899` is a Delta frequent-flyer number (SDE_68), which the
+    coverage corpus proved by losing three of them to an earlier draft."""
+    r = PrefixedDriversLicenseRecognizer()
+    assert spans(r, "x DL-83920194 y") == ["DL-83920194"]
+    assert spans(r, "x DL83920194 y") == []
+    assert spans(r, "x DL 83920194 y") == []
+
+
+def test_prefixed_dl_suffix_must_be_a_real_jurisdiction():
+    r = PrefixedDriversLicenseRecognizer()
+    assert "DL-83920194-OR" in spans(r, "x DL-83920194-OR y")
+    # ZZ is not a state, so only the shorter arm survives -- the digits are
+    # never lost to a rejected candidate.
+    assert spans(r, "x DL-83920194-ZZ y") == ["DL-83920194"]
+
+
+def test_prefixed_dl_prefix_must_begin_a_token():
+    r = PrefixedDriversLicenseRecognizer()
+    assert spans(r, "part MDL-83920194 here") == []
+    assert spans(r, "code DLX-83920194 here") == []
+
+
+def test_prefixed_dl_needs_at_least_five_digits():
+    assert spans(PrefixedDriversLicenseRecognizer(), "tag DL-2024 here") == []

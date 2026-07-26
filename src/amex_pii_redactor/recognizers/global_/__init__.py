@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from ..base import Recognizer
+from .bank_intl import IbanRecognizer, IbanShapeRecognizer
 from .credentials import (
     MaidenNameRecognizer,
     PasswordRecognizer,
@@ -13,12 +14,14 @@ from .geo import GeoCoordinatesRecognizer
 from .identifiers import (
     EmployeeIdRecognizer,
     GuidRecognizer,
+    MacAddressRecognizer,
     MembershipRewardRecognizer,
     OnlineIdentifierRecognizer,
     PartnerAccountRecognizer,
     ReferenceIdRecognizer,
     TravelRecordLocatorRecognizer,
 )
+from .insurance import InsurancePolicyRecognizer
 from .ip import Ipv4Recognizer, Ipv6Recognizer
 from .names import NameFieldRecognizer
 from .payment_card import (
@@ -42,11 +45,14 @@ def build() -> list[Recognizer]:
         AmexPartialPanRecognizer(),
         OtherPartialPanRecognizer(),
         TrackDataRecognizer(),
+        IbanRecognizer(),
+        IbanShapeRecognizer(),
         CardExpirationRecognizer(),
         CardSecurityCodeRecognizer(),
         EmailRecognizer(),
         Ipv4Recognizer(),
         Ipv6Recognizer(),
+        MacAddressRecognizer(),
         PasswordRecognizer(),
         SecurityQaRecognizer(),
         GuidRecognizer(),
@@ -57,4 +63,5 @@ def build() -> list[Recognizer]:
         PartnerAccountRecognizer(),
         GeoCoordinatesRecognizer(),
         DateOfBirthRecognizer(),
+        InsurancePolicyRecognizer(),
     ]

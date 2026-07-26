@@ -594,6 +594,81 @@ def gen_security_question() -> str:
     ])
 
 
+#: IBANs and MAC addresses are drawn from fixed lists rather than generated,
+#: and the lists are cycled rather than sampled, so **neither factory consumes
+#: the shared RNG**. That is deliberate and load-bearing: every v2 corpus after
+#: the coverage one draws from the same seeded stream, so a factory that took a
+#: single random number here would rewrite `tabular`, `negatives`, `ocr_hard`,
+#: `ml_coverage`, `multiwindow` and `ocr_digit` as a side effect, and the diff
+#: would look like a detector regression.
+#:
+#: An IBAN's check digits are a function of the rest of it, so generating one
+#: means implementing MOD-97 twice — once here and once in the validator — and
+#: a corpus that shares its generator's bug with the detector measures nothing.
+#: Published registry examples are used instead.
+_IBAN_VALUES = (
+    "GB82WEST12345698765432", "DE89370400440532013000", "NL91ABNA0417164300",
+    "CH9300762011623852957", "FR1420041010050500013M02606",
+    "TR330006100519786457841326", "ES9121000418450200051332",
+    "BE68539007547034", "IT60X0542811101000000123456", "PL61109010140000071219812874",
+    "NO9386011117947", "SE4550000000058398257466", "PT50000201231234567890154",
+    "IE29AIBK93115212345678", "AT611904300234573201", "DK5000400440116243",
+)
+
+#: The `US..` values are the shape a real call transcript actually carries.
+#: None can pass MOD-97 (the US issues no IBANs), so these are the gold data
+#: for the context-gated shape arm rather than the checksum arm.
+_IBAN_SHAPE_VALUES = (
+    "US33CHEM00000012345678", "US89BARC20000098765432", "US55BOFA30000023456789",
+    "US77PNCB40000087654321", "US66FITB90000087654329",
+)
+
+_MAC_VALUES = (
+    "00:1A:2B:3C:4D:5E", "00:05:9A:3C:7B:00", "AA:BB:CC:DD:EE:01",
+    "8C:85:90:11:22:33", "3C:22:FB:8A:11:04", "F0:18:98:2C:6D:41",
+    "00-1A-2B-3C-4D-5E", "D4-6D-6D-9A-1B-77", "B8-27-EB-4F-2A-90",
+    "001A.2B3C.4D5E", "0050.56C0.0008", "A4B1.C2D3.E4F5",
+)
+
+
+def _cycler(values: tuple[str, ...]) -> Callable[[], str]:
+    """A zero-RNG factory that walks ``values`` in order, forever."""
+    state = {"i": 0}
+
+    def take() -> str:
+        value = values[state["i"] % len(values)]
+        state["i"] += 1
+        return value
+
+    return take
+
+
+#: Policy numbers carry a letter and a digit -- see the recognizer for why the
+#: all-digit form is out of scope. Fixed and cycled for the same RNG reason as
+#: the two lists above.
+_POLICY_VALUES = (
+    "INS-POL-881920-A", "POL-2026-4471", "WPH00477120", "HLTH-88192-B",
+    "GRP-4471-00219", "AET-77213904", "CIG-2026-88192-C", "UHC0044719",
+    "POL-88192-04-B", "BCBS-4471902",
+)
+
+#: The `DL-` prefixed licence form, with and without a state suffix. The
+#: hyphen is always present -- see the recognizer for why `DL66778899` is a
+#: Delta frequent-flyer number and not a licence. Fixed and cycled for the same
+#: RNG reason as the lists above.
+_PREFIXED_DL_VALUES = (
+    "DL-83920194-OR", "DL-56473829-WA", "DL-90817263-TX", "DL-21436587-FL",
+    "DL-97531864-AZ", "DL-44556677-NY", "DL-83920194", "DL-66778899",
+    "DL-11223344-CA", "DL-55667788-IL",
+)
+
+gen_iban = _cycler(_IBAN_VALUES)
+gen_iban_shape = _cycler(_IBAN_SHAPE_VALUES)
+gen_mac = _cycler(_MAC_VALUES)
+gen_policy = _cycler(_POLICY_VALUES)
+gen_prefixed_dl = _cycler(_PREFIXED_DL_VALUES)
+
+
 # ------------------------------------------------------- coverage corpus
 #
 # One entry per detector arm, not per SDE: SDE_02 has a routing arm and an
@@ -857,6 +932,46 @@ _COVERAGE_SPEC: list[CoverageSpec] = [
         "PAR {v} links the tokens to one account.",
         "payment token {v} was reused across both attempts.",
     ]),
+    # Appended, not filed beside the other SDE_02 arms, so the docs above keep
+    # their positions and the corpus diff for this change is purely additive.
+    ("SDE_02", gen_iban, [
+        "Settlement wired to IBAN {v} on the value date.",
+        "The member's IBAN {v} was confirmed by the branch.",
+        "Payout account {v} is registered to the same holder.",
+        "Refund returned to {v} after the chargeback closed.",
+        "IBAN {v} appears on the mandate form.",
+        "Beneficiary iban is {v} per the remittance advice.",
+    ]),
+    ("SDE_02", gen_iban_shape, [
+        "The caller read the IBAN {v} from the checkbook.",
+        "Bank of America IBAN is {v} for the ACH leg.",
+        "international IBAN number on my checkbook is {v}.",
+    ]),
+    ("SDE_23", gen_mac, [
+        "Device MAC address {v} was registered to the account.",
+        "The adapter reported {v} during the session.",
+        "Hardware address {v} appears in the access log.",
+        "Windows reported the physical address {v} on the laptop.",
+        "The switch port learned {v} from the uplink.",
+        "Wireless bssid {v} recorded at the branch.",
+    ]),
+    ("SDE_56", gen_policy, [
+        "The member's policy number {v} was quoted on the benefits call.",
+        "insurance policy {v} covers the trip cancellation.",
+        "policy no {v} was confirmed by the carrier.",
+        "Certificate number {v} appears on the enrollment form.",
+        "The insurer listed policy id {v} against the claim.",
+        "policyholder record shows {v} as the active coverage.",
+    ]),
+    ("SDE_05", gen_prefixed_dl, [
+        # No context word in four of the six: the `DL-` prefix is the evidence.
+        "He read out {v} and then confirmed the address.",
+        "Driver's license number {v} is also logged on the account.",
+        "The agent noted {v} against the verification step.",
+        "{v} was quoted back to the caller for confirmation.",
+        "License on file reads {v} and expires next spring.",
+        "Identification supplied was {v} at the branch counter.",
+    ]),
 ]
 
 
@@ -995,7 +1110,12 @@ _STATIC_NEGATIVES = [
     "Build 2026.07.24.1 shipped to the staging ring on Friday afternoon.",
     "Release 8.0.1.4 fixed the timeout, and release 8.0.1.5 fixed the retry.",
     "The product key on the box reads ABCDE-FGHIJ-KLMNO-PQRST-UVWXY.",
-    "Interface MAC 3C:22:FB:8A:11:04 was cloned onto the replacement switch.",
+    # `Interface MAC 3C:22:FB:8A:11:04 was cloned onto the replacement switch.`
+    # used to sit here. It was a correct negative only because nothing detected
+    # MAC addresses; the string was always a real one, so with SDE_23 covering
+    # them it is gold data in the coverage corpus instead. Deleting it from a
+    # negatives corpus that must measure zero findings is the honest move --
+    # the alternatives were narrowing the recognizer or lowering the floor.
     "The GLASSES on the shelf were dusty and nobody had claimed them.",
     "Accounts for BOSSES only, no exceptions, per the posted notice.",
     "Assess the success of the business unit before the next planning cycle.",
@@ -1013,6 +1133,30 @@ _STATIC_NEGATIVES = [
     "Nothing in this note is sensitive; it exists to confirm the file was opened.",
     "The agent documented the call, closed the case, and moved on to the next one.",
     "Weather delayed the courier, so the packet will be re-sent on Monday morning.",
+    # IBAN: the context words are common even where no account number is.
+    "Please wire the SWIFT instructions to the account number owner before Friday.",
+    "ACCOUNT NUMBER VERIFICATION COMPLETED SUCCESSFULLY ACROSS EVERY REGION.",
+    "The iban migration runbook lives beside INTERNATIONALPAYMENTS2026 in the wiki.",
+    "Bank account onboarding for TREASURYOPERATIONS filed under the usual folder.",
+    "International bank account guidance was rewritten by the payments team.",
+    # MAC: times, versions and the word `mac` itself.
+    "The Mac laptop network adapter was replaced and the asset record updated.",
+    "[00:01:52] AGENT: the meeting ran 00:05:9A over and 10:30:45 elapsed.",
+    "Firmware release 1234.5678.9012 shipped to the branch fleet on schedule.",
+    "The maintenance window runs 09:00:00 to 17:30:00 daily without exception.",
+    "Physical address changes go through facilities, not through the helpdesk.",
+    # Insurance: the context words in prose, hyphenated English, and a date
+    # sitting where a policy number would.
+    "Our refund policy changed in March and the insurance team was told today.",
+    "The policy number has not been issued yet; the insurer will confirm later.",
+    "Policy number review is a mid-afternoon, follow-up-style task every week.",
+    "Policy number effective 2026-07-24 and reviewed 2026-08-01 as usual here.",
+    "Group number assignments are handled by benefits, not by the helpdesk now.",
+    # Prefixed driver's licence: too few digits, and `DL` inside a token.
+    "DL-2024 is the document library release tag for this quarter and beyond.",
+    "Model MDL-83920194 is the part listed on the maintenance order sheet.",
+    "Handling code DLX-83920194 routes to the overflow queue automatically.",
+    "The download link expired, so please request a fresh one again today.",
 ]
 
 

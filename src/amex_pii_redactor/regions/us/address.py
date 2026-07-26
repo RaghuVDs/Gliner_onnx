@@ -36,8 +36,27 @@ class StreetAddressRecognizer(PatternRecognizer):
                     _I,
                 ),
                 # "Phoenix, AZ 85001" city-state-zip tail
+                #
+                # The {0,29} bounds are a DoS fix, not style. Unbounded `+`
+                # here is quadratic on a long run of letters and hyphens:
+                # `\b` matches before every letter, so `A-A-A-...` gives one
+                # start position per pair, and at each one the `+` consumes the
+                # whole remaining run and backtracks it a character at a time
+                # looking for the comma. Measured on `"A-" * n`:
+                #
+                #   len   4014   0.078s      len   4014   0.0015s
+                #   len   8014   0.290s  ->  len   8014   0.0025s
+                #   len  16014   1.146s      len  16014   0.0050s
+                #   len  32014   5.369s      len  32014   0.0105s
+                #
+                # i.e. 4x per doubling becomes 2x. A 400 KB document of that
+                # shape took over ten minutes and now takes milliseconds.
+                # 30 characters is well past the longest US place-name token
+                # ("Winchester-on-the-Severn" is 24), and the same bounded-
+                # quantifier rule already governs SEP_RUN and the context-term
+                # separator runs for exactly this reason.
                 PatternDef(
-                    r"\b[A-Z][A-Za-z.\-]+(?:\s[A-Z][A-Za-z.\-]+){0,2},\s*"
+                    r"\b[A-Z][A-Za-z.\-]{0,29}(?:\s[A-Z][A-Za-z.\-]{0,29}){0,2},\s*"
                     r"[A-Z]{2}\s+\d{5}(?:-\d{4})?\b",
                     0.75,
                 ),
