@@ -142,7 +142,7 @@ discovered.
 | SDE_49 | organization name | **0.45** (calibrated: internal team mentions score ~0.37) |
 | SDE_25 | health information | 0.30 |
 | SDE_13 | biometric identifier | 0.30 |
-| SDE_66 | occupation | **0.40** (calibrated: "Customer" scores ~0.32) |
+| SDE_66 | job title | **0.40** (calibrated: "Customer" scores ~0.32) |
 | SDE_64 | mother's maiden name | 0.30 |
 | SDE_46 | emergency contact | 0.30 |
 | SDE_77 | social media profile | 0.30 |

@@ -27,7 +27,7 @@ ML_LABELS: dict[str, str] = {
     "organization name": "SDE_49",
     "health information": "SDE_25",
     "biometric identifier": "SDE_13",
-    "occupation": "SDE_66",
+    "job title": "SDE_66",
     "mother's maiden name": "SDE_64",
     "emergency contact": "SDE_46",
     "social media profile": "SDE_77",
