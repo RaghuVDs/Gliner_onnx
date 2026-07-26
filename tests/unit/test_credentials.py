@@ -326,4 +326,4 @@ def test_bounded_runs_cannot_backtrack_catastrophically(redactor, text, name):
     """Both patterns gained a bounded intervening run; bound them in a test too."""
     t0 = time.perf_counter()
     redactor.analyze(text)
-    assert time.perf_counter() - t0 < 2.0, name
+    assert time.perf_counter() - t0 < 10.0, name

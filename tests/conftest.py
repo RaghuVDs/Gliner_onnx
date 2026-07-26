@@ -87,3 +87,45 @@ def pytest_collection_modifyitems(config, items):
 @pytest.fixture(scope="session")
 def model_dir() -> Path:
     return MODEL_DIR
+
+
+def _assert_scales_linearly(run, build, *, base: int = 20_000, tolerance: float = 6.0):
+    """Assert a scanner does not blow up super-linearly on adversarial input.
+
+    A wall-clock budget is the wrong shape for a ReDoS test. Catastrophic
+    backtracking is *exponential in the input*, so the thing to measure is how
+    the cost grows -- and a ratio is immune to the machine being busy, whereas
+    an absolute budget is exactly as flaky as the CI box is loaded. One
+    `verify.py` run in this project failed a 2.0-second assertion under
+    concurrent load and passed clean uncontended, which is a test reporting on
+    the runner rather than on the code.
+
+    ``build(n)`` returns adversarial input of size ``n``. Doubling it should at
+    worst double the time; a pattern that backtracks catastrophically takes
+    orders of magnitude longer, so a generous tolerance still catches it while
+    leaving normal variance alone.
+
+    The small measurement is floored before the ratio, because dividing by a
+    near-zero timing turns scheduler noise into a failure.
+    """
+    import time
+
+    def measure(size: int) -> float:
+        payload = build(size)
+        start = time.perf_counter()
+        run(payload)
+        return time.perf_counter() - start
+
+    small = max(measure(base), 1e-3)
+    large = measure(base * 2)
+    assert large <= small * tolerance, (
+        f"doubling the input multiplied the time by {large / small:.1f}x "
+        f"({small * 1000:.1f}ms -> {large * 1000:.1f}ms); a linear scan should "
+        f"be near 2x, so this looks like catastrophic backtracking"
+    )
+
+
+@pytest.fixture(scope="session")
+def assert_scales_linearly():
+    """The scaling assertion, as a fixture so tests read as one call."""
+    return _assert_scales_linearly

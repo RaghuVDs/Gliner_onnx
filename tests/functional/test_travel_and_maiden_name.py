@@ -137,4 +137,17 @@ def test_the_value_is_the_name_and_not_the_phrase(redactor):
 def test_bounded_runs_cannot_backtrack_catastrophically(redactor, text):
     t0 = time.perf_counter()
     redactor.analyze(text)
-    assert time.perf_counter() - t0 < 2.0
+    assert time.perf_counter() - t0 < 10.0
+
+
+def test_the_scan_scales_linearly_on_adversarial_input(redactor, assert_scales_linearly):
+    """The load-independent half of the ReDoS guard.
+
+    The absolute budgets above answer "did this hang"; they are generous
+    because a busy CI box is not a slow regex. This answers the actual
+    question: doubling adversarial input must not multiply the time by more
+    than a small factor.
+    """
+    assert_scales_linearly(
+        redactor.analyze, lambda n: "maiden name as " + "A" * n
+    )

@@ -175,4 +175,4 @@ def test_sep_run_no_catastrophic_backtracking():
     blob = "!" * 100_000
     t0 = time.perf_counter()
     assert pat.search(blob) is None
-    assert time.perf_counter() - t0 < 2.0
+    assert time.perf_counter() - t0 < 10.0
