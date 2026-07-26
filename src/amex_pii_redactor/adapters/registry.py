@@ -58,6 +58,9 @@ class AdapterSpec:
     """The document is a binary container, so it gets a bytes sink and no
     encoding probe. Probing a zip archive for a text encoding answers
     "undecodable" to a question nobody asked."""
+    read_only: bool = False
+    """This format can be analyzed and reported on but not written back —
+    there is no writer for it. Output needs ``RedactOptions.convert_to``."""
 
     @property
     def installed(self) -> bool:
@@ -215,6 +218,8 @@ SPECS: tuple[AdapterSpec, ...] = (
         extra="xls",
         modules=("xlrd",),
         factory=f"{_PKG}.xls:XlsAdapter",
+        binary=True,
+        read_only=True,
     ),
     AdapterSpec(
         name="parquet",

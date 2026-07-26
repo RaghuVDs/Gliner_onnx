@@ -26,12 +26,12 @@ with Redactor() as r:
 | `html` | `.html` `.htm` `.xhtml` | byte-exact | no | — |
 | `yaml` | `.yaml` `.yml` | semantic | yes (per document) | `yaml` |
 | `xlsx` | `.xlsx` `.xlsm` | semantic | no | `xlsx` |
-| `xls` | `.xls` | — | — | `xls` |
+| `xls` | `.xls` | read-only (convert out) | no | `xls` |
 | `parquet` | `.parquet` | — | — | `arrow` |
 | `orc` | `.orc` | — | — | `arrow` |
 | `avro` | `.avro` | — | — | `avro` |
 
-The last four are declared but not implemented here. They are declared anyway so
+The last three are declared but not implemented here. They are declared anyway so
 that handing over a `.parquet` says *"install the arrow extra"* rather than
 *"unknown format"*.
 
@@ -338,6 +338,33 @@ memory instead.
 
 `.xlsm` is loaded with `keep_vba=True`, so a macro workbook is not silently
 demoted to one without macros.
+
+### `xls` — read-only
+
+**xlrd 2.x cannot write.** It dropped writing years ago, so there is no round
+trip to make here: anything this adapter emits is a *different* file format
+from the one it read. That is in the API rather than papered over, because both
+of the quiet answers are worse than an error — writing an `.xls`-named file
+that is not an `.xls` breaks a pipeline downstream, and writing an empty one
+leaves a leak nobody notices.
+
+| call | result |
+|---|---|
+| `redact_file("book.xls")` | analyze + report; `redacted_text` and `redacted_bytes` both `None` |
+| `redact_file("book.xls", output_path=..., options=RedactOptions(convert_to="xlsx"))` | the same scan, written as a workbook |
+| `convert_to="csv"` | the same, as one table |
+| `output_path=` with no `convert_to` | `ReadOnlyFormatError`, naming both conversions |
+
+`convert_to="csv"` **refuses a multi-sheet workbook** rather than stacking the
+sheets into one file: three tables in one CSV is not the same document and
+nothing downstream would say so. Cell handling matches the `xlsx` adapter —
+text cells only, header row and sheet name as `fieldctx`. BIFF stores every
+scalar as a double, so the conversion restores the types on the way out: a
+boolean arrives as `1` and an integer as `1000.0`, and copying those through
+would turn a TRUE column into ones and a count column into decimals.
+
+A binary input converted to a text output writes **UTF-8** — there is no input
+encoding to carry over, because `"binary"` is not a codec.
 
 ### `xml`
 
