@@ -156,26 +156,47 @@ def predict_docs(redactor, docs: Sequence[dict]) -> list[list[Span]]:
     return [[(f.sde_id, f.start, f.end) for f in redactor.analyze(d["text"])] for d in docs]
 
 
+def match_predictions(
+    gold: Sequence[Span], pred: Sequence[Span], mode: str = "exact"
+) -> dict[int, int]:
+    """Greedy gold-index -> prediction-index pairing for one document.
+
+    Extracted from :func:`score_predictions` so a caller that needs to know
+    *which* predictions were true positives — the label sweep reports the
+    minimum true-positive score, and a score belongs to a finding, not to a
+    tally — reads the same pairing the F1 numbers come from. Duplicating this
+    loop is how a sweep ends up reporting a margin for a span the harness
+    counted as a false positive.
+
+    Each prediction is consumed at most once, so two identical gold spans and
+    one prediction yield one true positive and one false negative.
+    """
+    taken: set[int] = set()
+    matches: dict[int, int] = {}
+    for gi, (gs, g0, g1) in enumerate(gold):
+        for pi, (ps, p0, p1) in enumerate(pred):
+            if pi in taken or ps != gs:
+                continue
+            hit = (p0, p1) == (g0, g1) if mode == "exact" else overlap_ok((p0, p1), (g0, g1))
+            if hit:
+                taken.add(pi)
+                matches[gi] = pi
+                break
+    return matches
+
+
 def score_predictions(
     docs: Sequence[dict], preds: Sequence[Sequence[Span]], mode: str = "exact"
 ) -> dict[str, Tally]:
     tallies: dict[str, Tally] = defaultdict(Tally)
     for doc, pred in zip(docs, preds):
         gold = [(e["sde_id"], e["start"], e["end"]) for e in doc["entities"]]
-        matched_gold: set[int] = set()
-        matched_pred: set[int] = set()
-        for gi, (gs, g0, g1) in enumerate(gold):
-            for pi, (ps, p0, p1) in enumerate(pred):
-                if pi in matched_pred or ps != gs:
-                    continue
-                hit = (p0, p1) == (g0, g1) if mode == "exact" else overlap_ok((p0, p1), (g0, g1))
-                if hit:
-                    matched_gold.add(gi)
-                    matched_pred.add(pi)
-                    tallies[gs].tp += 1
-                    break
+        matches = match_predictions(gold, pred, mode)
+        matched_pred = set(matches.values())
         for gi, (gs, *_) in enumerate(gold):
-            if gi not in matched_gold:
+            if gi in matches:
+                tallies[gs].tp += 1
+            else:
                 tallies[gs].fn += 1
         for pi, (ps, *_) in enumerate(pred):
             if pi not in matched_pred:
