@@ -38,13 +38,19 @@ Three guards, because the failure mode is over-redaction of ordinary words:
   about a *value*; ambient context is evidence about an *occurrence*, and the
   more specific evidence wins. Without this, one routing number appearing in a
   quantity column would redact the quantity column.
+
+The same identity also survives being *restated* — see :func:`restated`, which
+is the one pass here that reads a rewritten view rather than the original text.
 """
 from __future__ import annotations
 
 import re
 from collections.abc import Sequence
 
+import numpy as np
+
 from .catalog.registry import SDE_REGISTRY
+from .normalize import NormalizedText
 from .recognizers.base import NO_AMBIENT, AmbientContext
 from .result import DetectionSource, Finding
 
@@ -59,6 +65,27 @@ MIN_PROPAGATION_LENGTH = 4
 _DISTINCTIVE = re.compile(r"[^\W\d_]{3,}|\d(?:\D*\d){5,}")
 
 _WORD = re.compile(r"\w")
+
+#: A maximal run of letters. The only shape a spelled-out run can produce, so
+#: it is the only decomposition :func:`restated` needs — see there for why the
+#: parts of a value are searched for at all, and why only in a rewritten view.
+_LETTER_RUN = re.compile(r"[^\W\d_]+")
+
+#: A value made of *words* — letters, joined by the separators that sit between
+#: the parts of a name. `Eleanor Vance`, `O'Rourke`, `Smith-Jones`, `mrs.vance`.
+#:
+#: Only such a value may be searched for one word at a time, and the distinction
+#: is the difference between a name and a syntax. Every word of a person's name
+#: identifies them on its own — that is what a surname is. The words of a
+#: structured value do not: `eleanor.vance@example.com` contains `example`, and
+#: without this guard a caller spelling out `E-X-A-M-P-L-E` had it masked as an
+#: email address. Measured, on 760 documents pairing a confirmed finding with a
+#: spelled-out acronym or ordinary word: that was the **only** false positive
+#: the pass produced, and it is the whole reason this pattern exists.
+#:
+#: `@`, a digit or a slash is the mark of a syntax, so the rule is read off the
+#: value's own shape and needs no list of which SDEs are names.
+_WORDS_ONLY = re.compile(r"[^\W\d_]+(?:[ \-'’.][^\W\d_]+)*\Z")
 
 
 def is_distinctive(value: str, *, min_length: int = MIN_PROPAGATION_LENGTH) -> bool:
@@ -165,6 +192,175 @@ def _boundary_before(value: str) -> str:
 def _boundary_after(value: str) -> str:
     """Refuse a match that ends mid-word, when the value ends with one."""
     return r"(?!\w)" if _WORD.match(value[-1]) else ""
+
+
+def restated(
+    view: NormalizedText,
+    findings: Sequence[Finding],
+    *,
+    ambient: AmbientContext = NO_AMBIENT,
+    min_length: int = MIN_PROPAGATION_LENGTH,
+) -> list[Finding]:
+    """Every restatement, in ``view``, of a value already identified.
+
+    Masking a name and printing its spelling in the next clause protects
+    nothing::
+
+        it's <PERSON_NAME>. That's E-L-E-A-N-O-R... Vance, V-A-N-C-E.
+
+    The dictation view already rejoins that run to ``ELEANOR``; until now only
+    the email, payment-card and bank-routing recognizers read it, and all three
+    are validator-gated on purpose. A finding located in a rewritten view has to
+    map back through an offset map, and that map is this library's leak surface,
+    so nothing may read a rewritten view without something that can reject a
+    wrong candidate.
+
+    **This pass is gated, and its gate is stronger than a checksum: the value
+    must already have been found somewhere else in this document.** It
+    identifies nothing, it cannot fire on a document with no findings, and it
+    cannot invent a value. The acronym read aloud is the obvious hazard, and it
+    is refused twice: ``F-B-I``, ``U-S-A``, ``A-T-M``, ``C-O-D`` and ``P-I-N``
+    are all shorter than :data:`MIN_PROPAGATION_LENGTH` once rejoined, and the
+    longer ones — ``N-A-S-A``, ``S-C-U-B-A``, ``U-N-E-S-C-O`` — clear that bar
+    and are stopped by the gate instead, being nothing any recognizer found.
+    Measured over 740 documents that pair a real finding with a spelled-out
+    acronym or ordinary word, in ``test_spelled_restatement.py``. Extending
+    *propagation* rather than *detection* is what buys that: there is no new
+    false-positive surface, only new occurrences of a value the document has
+    already been told about.
+
+    Two things are looser here than in :func:`propagate`, and both are paid for
+    by the same gate:
+
+    * **Case is ignored.** People spell in capitals (``E-L-E-A-N-O-R``) whatever
+      case they wrote in, and ``Eleanor`` must still match.
+    * **Each word of a value counts, not only the whole of it.** A spelled run
+      is one word by construction, and ``E-L-E-A-N-O-R`` is half of the
+      confirmed ``Eleanor Vance`` and appears nowhere on its own. Only for a
+      value that is *made* of words, though — see :data:`_WORDS_ONLY`, which is
+      what stops the ``example`` in an address being one of them.
+
+    Neither reaches plain text: a candidate is kept only where the view is
+    **not** a character-for-character copy of the original — see
+    :func:`_is_rewritten`. Everything the standard view already says is
+    :func:`propagate`'s to claim, under its own stricter rules, and this pass
+    never second-guesses it.
+
+    Offsets come back through ``view.to_original``, and ``matched_text`` is
+    sliced from the original rather than from the view, so a caller always sees
+    ``original[f.start:f.end] == f.matched_text`` and a redaction covers the
+    whole spelled run including its separators.
+    """
+    text = view.original
+    if not text or not findings:
+        return []
+    best = _confirmed_values(findings, min_length)
+    if not best:
+        return []
+
+    covered = bytearray(len(text))
+    for f in findings:
+        covered[f.start:f.end] = b"\x01" * (f.end - f.start)
+
+    order = sorted(best, key=len, reverse=True)
+    pattern = re.compile(
+        "|".join(
+            _boundary_before(v) + re.escape(v) + _boundary_after(v) for v in order
+        ),
+        re.IGNORECASE,
+    )
+
+    out: list[Finding] = []
+    for match in pattern.finditer(view.text):
+        vs, ve = match.span()
+        if not _is_rewritten(view, vs, ve):
+            # Plain text. `propagate` has already seen it under rules this pass
+            # deliberately does not apply to it.
+            continue
+        start, end = view.to_original(vs, ve)
+        if any(covered[start:end]):
+            continue
+        source = best.get(match.group(0).lower())
+        if source is None:  # a fold `str.lower` does not undo; refuse it
+            continue
+        if ambient and _different_field(ambient, source, start, end):
+            continue
+        covered[start:end] = b"\x01" * (end - start)
+        out.append(
+            Finding(
+                sde_id=source.sde_id,
+                mask=source.mask,
+                start=start,
+                end=end,
+                score=source.score,
+                source=DetectionSource.PROPAGATED,
+                matched_text=text[start:end],
+            )
+        )
+    return out
+
+
+def _confirmed_values(
+    findings: Sequence[Finding], min_length: int
+) -> dict[str, Finding]:
+    """Lowercased value -> best finding, for each value **and each of its words**.
+
+    A word inherits its finding's SDE, mask and score, because it is the same
+    entity named by a part of its name — and only a value that is entirely
+    words has any (:data:`_WORDS_ONLY`). The distinctiveness and
+    identity-bearing guards apply to every key, so a two-letter initial or a
+    card expiry is no more searchable as a part than it was as a whole.
+
+    **The shortest confirming value wins the label**, and score only breaks
+    ties. `Eleanor` is a word of the person name `Eleanor Vance` and of the
+    address `eleanor dot vance at example dot com`, and the address scores
+    higher — but the name is what the caller spelled out, and labelling
+    `E-L-E-A-N-O-R` an email address is a wrong answer in the audit trail even
+    though the same characters get masked either way. Preferring the shortest
+    source says "the evidence this word is most of", which is the same rule
+    stated structurally: a word that *is* the whole value beats a word that is
+    a fragment of a longer one, with no special case for the boundary.
+    """
+    best: dict[str, tuple[int, float, Finding]] = {}
+    for f in findings:
+        if not _identity_bearing(f.sde_id):
+            continue
+        rank = (-len(f.matched_text), f.score)
+        words = (
+            _LETTER_RUN.findall(f.matched_text)
+            if _WORDS_ONLY.match(f.matched_text)
+            else ()
+        )
+        for value in (f.matched_text, *words):
+            if not is_distinctive(value, min_length=min_length):
+                continue
+            key = value.lower()
+            current = best.get(key)
+            if current is None or rank > current[:2]:
+                best[key] = (*rank, f)
+    return {key: entry[2] for key, entry in best.items()}
+
+
+def _is_rewritten(view: NormalizedText, start: int, end: int) -> bool:
+    """Whether ``view`` rewrote anything inside the normalized span.
+
+    False exactly when the span is a character-for-character copy of its
+    original: every character came from one original character, and consecutive
+    characters came from consecutive originals. Anything else — a separator
+    dropped from a spelled run, a dictated pause folded to one space, a
+    confusable or a ligature rewritten by the standard view — is text the
+    original does not literally contain, which is the whole of what this pass
+    is allowed to claim.
+
+    Stated over the offset map rather than over lengths, because a span can
+    contain a deletion and an expansion at once and net out to the original
+    length while being neither the original nor a copy of it.
+    """
+    starts = view.to_orig_start[start:end]
+    ends = view.to_orig_end[start:end]
+    if not np.all(ends - starts == 1):
+        return True
+    return bool(np.any(starts[1:] != ends[:-1]))
 
 
 def _different_field(

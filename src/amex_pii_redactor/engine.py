@@ -21,6 +21,7 @@ from .errors import ConfigError
 from .masking import build_redacted
 from .normalize import NormalizedText, deobfuscate, dictate, normalize
 from .propagate import propagate as propagate_values
+from .propagate import restated as restated_values
 from .recognizers import DEOBF_VIEW, DICTATION_VIEW, STD_VIEW, build_recognizers
 from .recognizers.base import NO_AMBIENT, AmbientContext, RawFinding, ScanInput
 from .resolution import resolve_overlaps
@@ -48,8 +49,15 @@ class Redactor:
         # de-obfuscated view is wanted, because that view is derived from this
         # one: `e-l-e-a-n-o-r dot v-a-n-c-e at example dot c-o-m` is only an
         # address once both rewrites have run, and neither reaches it alone.
+        #
+        # Propagation is the third reader, and the only one with no recognizer
+        # behind it: `restated` looks for an already-identified value spelled
+        # out letter by letter, which exists only in this view. It is listed
+        # here rather than left to fall out of the other two, because a config
+        # with de-obfuscation off would otherwise silently lose it.
         self._needs_dictation = self.config.dictation and (
             self._needs_deobf
+            or self.config.propagate
             or any(DICTATION_VIEW in r.views for r in self._recognizers)
         )
         self._policy = self._sde_policy()
@@ -100,8 +108,23 @@ class Redactor:
         """
         if not text:
             return []
-        views = self._build_views(text)
-        scan = ScanInput(views, ambient or NO_AMBIENT)
+        return self._detect(self._build_views(text), text, ambient or NO_AMBIENT)
+
+    def _detect(
+        self,
+        views: Mapping[str, NormalizedText],
+        text: str,
+        ambient: AmbientContext,
+    ) -> list[Finding]:
+        """:meth:`detect` over views the caller has already built.
+
+        Split out for :meth:`_resolved`, which needs the dictation view again
+        after resolution — propagation looks for a spelled-out restatement of
+        what was found, and that view is the only place one is legible.
+        Rebuilding it there would repeat a full normalization pass per
+        ``analyze`` call, which on the tabular path is once per cell.
+        """
+        scan = ScanInput(views, ambient)
         ml_future = None
         if self.config.ml_enabled:
             ml_future = self._ml_pool().submit(self._ml_model().predict, views[STD_VIEW])
@@ -149,11 +172,25 @@ class Redactor:
         Propagation runs *after* resolution so it sees the winning label for a
         span rather than every candidate for it, and its output is re-resolved
         because a propagated span can overlap one a detector found later.
+
+        Two passes, in this order. The first claims every plain-text repeat of a
+        found value. The second claims every *restatement* of one — a value read
+        aloud letter by letter, which is legible only in the dictation view. It
+        runs second and is handed the first pass's output as well, so a value
+        propagated into plain text also covers its own spelling, and so the
+        spelling of a value cannot be claimed twice.
         """
-        found = resolve_overlaps(self.detect(text, ambient=ambient))
+        if not text:
+            return []
+        context = ambient or NO_AMBIENT
+        views = self._build_views(text)
+        found = resolve_overlaps(self._detect(views, text, context))
         if not self.config.propagate:
             return found
-        extra = propagate_values(text, found, ambient=ambient or NO_AMBIENT)
+        extra = propagate_values(text, found, ambient=context)
+        dictation = views.get(DICTATION_VIEW)
+        if dictation is not None:
+            extra += restated_values(dictation, found + extra, ambient=context)
         return resolve_overlaps(found + extra) if extra else found
 
     def redact(
