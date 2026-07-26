@@ -250,6 +250,36 @@ so a single pattern would match `DL-83920194-ZZ`, fail the USPS check, and
 delete the licence inside it. The shorter pattern runs independently, and where
 the suffix is real the longer span wins overlap resolution on length.
 
+### Bounded quantifiers are a DoS control, not a style rule
+
+`SEP_RUN` is bounded "to prevent catastrophic backtracking", and the context-term
+separator runs are bounded because "the bound is what keeps the alternation
+linear-time". The same rule was missing from the city-state-zip pattern, whose
+`[A-Za-z.\-]+` was unbounded.
+
+That is quadratic on a run of letters and hyphens. A hyphen is a non-word
+character, so `\b` matches before *every* letter: `A-A-A-…` yields one start
+position per pair, and at each one the `+` consumes the rest of the run and
+gives it back a character at a time looking for a comma that never arrives.
+
+| input | before | after |
+|---|---:|---:|
+| `"A-" * 2007` | 0.078 s | 0.0015 s |
+| `"A-" * 4007` | 0.290 s | 0.0025 s |
+| `"A-" * 8007` | 1.146 s | 0.0050 s |
+| `"A-" * 16007` | 5.369 s | 0.0105 s |
+
+Four-times-per-doubling became two. A 400 KB document of that shape took over
+ten minutes and now takes milliseconds. Bounding both letter runs to 30
+characters — past `Winchester-on-the-Severn`, the longest real place-name token
+— leaves every corpus byte-identical, asserted as a differential over all ten.
+
+The existing ReDoS tests could not have found it. They use digit runs and
+single-token letter runs, and `"A" * 200_000` has exactly one `\b` at its start,
+which is why it is fast while `A-A-A-…` is not. It surfaced only when the
+insurance and prefixed-licence recognizers wanted a hyphen-separated
+adversarial input.
+
 ## Normalization defenses (applied before all recognizers)
 
 - Unicode NFKC per char (fullwidth digits, ligatures)
