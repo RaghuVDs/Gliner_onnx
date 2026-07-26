@@ -144,8 +144,11 @@ class RedactorConfig:
     spelled one, which reads this view, and the character-by-character readback
     in :mod:`amex_pii_redactor.readback`, which reads no view at all because
     naming a digit or a symbol in English produces characters the source does
-    not contain and no rule in that view may invent one. One switch, because
-    they are one claim about the document: somebody dictated it.
+    not contain and no rule in that view may invent one — and the model's
+    second look at a spelled run in :mod:`amex_pii_redactor.ml.spelled`, which
+    reads no view either: it rejoins the *words* handed to GLiNER and leaves
+    every offset where the splitter put it. One switch, because they are one
+    claim about the document: somebody dictated it.
     """
     model_cache_dir: str | None = None
     saturation: int | None = None

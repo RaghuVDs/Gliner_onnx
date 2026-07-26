@@ -222,7 +222,10 @@ def test_no_spelled_acronym_is_ever_restated():
     Note what this deliberately does *not* assert: the model scores 38 of these
     runs as entities on its own, which is a pre-existing precision hole in
     GLiNER on spelled text and not something propagation can be answerable for.
-    Only PROPAGATED spans are counted.
+    Only PROPAGATED spans are counted. That hole is now measured in its own
+    right — and bounded rather than closed — by
+    ``test_spelled_ml.py::test_the_spelled_acronym_hallucination_is_bounded_and_still_there``,
+    which counts ML spans over these same 740 documents.
     """
     claimed = []
     with Redactor(RedactorConfig()) as r:
@@ -313,10 +316,29 @@ def test_the_spelling_of_a_masked_name_does_not_survive_redaction():
 
 @pytest.mark.model
 def test_turning_propagation_off_turns_this_off_too():
-    """One switch, and it is the one whose docstring already says what it does."""
-    cfg = replace(RedactorConfig(), propagate=False)
-    with Redactor(cfg) as r:
-        assert "E-L-E-A-N-O-R" in r.redact(_LINE).redacted_text
+    """One switch, and it is the one whose docstring already says what it does.
+
+    Stated over the finding's *source*, because the redacted text stopped being
+    a proxy for it. `ml/spelled.py` scores the rejoined run, so with propagation
+    off `E-L-E-A-N-O-R` is masked anyway -- by a detector, not by this pass.
+    Asserting that the text survives would be asserting that the ML arm cannot
+    find a spelled name, which is the opposite of what that arm is for.
+
+    `V-A-N-C-E` is the half the detector does not reach on this line, so it is
+    what makes the assertion non-vacuous in both directions.
+    """
+    cfg = RedactorConfig()
+    with Redactor(cfg) as on, Redactor(replace(cfg, propagate=False)) as off:
+        claimed = [
+            f.matched_text
+            for f in on.analyze(_LINE)
+            if f.source is DetectionSource.PROPAGATED
+        ]
+        assert claimed == ["V-A-N-C-E"]
+        assert all(
+            f.source is not DetectionSource.PROPAGATED for f in off.analyze(_LINE)
+        )
+        assert "V-A-N-C-E" in off.redact(_LINE).redacted_text
 
 
 def test_turning_dictation_off_turns_this_off_too():

@@ -24,7 +24,8 @@ from .decode import decode_logits
 from .labels import ML_DEFAULT_THRESHOLDS, ML_LABELS
 from .prompt import MAX_SEQ_LEN, build_batch_inputs, build_prompt
 from .session import create_session, resolve_model_files
-from .splitter import split_words
+from .spelled import fold_spelled_runs
+from .splitter import Word, split_words
 from .tokenizer import GlinerTokenizer
 
 
@@ -71,6 +72,64 @@ class GlinerOnnxModel:
         words = split_words(norm.text)
         if not words:
             return []
+        per_window = self._score(words, norm)
+
+        # ... and again with every spelled-out run rejoined, because
+        # `E-L-E-A-N-O-R` is a shape the model never saw. Additive on purpose:
+        # scored *instead* of the raw form the rejoin loses three surnames in
+        # 120 that the raw form finds, so this pass may only add. See
+        # :mod:`.spelled` for the whole measurement, and for why rejoining
+        # words is not the same thing as reading a rewritten view.
+        #
+        # Identity, exactly as `_build_views` uses it: a document with no
+        # spelled run in it gets the list it already had and pays for no second
+        # inference at all.
+        #
+        # Its output is then narrowed to the runs themselves. Rejoining a run
+        # shortens it, which moves every window edge after it, and a span
+        # re-scored at a different framing is exactly what
+        # `RedactorConfig.rescore_floor` documents as a measured precision loss
+        # -- 71 false positives to 197 for no recall gain. Keeping only spans
+        # that touch a rejoined run is what stops this pass becoming that one by
+        # accident: everything else in the window is character-for-character the
+        # text the first pass already scored.
+        if self.config.dictation:
+            folded, at = fold_spelled_runs(words, norm.text)
+            if folded is not words:
+                runs = [norm.to_original(folded[i].start, folded[i].end) for i in at]
+                per_window += [
+                    [f for f in found if _touches(f, runs)]
+                    for found in self._score(folded, norm, touching=at)
+                ]
+
+        # Merged in window order, never as threads finish: overlapping windows
+        # can score the same span twice, and "highest score wins, first window
+        # breaks the tie" must not depend on scheduling.
+        best: dict[tuple[str, int, int], RawFinding] = {}
+        for findings in per_window:
+            for f in findings:
+                key = (f.sde_id, f.start, f.end)
+                cur = best.get(key)
+                if cur is None or f.score > cur.score:
+                    best[key] = f
+        return list(best.values())
+
+    def _score(
+        self,
+        words: Sequence[Word],
+        norm: NormalizedText,
+        *,
+        touching: tuple[int, ...] | None = None,
+    ) -> list[list[RawFinding]]:
+        """Window, run and (optionally) re-score one word list.
+
+        ``touching`` restricts the pass to windows containing at least one of
+        those word indices. It is how the rejoined pass stays about rejoined
+        runs: a window holding none of them differs from the first pass only in
+        where its edges fell, and accepting spans that survive a second framing
+        is precisely what ``RedactorConfig.rescore_floor`` documents as a
+        measured precision loss rather than a recall win.
+        """
         counts = self._tokenizer.count_tokens_per_word([w.text for w in words])
         windows = [
             (s, e)
@@ -83,6 +142,7 @@ class GlinerOnnxModel:
             # a single word larger than the whole budget is an unsplittable
             # blob (base64 etc.) — the model cannot span it; skip
             if sum(counts[s:e]) <= self._budget
+            and (touching is None or any(s <= i < e for i in touching))
         ]
         if not windows:
             return []
@@ -103,18 +163,7 @@ class GlinerOnnxModel:
             )
             if near:
                 per_window.append(self._rescore(near, words, norm))
-
-        # Merged in window order, never as threads finish: overlapping windows
-        # can score the same span twice, and "highest score wins, first window
-        # breaks the tie" must not depend on scheduling.
-        best: dict[tuple[str, int, int], RawFinding] = {}
-        for findings in per_window:
-            for f in findings:
-                key = (f.sde_id, f.start, f.end)
-                cur = best.get(key)
-                if cur is None or f.score > cur.score:
-                    best[key] = f
-        return list(best.values())
+        return per_window
 
     def close(self) -> None:
         """Release the window executor. The session is dropped with the model."""
@@ -236,6 +285,11 @@ class GlinerOnnxModel:
                 if self._session is None:
                     self._session = create_session(self._onnx_path, self.config)
         return self._session
+
+
+def _touches(finding: RawFinding, spans: Sequence[tuple[int, int]]) -> bool:
+    """Whether ``finding`` overlaps any of ``spans`` (original coordinates)."""
+    return any(finding.start < end and finding.end > start for start, end in spans)
 
 
 def _best_near_misses(
