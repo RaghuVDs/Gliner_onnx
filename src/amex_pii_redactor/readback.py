@@ -257,6 +257,13 @@ _TOKEN_BUDGET = 4
 #: which is the safe direction only because everything found here is a
 #: restatement of something already masked — never the sole cover for a value.
 #: The realistic documents above use under 1 % of it.
+#:
+#: Re-measured after the number vocabulary landed, on the same two shapes and
+#: the same machine: 0.31 s -> 0.36 s and 0.53 s -> 0.62 s. Several readings are
+#: now live at one token (`thirty` is `30` and the first half of `34`), and the
+#: memo table absorbs that — the cost is about 15 %, not a different curve.
+#: `test_the_new_readings_do_not_backtrack` asserts the curve rather than the
+#: constant.
 _STEP_BUDGET = 1_000_000
 
 
