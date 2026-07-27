@@ -141,31 +141,53 @@ Small batches run sequentially (pool spawn + per-worker model load costs more
 than the work); large batches fan out to a spawn-context process pool where
 each worker owns its own ONNX session. See `docs/performance.md`.
 
-## Files
+## Files, frames and anything else
+
+`redact_any` is the recommended way in. It takes a path, raw `bytes`, a
+file-like object, a pandas `DataFrame` or plain text, and returns the same
+result type with the same `FindingsReport` for all of them.
 
 ```python
-result = r.redact_file("customers.csv", output_path="customers.redacted.csv")
-print(result.report.summary())
+from amex_pii_redactor import redact_any
+
+redact_any(r, "customers.csv", output_path="customers.redacted.csv")
+redact_any(r, "call John, SSN 123-45-6789").redacted_text
+redact_any(r, open("export.parquet", "rb")).report.summary()
+redact_any(r, frame).redacted_frame        # a redacted DataFrame
 ```
 
+The specific entry points are still there: `r.redact_file(path, ...)`,
+`r.redact_dataframe(frame)`, `r.redact(text)`.
+
 `csv`, `tsv`, `json`, `jsonl`, `xml`, `html` and plain text are supported with
-no extra dependencies; `yaml`, `xlsx`, `xls`, `parquet`, `orc` and `avro` are
-declared and name their extra when one is missing. One traversal produces both
-the redacted file and a `FindingsReport`, whose matched values are **salted
-SHA-256 digests by default** — an audit listing every SSN in the input is a
-higher-severity asset than the file just redacted.
+no extra dependencies; `yaml`, `xlsx`, `xls`, `parquet`, `orc`, `avro` and
+`dataframe` are declared and name their extra when one is missing. One
+traversal produces both the redacted output and a `FindingsReport`, whose
+matched values are **salted SHA-256 digests by default** — an audit listing
+every SSN in the input is a higher-severity asset than the file just redacted.
 
 Structured formats are where detection gets sharper, not weaker: the CSV
-header, the JSON key path, the XML ancestor chain and the HTML `<label>`/`<th>`
-reach every value beneath them, so a `routing_number` column redacts row
-500,000 as reliably as row 1 — and a `qty` column holding the same digits
-redacts nothing.
+header, the JSON key path, the XML ancestor chain, the dataframe column name
+and the HTML `<label>`/`<th>` reach every value beneath them, so a
+`routing_number` column redacts row 500,000 as reliably as row 1 — and a `qty`
+column holding the same digits redacts nothing.
 
-Two refusals are worth knowing about before you script against them: an
-extension that disagrees with the file's magic bytes raises
-`FormatMismatchError`, and bytes that will not decode losslessly raise
-`DecodeError` rather than falling back to mojibake. Both failures otherwise
-look exactly like a clean run. See `docs/formats.md`.
+A **dtype is not a hiding place**: a dataframe is scanned by rendered value, so
+an account number held as `int64` is found. `<SSN>` is not an `int64`, so the
+write-back is a decision rather than a default —
+`RedactOptions(frame_typed_writeback=...)` picks between `retype` (the default:
+the column becomes `object`, untouched values keep their Python type), `null`
+and `refuse`. None of the three ever leaves a found value in the frame.
+
+Refusals worth knowing about before you script against them, because every one
+of them otherwise looks exactly like a clean run: an extension that disagrees
+with the file's magic bytes raises `FormatMismatchError`; bytes that will not
+decode losslessly raise `DecodeError` rather than falling back to mojibake; a
+`str` that is shaped like a filename and names nothing raises
+`AmbiguousInputError` rather than being scanned as text (`kind="text"` or
+`kind="path"` settles it); and an empty input — a zero-byte file, an empty
+frame, a stream at EOF — raises `EmptyInputError` rather than reporting a
+perfect zero-finding run over nothing. See `docs/formats.md`.
 
 ## What gets detected (v1)
 

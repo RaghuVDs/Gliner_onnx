@@ -1,17 +1,25 @@
 # File formats
 
-`Redactor.redact_file(path, output_path=..., format=None, options=...)` reads a
-file of any supported format, writes the redacted version, and returns a
-`FileRedactionResult` carrying a `FindingsReport`. One traversal produces both,
-so the redacted file and the audit of it cannot disagree.
+**`redact_any(redactor, source)` is the recommended way in.** It takes a
+filesystem path, raw `bytes`, a file-like object, a pandas `DataFrame` or plain
+text, works out which one it was handed, and routes it to the machinery below.
+Every input comes back as the same `FileRedactionResult` carrying the same
+`FindingsReport`.
 
 ```python
-from amex_pii_redactor import Redactor, RedactOptions
+from amex_pii_redactor import Redactor, redact_any
 
 with Redactor() as r:
-    result = r.redact_file("customers.csv", output_path="customers.redacted.csv")
-    print(result.report.summary())
+    print(redact_any(r, "customers.csv").report.summary())
+    print(redact_any(r, "call John, SSN 123-45-6789").redacted_text)
+    print(redact_any(r, frame).redacted_frame)
 ```
+
+The specific entry points are still there and are what `redact_any` calls:
+`Redactor.redact_file(path, output_path=..., format=None, options=...)` for a
+file, `Redactor.redact_dataframe(frame)` for a frame, `Redactor.redact()` for
+text. One traversal produces the redacted output *and* the report, so the two
+cannot disagree.
 
 ## Dispatch table
 
@@ -31,10 +39,17 @@ with Redactor() as r:
 | `parquet` | `.parquet` | semantic | yes (by row group) | `arrow` |
 | `orc` | `.orc` | semantic | yes (by stripe) | `arrow` |
 | `avro` | `.avro` | semantic | yes (by block) | `avro` |
+| `dataframe` | — (never on disk) | semantic | n/a — already resident | `dataframe` |
 
 Every format in the table is implemented. The registry keeps entries for formats
 whose extra is not installed so that handing over a `.parquet` says *"install the
 arrow extra"* rather than *"unknown format"*.
+
+`dataframe` has no extensions, no magic bytes and no media type, so file
+dispatch can never reach it. It is in the registry so that `format="dataframe"`
+resolves, so `describe()` lists it beside the formats that *are* files, and so
+a missing pandas says *"install the dataframe extra"* in the same voice every
+other format uses.
 
 ### Binary formats
 
@@ -88,6 +103,68 @@ class or raises one of the two.
   unchanged, line endings included, unless a newline policy says otherwise.
 - **semantic** — the same records, fields and values come back, but quoting,
   whitespace and key order belong to the writer.
+
+### Source types, and how `redact_any` tells them apart
+
+Format dispatch answers *"what is inside this?"*. Before that there is a
+smaller question — *"what did the caller hand me?"* — and it has exactly one
+hard case.
+
+| given | routed as | ambiguous? |
+|---|---|---|
+| `Path` | file | no |
+| `bytes` / `bytearray` / `memoryview` | in-memory document | no |
+| an object with `.read()` | stream, materialized | no |
+| an object with `columns`/`shape`/`index` | dataframe | no |
+| `str` | **file or text** | **yes** |
+
+`redact_any(r, "customer_data.csv")` and `redact_any(r, "Call Sarah on
+555-0100")` are the same type, and the two wrong answers are not the same
+size. A filename read as text scans twenty-one characters, reports zero
+findings and returns cleanly — while the file it names ships unredacted, and
+nothing downstream can tell that apart from a file that was genuinely clean.
+Text read as a filename raises. So the rule is asymmetric:
+
+1. **`kind=` wins outright** — `kind="text"` and `kind="path"` settle it in
+   either direction.
+2. **A string naming an existing file is that file.** Checked *first*, before
+   any judgement about the string's shape. Asking about shape first reads as
+   the same rule and is not: it routes `"cvv"` as text with a file called
+   `cvv` sitting in the working directory. When a prose-shaped string does
+   name a real file it is still read as the file — that is the reading that
+   cannot leak — and an `AmbiguousInputWarning` says so.
+3. **A string shaped like a filename that names nothing is refused**
+   (`AmbiguousInputError`). `"report.csv"` almost certainly meant a file, and
+   the reason it is missing is almost certainly a bug in the caller's path
+   handling — which redacting the string would hide behind a clean report.
+4. **Everything else is text.**
+
+"Shaped like a filename" is deliberately narrow, because rule 3 is a refusal
+and a refusal that fires on prose is a broken front door: a single line, no
+surrounding whitespace, under 1024 characters, and *either* an extension some
+adapter claims *or* a directory separator with no whitespace anywhere. So
+`"the ratio was 1.5"` is text (`.5` is not a format), and `"See
+/var/data/x.csv for details"` is text (whitespace, and its last component is
+`details`).
+
+**Empty inputs are refused at this door**, not reported at the end: a
+zero-byte file, an empty frame, empty bytes and a stream already at EOF each
+produce a *flawless* zero-finding run, which is what a clean document also
+produces. `RedactOptions(allow_empty_input=True)` accepts them. `redact_file`
+keeps its older, laxer behaviour on a zero-byte file — the stricter bar
+belongs to the door that had to guess, and changing the other one would move
+an existing behaviour for no gain.
+
+A **directory** is refused too. Which files, how deep, and what to do about
+symlinks are policies, and a guessed traversal silently skips files nobody
+would notice were skipped.
+
+A **stream is materialized**. A file-like object need not be seekable, need
+not be a file and cannot size itself in advance, so none of the streaming
+adapters' bounded reads are available over one. A caller who needs the
+streaming guarantee has a path, and `redact_file` is where the guarantee
+lives. `stream.name` supplies the extension hint when there is one, and it is
+checked against the content exactly as a real file's is.
 
 ### Order of dispatch
 
@@ -489,6 +566,107 @@ second use.
 Codec and user metadata are carried over; `avro.codec` and `avro.schema` are
 not, because the writer owns them.
 
+### `dataframe`
+
+A pandas `DataFrame` in, a redacted `DataFrame` out, plus the same
+`FindingsReport` every file adapter produces. `result.redacted_frame` carries
+it; `redacted_text` and `redacted_bytes` are both `None`, because a frame has
+no `str` form worth returning and a truncated `repr` that reads as a complete
+document is the failure this library is arranged to avoid.
+
+One unit per non-missing cell, one group per row, and **the column name is the
+`fieldctx`** — the same lever a CSV header pulls, and worth more than every
+other choice in the adapter put together.
+
+**Every column is scanned by its rendered value.** `read_csv` turns a column of
+nine-digit strings into `int64` without being asked, so the commonest way an
+account number reaches a dataframe is as a number. Scanning `object` columns
+only would miss that silently and systematically. Measured on 100,000 rows, the
+scan costs the same either way — **37.9 us/cell for an `int64` column against
+41.1 us/cell for the identical values as strings** — so the gap the columnar
+formats still have was never a performance trade. Against the `csv` adapter
+over identical data (100,000 x 3, 300,000 units) the frame path is **7.06 s
+against 6.89 s**, a 2% difference.
+
+Booleans render as `""` and produce no unit: `TRUE` carries nothing and
+scanning it only invites a false positive under a column called `name`.
+Missing values produce no unit and come back untouched — `NaN` and `""` are
+different values, and a run that swapped one for the other would be corrupting
+data in the name of cleaning it.
+
+**The index is scanned unless it is a `RangeIndex`.** `df.set_index("ssn")`
+moves a column of data into the index, and skipping it would leak exactly the
+values a caller took the trouble to key on. A `RangeIndex` is `0..n-1` and
+pandas generated it, so scanning it can only cost a second pass over every row.
+`frame_scan_index` forces either answer. A redacted index is an `object` index
+and may hold **duplicates** where two rows held the same secret — a real cost
+of redacting a key, and the alternative is leaving the key in the clear.
+
+**Fidelity is semantic and specific**: same shape, same column order, same
+labels, same index, same values. A column nothing was found in is handed back
+as the *same array* — not a copy, not a conversion — so its dtype survives by
+construction rather than by care, and a test asserts the two share memory. The
+input frame is never modified.
+
+Duplicate column names are addressed **by position**, never by name: `df[name]`
+on a duplicated label returns a DataFrame, and writing an answer through it
+would redact one of the two and leak the other in exactly half the frames with
+that shape. The report disambiguates them as `ssn[0]` and `ssn[1]`, because
+two columns are two columns to an auditor.
+
+Other dataframe libraries are **refused by name** rather than supported on
+spec. polars and pyarrow expose a compatible-looking protocol and would very
+likely work; that is not the same as having been measured, and a conversion is
+exactly where a column's type — and therefore whether it is scanned at all —
+changes. `UnsupportedInputError` names what it got and names `.to_pandas()`.
+
+#### A dtype is not a hiding place, and the write-back is a decision
+
+A mask is not an `int64`. A finding in a typed column therefore forces the same
+three-way choice `parquet`/`orc`/`avro` left open, and
+`RedactOptions.frame_typed_writeback` exposes all three:
+
+| policy | what it writes | dtype |
+|---|---|---|
+| **`retype`** (default) | the mask | column becomes `object`; untouched values keep their Python type |
+| `null` | the column's missing value | preserved only where the dtype *has* one |
+| `refuse` | nothing — raises `TypedColumnError` | unchanged |
+
+`retype` is the default because it is the only one that preserves both the
+fact of the redaction and the value's SDE, and because the price is paid only
+in the column that had a finding — an untouched column keeps its dtype exactly.
+It is the same trade the `xlsx` adapter makes.
+
+`null` looks like the schema-preserving option and, in pandas, is not.
+Measured: **nulling one cell of a numpy-backed `int64` column upcasts the whole
+column to `float64`**, because `NaN` is a float. The option that exists to
+avoid a retype performs one anyway, to a dtype that has silently rounded every
+integer past 2^53 on the way. It preserves the dtype for a nullable extension
+dtype (`Int64`) and for `datetime64`, which is where it earns its place.
+
+`refuse` is correct when a schema is a contract with something downstream, and
+it is the only policy that guarantees no dtype anywhere changes. It is not the
+default because the common case — one account-number column in an otherwise
+clean frame — would then fail rather than redact.
+
+Whichever is chosen, **a finding in a typed column is never silently dropped.**
+Two of the policies remove the value and the third raises. There is no "skip"
+policy, because leaving the value in the frame while the report says it was
+found is wrong in both directions at once.
+
+Scanning every column is safe for the same reason it is safe in `xlsx`: the
+column name gates the weak recognizers. An account-number-shaped value under
+`ACCOUNT-NUMBER` is redacted in every row; the identical digits under `qty`
+are left alone and stay `int64`.
+
+**Memory.** A frame is already resident, so "streaming" is not a claim this
+adapter can make about its input. The claim it does make is that the *scan*
+adds a bounded amount on top of the frame, and it is measured: the
+`tracemalloc` peak of a 3-column scan is **16.52 MB at 20,000 rows and 16.53 MB
+at 100,000 rows** — a ratio of 1.0006. Rows are read in chunks sized from
+`batch_units` divided by the frame's width, so a 400-column frame does not hold
+400x the Python values a two-column one does.
+
 ### `xml`
 
 Text nodes (including the tails of mixed content) and attribute values are
@@ -595,6 +773,7 @@ pip install 'amex-pii-redactor[xlsx]'      # openpyxl
 pip install 'amex-pii-redactor[xls]'       # xlrd
 pip install 'amex-pii-redactor[arrow]'     # pyarrow: parquet, orc
 pip install 'amex-pii-redactor[avro]'      # fastavro
+pip install 'amex-pii-redactor[dataframe]' # pandas
 pip install 'amex-pii-redactor[charset]'   # charset-normalizer
 ```
 
@@ -623,6 +802,9 @@ Precision comes from the same place it does for text: the column header. An
 SSN-shaped value under `ssn` is redacted; the identical digits under `qty` are
 left alone and stay numeric.
 
+The `dataframe` adapter does the same thing for the same reason, and makes the
+write-back policy explicit and configurable — see its section above.
+
 > **Known gap — the columnar formats.** parquet, orc and avro still scan string
 > columns only. The same nine digits in an `int64` column under an `ssn` header
 > are **not** detected. Closing it collides with schema preservation: a mask is
@@ -630,3 +812,19 @@ left alone and stay numeric.
 > column's type or nulling the value, and both are choices a caller should make
 > rather than discover. Pinned by a strict `xfail` in
 > `tests/integration/test_columnar_numeric_gap.py`.
+>
+> The `dataframe` adapter now answers the identical question, so the decision
+> has a written precedent — but the answer does not transfer, and the gap is
+> left open deliberately rather than by omission. pandas has an `object` dtype:
+> retyping an `int64` column confines the loss to the column's declared type
+> and leaves every untouched value as the `int` it was. Arrow has no `object`.
+> There, retyping means `int64 -> string`, and every untouched value becomes
+> the *text* of a number for every consumer downstream — a Spark job, an
+> external table, a reader in another language. That is a schema change
+> published to readers this library will never see.
+>
+> The measurement does not transfer either. `null` was rejected for pandas
+> because it upcasts a numpy `int64` to `float64`; Arrow has a real null for
+> every type, so `null` there costs exactly what its name says and is probably
+> the right answer — a *different* answer, from the same reasoning, because the
+> substrate is different. Closing it is separate work with its own write-up.
