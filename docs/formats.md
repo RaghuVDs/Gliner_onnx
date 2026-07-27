@@ -166,6 +166,22 @@ streaming guarantee has a path, and `redact_file` is where the guarantee
 lives. `stream.name` supplies the extension hint when there is one, and it is
 checked against the content exactly as a real file's is.
 
+**A bare `str` is prose, and is not content-sniffed.** With no `filename` and
+no explicit `format=`, the `text` adapter is forced. The sniff fires on a
+leading `{` or `[`, and the strings that start that way are at least as often
+a log line as they are JSON:
+
+```
+[2024-01-01 10:00:00] INFO ssn 123-45-6789
+```
+
+which sniffs as JSON, fails to parse, and raises `MalformedDocumentError` on
+input that was never malformed. `bytes` keep the sniff, because bytes came
+from a file or a socket and their format really is unknown; a `str` came from
+a variable. A caller who does have a JSON string says so in one keyword —
+`filename="x.json"` or `format="json"` — and gets the key paths as field
+context, which is worth having and worth asking for.
+
 ### Order of dispatch
 
 Explicit `format=` -> extension -> magic bytes -> textual sniff -> entry points.

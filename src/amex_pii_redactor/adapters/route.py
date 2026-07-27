@@ -467,9 +467,22 @@ def _route_text(
 
     Routed through the byte path rather than through ``Redactor.redact`` so
     that one input type does not get a different result shape, a different
-    report, or a different set of format rules from every other one. A bare
-    string with no ``filename`` hint reaches the `text` adapter, which is the
-    same adapter a `.txt` file reaches.
+    report, or a different set of format rules from every other one.
+
+    **A bare string is prose, not a document of unknown format.** With no
+    ``filename`` and no explicit ``format=``, the `text` adapter is forced
+    rather than letting the content sniff run. The sniff fires on a leading
+    ``{`` or ``[``, and the strings that start that way are at least as often
+    a log line as they are JSON::
+
+        [2024-01-01 10:00:00] INFO ssn 123-45-6789
+
+    which sniffs as JSON, fails to parse, and raises MalformedDocumentError on
+    input that was never malformed. Bytes keep the sniff, because bytes came
+    from a file or a socket and their format really is unknown; a `str` came
+    from a variable. A caller who does have a JSON string says so in one
+    keyword — ``filename="x.json"`` or ``format="json"`` — and gets the key
+    paths as field context, which is worth having and worth asking for.
     """
     if not options.allow_empty_input and not text:
         raise EmptyInputError(
@@ -478,6 +491,10 @@ def _route_text(
             "Pass RedactOptions(allow_empty_input=True) if empty is expected."
         )
     options = _already_decoded(options)
+    if filename is None and options.format is None and media_type is None:
+        import dataclasses
+
+        options = dataclasses.replace(options, format="text")
     return redact_bytes(
         redactor, text.encode("utf-8"), filename=filename,
         output_path=output_path, options=options, media_type=media_type,

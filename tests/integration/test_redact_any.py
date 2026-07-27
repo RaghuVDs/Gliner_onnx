@@ -208,6 +208,38 @@ def test_json_bytes_are_sniffed_from_their_content(redactor):
     assert SSN not in result.redacted_text
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"[2024-01-01 10:00:00] INFO ssn {SSN}",
+        f"{{not json}} ssn {SSN}",
+        f"[REDACTED BY HAND] ssn {SSN}",
+    ],
+)
+def test_a_bare_string_is_prose_and_is_never_content_sniffed(redactor, text):
+    """A leading `[` or `{` sniffs as JSON, and a log line starts with one.
+
+    Sniffed, these fail to parse and raise MalformedDocumentError on input
+    that was never malformed. Bytes keep the sniff — they came from a file or
+    a socket and their format really is unknown. A `str` came from a variable.
+    """
+    result = redact_any(redactor, text)
+    assert result.format == "text"
+    assert SSN not in result.redacted_text
+
+
+def test_a_json_string_gets_json_semantics_when_the_caller_says_so(redactor):
+    """The one keyword that buys back the key paths as field context."""
+    payload = '{"customer": {"routingNumber": "021000021"}}'
+    by_name = redact_any(redactor, payload, filename="payload.json")
+    assert by_name.format == "json"
+    assert "021000021" not in by_name.redacted_text
+    by_format = redact_any(
+        redactor, payload, options=RedactOptions(format="json")
+    )
+    assert by_format.format == "json"
+
+
 def test_a_bytes_stream(redactor):
     stream = io.BytesIO(CSV.encode())
     stream.name = "customers.csv"
