@@ -110,8 +110,14 @@ def test_every_context_required_recognizer_survives_a_stall(
 ):
     """The blast radius, stated as a test rather than as a claim.
 
-    The change is to `compile_context`'s distance rule, so it reaches every
-    arm that requires context. Each one is asserted to find its own value
+    The change is to `has_context`, the distance half of the context-scoring
+    path, so it reaches every arm that requires context — and the arms it
+    reaches are the ones with no validator behind them: with the context
+    requirement lifted, `BankAccountRecognizer` and `NationalIdRecognizer`
+    alone match over 1,800 raw shapes each across the labeled corpora. The
+    window is the only thing holding them off ordinary numbers.
+
+    Each recognizer is asserted to find its own value
     adjacent *and* behind the stall — the adjacent half is what makes a
     failure here readable as a regression rather than as a bad example.
     """
