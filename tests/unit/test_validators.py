@@ -177,6 +177,57 @@ def test_itin():
     assert not v.itin_valid("812701234")  # doesn't start with 9
 
 
+# ---------- shape halves ----------
+#
+# Each strong validator is now written as ``shape(d) and checksum(d)``, because
+# each element carries a context-gated shape arm beside its checksum arm. The
+# contract worth testing is the relationship, not the two halves separately: a
+# shape function that ever accepted something its strong counterpart rejects
+# for a reason *other* than the checksum would silently widen the weak arm.
+
+
+SHAPE_SAMPLE = [
+    "378282246310005", "378282246310006", "348282246310005", "478282246310005",
+    "4111111111111111", "4111111111111112", "4222222222222", "5555555555554444",
+    "2221000000000009", "6011111111111117", "3530111333300000", "1234567812345670",
+    "021000021", "021000022", "131000000", "990000005", "123456789",
+    "912701234", "912121234", "000123403", "666123456", "123004567", "123450000",
+]
+
+
+@pytest.mark.parametrize("digits", SHAPE_SAMPLE)
+def test_a_strong_validator_is_exactly_its_shape_half_and_its_checksum(digits):
+    assert v.is_amex_pan(digits) == (v.amex_pan_shape(digits) and v.luhn(digits))
+    assert v.is_other_network_pan(digits) == (
+        v.other_network_pan_shape(digits) and v.luhn(digits)
+    )
+    assert v.itin_valid(digits) <= v.itin_shape(digits)
+    assert v.aba_checksum(digits) <= v.aba_prefix_valid(digits)
+
+
+@pytest.mark.parametrize("digits", SHAPE_SAMPLE)
+def test_ssn_shape_and_ssn_valid_are_disjoint_from_the_itin_range(digits):
+    """`ssn_shape` is not a superset of `ssn_valid` and must not be.
+
+    It holds area 9xx back for the ITIN pair — otherwise a `9xx-NN-NNNN` token
+    would be claimed under two SDE ids — and it keeps the published fake SSNs
+    out, which the strong arm also refuses. Everything else the SSA numbers is
+    in, so the weak arm sees the structurally impossible set and nothing more.
+    """
+    if v.ssn_valid(digits):
+        assert v.ssn_shape(digits), "a valid SSN must be inside the shape space"
+    if v.ssn_shape(digits):
+        assert digits[:3] < "900", "the ITIN range belongs to the ITIN pair"
+    assert not (v.ssn_shape(digits) and v.itin_shape(digits))
+
+
+def test_the_shape_arms_admit_exactly_the_structurally_impossible_ssns():
+    weak = [d for d in ("000123403", "666123456", "123004567", "123450000",
+                        "123456789", "078051120", "912121234")
+            if v.ssn_shape(d) and not v.ssn_valid(d)]
+    assert weak == ["000123403", "666123456", "123004567", "123450000"]
+
+
 # ---------- IBAN ----------
 
 #: One real IBAN per length class the registry defines, shortest to longest.

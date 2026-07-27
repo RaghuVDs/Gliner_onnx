@@ -41,40 +41,75 @@ def luhn(digits: str) -> bool:
 
 _AMEX_PREFIXES = ("34", "37")
 
+# Every element below is deliberately split into a **shape** half and a
+# **checksum** half, and the strong validator is written as the conjunction of
+# the two. That is not decoration: each of these elements now has a
+# context-gated shape arm beside its checksum arm (see
+# ``docs/recognizers.md``, "An instrument that fails its checksum leaks
+# whole"), and the shape arm's contract is that it matches the same net minus
+# the checksum. Expressing it as ``shape(d) and not checksum(d)`` over the
+# *same* function the strong arm calls is what makes "the two arms never both
+# claim a candidate" a property of the code rather than of two hand-kept-in-sync
+# copies of an IIN table.
+
+
+def amex_pan_shape(digits: str) -> bool:
+    """American Express PAN *shape*: 15 digits, IIN 34/37. No checksum."""
+    return len(digits) == 15 and digits.isdigit() and digits.startswith(_AMEX_PREFIXES)
+
 
 def is_amex_pan(digits: str) -> bool:
     """American Express PAN: 15 digits, IIN 34/37, valid Luhn."""
-    return len(digits) == 15 and digits.startswith(_AMEX_PREFIXES) and luhn(digits)
+    return amex_pan_shape(digits) and luhn(digits)
+
+
+def other_network_pan_shape(digits: str) -> bool:
+    """Visa / Mastercard / Discover / JCB PAN *shape*: IIN + length, no Luhn.
+
+    The BIN ranges are not a formality. Together with the exact length they
+    reject roughly four of five arbitrary digit runs of the right size, which
+    is what a shape arm has instead of a checksum — the same job
+    :func:`iban_country_exists` does for the IBAN pair.
+    """
+    n = len(digits)
+    if not digits.isdigit():
+        return False
+    if digits[0] == "4":
+        return n in (13, 16, 19)
+    if n != 16:
+        return False
+    two, four = int(digits[:2]), int(digits[:4])
+    if 51 <= two <= 55 or 2221 <= four <= 2720:  # Mastercard
+        return True
+    if digits.startswith("6011") or two == 65 or 644 <= int(digits[:3]) <= 649:
+        return True  # Discover
+    return 3528 <= four <= 3589  # JCB
 
 
 def is_other_network_pan(digits: str) -> bool:
     """Visa / Mastercard / Discover / JCB PAN with valid Luhn."""
-    n = len(digits)
-    if not digits.isdigit():
-        return False
-    if digits[0] == "4" and n in (13, 16, 19):
-        return luhn(digits)
-    if n == 16:
-        two = int(digits[:2])
-        four = int(digits[:4])
-        if 51 <= two <= 55 or 2221 <= four <= 2720:  # Mastercard
-            return luhn(digits)
-        if digits.startswith("6011") or two == 65 or 644 <= int(digits[:3]) <= 649:
-            return luhn(digits)  # Discover
-        if 3528 <= four <= 3589:  # JCB
-            return luhn(digits)
-    return False
+    return other_network_pan_shape(digits) and luhn(digits)
 
 
 _ABA_PREFIX_RANGES = ((0, 12), (21, 32), (61, 72), (80, 80))
 
 
-def aba_checksum(digits: str) -> bool:
-    """US ABA routing number: 9 digits, valid prefix and mod-10 weighted sum."""
+def aba_prefix_valid(digits: str) -> bool:
+    """US routing number *shape*: 9 digits with a real Federal Reserve prefix.
+
+    38 of the 100 two-digit prefixes are assigned, so this alone rejects
+    roughly three in five arbitrary nine-digit runs. It is the value guard the
+    context-gated shape arm carries in place of the weighted sum.
+    """
     if len(digits) != 9 or not digits.isdigit():
         return False
     prefix = int(digits[:2])
-    if not any(lo <= prefix <= hi for lo, hi in _ABA_PREFIX_RANGES):
+    return any(lo <= prefix <= hi for lo, hi in _ABA_PREFIX_RANGES)
+
+
+def aba_checksum(digits: str) -> bool:
+    """US ABA routing number: 9 digits, valid prefix and mod-10 weighted sum."""
+    if not aba_prefix_valid(digits):
         return False
     d = [ord(c) - 48 for c in digits]
     total = 3 * (d[0] + d[3] + d[6]) + 7 * (d[1] + d[4] + d[7]) + (d[2] + d[5] + d[8])
@@ -95,6 +130,31 @@ def ssn_valid(digits: str) -> bool:
     if group == "00" or serial == "0000":
         return False
     return digits not in _KNOWN_FAKE_SSNS
+
+
+def ssn_shape(digits: str) -> bool:
+    """Nine digits inside the space the SSA numbers, whatever the rules say.
+
+    The value guard for the context-gated SSN shape arm, and it is deliberately
+    narrow. Two exclusions carry it:
+
+    - **Area 9xx is not the SSA's space at all** — it is the ITIN/ATIN range,
+      and :class:`ItinShapeRecognizer` owns it. Without this a `9xx-NN-NNNN`
+      token would be claimed twice, under two different SDE ids, which is the
+      thing the IBAN pair exists to avoid.
+    - **A published fake stays out.** `078-05-1120` is the Woolworth wallet
+      number; it is nobody's SSN and redacting it is noise, not protection. It
+      is excluded from the strong arm for that reason and the weak arm must not
+      quietly readmit it.
+
+    What is left over once :func:`ssn_valid` also refuses a candidate is
+    exactly the structurally impossible set — area `000`, area `666`, group
+    `00`, serial `0000` — which is what a mistyped, transcribed or synthetic
+    SSN looks like and what nothing else in a document looks like.
+    """
+    if len(digits) != 9 or not digits.isdigit():
+        return False
+    return digits[:3] < "900" and digits not in _KNOWN_FAKE_SSNS
 
 
 def ipv4_valid(s: str) -> bool:
@@ -139,9 +199,19 @@ def ein_valid(digits: str) -> bool:
     return digits[:2] not in invalid_prefixes
 
 
+def itin_shape(digits: str) -> bool:
+    """US ITIN *shape*: nine digits beginning with 9, group rules aside.
+
+    The leading 9 is the whole guard, and it is a real one: the SSA issues no
+    area above 899, so a nine-digit `9xx-NN-NNNN` token is a taxpayer number or
+    it is nothing. The group table is what the checksum arm adds.
+    """
+    return len(digits) == 9 and digits.isdigit() and digits[0] == "9"
+
+
 def itin_valid(digits: str) -> bool:
     """US ITIN: 9XX-7X-XXXX / 9XX-8X-XXXX / 9XX-9X-XXXX with group rules."""
-    if len(digits) != 9 or not digits.isdigit() or digits[0] != "9":
+    if not itin_shape(digits):
         return False
     group = int(digits[3:5])
     return (70 <= group <= 88) or (90 <= group <= 92) or (94 <= group <= 99)
