@@ -290,6 +290,22 @@ def test_the_bridge_does_not_run_backwards(redactor):
     assert spans(redactor, text, "SDE_11") == []
 
 
+def test_a_record_separator_cannot_be_bridged(redactor):
+    """The longer backward reach must not join two rows of a file.
+
+    `GROUP_SEP` is sized to the widest *forward* window, so backward context
+    crossing it is already possible and already measured — a 48-character
+    window reaches 23 characters past 25 newlines. The reach is now 80, which
+    would put a whole extra row inside it if the bridge could cross a blank
+    line. It cannot: the bridge's whitespace takes at most one newline, so a
+    record separator is unbridgeable by construction rather than by arithmetic.
+    """
+    from amex_pii_redactor.adapters.driver import GROUP_SEP
+
+    text = f"ssn{GROUP_SEP}... hold on... one second... it's 000-12-3403."
+    assert spans(redactor, text, "SDE_11") == []
+
+
 def test_a_negative_context_word_gets_no_extra_reach(redactor):
     """The suppressing channel keeps the window it was measured with.
 
