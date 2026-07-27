@@ -407,7 +407,12 @@ def test_an_invisible_mark_between_foreign_digits_is_closed_by_both_rules(redact
 PROSE = [
     ("latin-precomposed", "Jos\xe9 na\xefve caf\xe9 M\xfcller Łukasz"),
     ("latin-decomposed", "José naïve café Müller Łukasz"),
-    ("vietnamese", "Nguyễn Thị Hạnh"),
+    # Vietnamese is precomposed: every diacritic is a single code point and
+    # there is not one `Mn` character in it. So this row is a control -- it
+    # must survive even the predicates that mangle everything else -- rather
+    # than a counter-example, and it carries no identity for the same reason
+    # the Arabic, Hebrew, Devanagari and Khmer rows do not: it is a greeting.
+    ("vietnamese", "Chào thế giới"),
     ("arabic", "مرحبًا بالعالم"),
     ("hebrew", "שָׁלוֹם עִולָם"),
     ("thai", "สวัสดีครับ"),
