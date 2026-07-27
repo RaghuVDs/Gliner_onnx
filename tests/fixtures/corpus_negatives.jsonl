@@ -67,6 +67,8 @@
 {"text": "Credit card statement cycle: 1234 | 5678 | 9012 | 3456 are the batch ids.", "entities": []}
 {"text": "Card batch totals were 3782, 822463, 1005 and 4471 across the four tills.", "entities": []}
 {"text": "Card audit trail: run 1234 -- 5678 -- 9012 -- 3456 completed overnight.", "entities": []}
+{"text": "Card batch 4 850.00 / 1 234.56 / 9 012.34 / 5 678.90 totals were checked.", "entities": []}
+{"text": "Card batch 4 850.00 / 1 234.56 / 9 012.34 / 6 678.90 totals were checked.", "entities": []}
 {"text": "Card reconciliation ids 1234~5678~9012~3456 were cleared by the night job.", "entities": []}
 {"text": "Routing the SGZB shipment: crate 458213947 was logged, no wire was raised.", "entities": []}
 {"text": "Routing slip 12345678 and transit note 87654321 were filed by the courier.", "entities": []}

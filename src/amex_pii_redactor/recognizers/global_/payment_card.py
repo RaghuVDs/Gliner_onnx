@@ -127,6 +127,33 @@ def _pan_patterns() -> list[PatternDef]:
 #: span. Same argument as the two-pattern edge tolerance above it.
 _NUMERIC_VIEWS = (STD_VIEW, DICTATION_VIEW)
 
+
+def _pan_digits(match: re.Match[str]) -> str | None:
+    """The candidate's digits, or ``None`` if it is not a card number at all.
+
+    Every PAN arm in this module goes through here, checksum-gated and
+    context-gated alike, and the amount guard is why it is one function.
+
+    A separator-tolerant run can span a column of money: `4 850.00 / 1 234.56 /
+    9 012.34 / 5` is nineteen digits beginning with 4, which is a real Visa
+    length and a real BIN. That is not new — the shipped ``SEP_RUN`` already
+    matched it, because space, dot and slash were always in the class — and it
+    is *worse* on the weak arm than the strong one. The strong arm needs the
+    join to pass Luhn, which is a one-in-ten accident; the shape arm needs it to
+    **fail** Luhn, which is the other nine. Measured before this guard moved
+    here, `Card batch 4 850.00 / 1 234.56 / 9 012.34 / 6 678.90` was reported as
+    SDE_03 while the same sentence ending `5 678.90` was not.
+
+    ``wide`` unconditionally: the strict and edge-tolerant patterns cannot match
+    a pipe or a tilde, so dropping those characters is a no-op for them and one
+    canonicalizer covers every pass.
+    """
+    raw = match.group()
+    if is_amount_list(raw):
+        return None
+    return canonicalize_digits(raw, aggressive=True, wide=True)
+
+
 _CARD_CONTEXT = (
     "card", "credit", "debit", "amex", "american express", "visa",
     "mastercard", "discover", "jcb", "pan", "account number", "card number",
@@ -179,13 +206,7 @@ class AmexPanRecognizer(PatternRecognizer):
         )
 
     def validate(self, match: re.Match[str]) -> bool | float:
-        # ``wide`` unconditionally: the strict and edge-tolerant patterns
-        # cannot match a comma, pipe or tilde, so dropping those characters is
-        # a no-op for them and one validator covers all three passes.
-        raw = match.group()
-        if is_amount_list(raw):
-            return False
-        digits = canonicalize_digits(raw, aggressive=self.ocr_aggressive, wide=True)
+        digits = _pan_digits(match)
         return digits is not None and is_amex_pan(digits)
 
 
@@ -209,10 +230,7 @@ class OtherPanRecognizer(PatternRecognizer):
         )
 
     def validate(self, match: re.Match[str]) -> bool | float:
-        raw = match.group()
-        if is_amount_list(raw):
-            return False
-        digits = canonicalize_digits(raw, aggressive=self.ocr_aggressive, wide=True)
+        digits = _pan_digits(match)
         return digits is not None and is_other_network_pan(digits)
 
 
@@ -271,7 +289,7 @@ class AmexPanShapeRecognizer(_PanShapeRecognizer):
         super().__init__("SDE_01")
 
     def validate(self, match: re.Match[str]) -> bool | float:
-        digits = canonicalize_digits(match.group(), aggressive=self.ocr_aggressive)
+        digits = _pan_digits(match)
         return digits is not None and amex_pan_shape(digits) and not luhn(digits)
 
 
@@ -282,7 +300,7 @@ class OtherPanShapeRecognizer(_PanShapeRecognizer):
         super().__init__("SDE_03")
 
     def validate(self, match: re.Match[str]) -> bool | float:
-        digits = canonicalize_digits(match.group(), aggressive=self.ocr_aggressive)
+        digits = _pan_digits(match)
         return digits is not None and other_network_pan_shape(digits) and not luhn(digits)
 
 

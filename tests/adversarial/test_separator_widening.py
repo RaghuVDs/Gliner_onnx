@@ -164,6 +164,25 @@ def test_a_column_of_money_is_not_a_card_number(redactor):
     assert _find(redactor, text) == []
 
 
+@pytest.mark.parametrize("last", ["5 678.90", "6 678.90", "7 678.90", "8 678.90"])
+def test_the_amount_guard_covers_the_shape_arm_and_not_only_the_checksum(
+    redactor, last
+):
+    """The case no corpus contained, and the one that matters most.
+
+    A money column that *fails* Luhn is invisible to the checksum arm and lands
+    squarely on the shape arm, which is looking for exactly that. Measured with
+    the guard on the checksum arms only: `... / 5 678.90` was clean and
+    `... / 6 678.90` was reported as SDE_03 on a nineteen-digit run that is four
+    currency amounts. The strong arm needs a wrong join to pass Luhn — one time
+    in ten; the weak arm needs it to fail — the other nine. So the guard belongs
+    on the shared path, and every parity is asserted rather than the one that
+    happened to be tried.
+    """
+    text = f"Card batch 4 850.00 / 1 234.56 / 9 012.34 / {last} totals were checked."
+    assert _find(redactor, text) == []
+
+
 @pytest.mark.parametrize("raw", [
     "4 850.00 / 1 234.56 / 9 012.34 / 5",
     "1,240.55 | 1,318.02 | 1,441.19 | 1,502.33",

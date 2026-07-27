@@ -1294,6 +1294,12 @@ _STATIC_NEGATIVES = [
     "Credit card statement cycle: 1234 | 5678 | 9012 | 3456 are the batch ids.",
     "Card batch totals were 3782, 822463, 1005 and 4471 across the four tills.",
     "Card audit trail: run 1234 -- 5678 -- 9012 -- 3456 completed overnight.",
+    # A column of money under card context, in both parities. The first passes
+    # Luhn and the second does not, so between them they cover the checksum arm
+    # and the shape arm -- the shape arm is the one that *wants* a failing
+    # checksum, which makes this shape nine times more dangerous there.
+    "Card batch 4 850.00 / 1 234.56 / 9 012.34 / 5 678.90 totals were checked.",
+    "Card batch 4 850.00 / 1 234.56 / 9 012.34 / 6 678.90 totals were checked.",
     "Card reconciliation ids 1234~5678~9012~3456 were cleared by the night job.",
     "Routing the SGZB shipment: crate 458213947 was logged, no wire was raised.",
     "Routing slip 12345678 and transit note 87654321 were filed by the courier.",
