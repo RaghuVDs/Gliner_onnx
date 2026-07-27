@@ -191,7 +191,7 @@ cost is the all-digit policy number, pinned as a known gap.
 | SDE_03 | Other-network PAN | same candidate | Visa 13/16/19, MC 51–55 & 2221–2720, Discover, JCB; Luhn | card, visa, mastercard | 0.90 / +0.10 |
 | SDE_12 | Track data | `%B…^…^…` / `;…=…` shapes | embedded PAN Luhn | — | 0.95 |
 | SDE_35 | Card expiry | `MM/YY`, `MM/YYYY`, `MM-YY` | month 1–12, year 2000–2099 | exp, valid thru, card | 0.40 / +0.40 |
-| SDE_36 | CVV | 3–4 digits, **context required** | — | cvv, cvc, security code | 0.50 / +0.40 |
+| SDE_36 | CVV | 3–4 digits, **context required** | none possible — see "What validates what" | cvv, cvc, security code | 0.50 / +0.40 |
 | SDE_45 | Email | RFC-lite grammar; runs on std + de-obfuscated views | — | email, contact | 0.95 / +0.05 |
 | SDE_57 | IP address | strict dotted quad; ≥2-colon hex for v6 | octet range / `ipaddress` | ip, server, host; **negative:** version, release, build | 0.70–0.80 / +0.20–0.30 |
 | SDE_11 | SSN | 3-2-4 formatted; fully-spaced digits; bare 9 digits; "ending in NNNN" phrases | SSA allocation rules + fake list | ssn, social security | 0.75 / 0.55 / 0.35 +0.30 |
@@ -207,7 +207,7 @@ cost is the all-digit policy number, pinned as a known gap.
 | SDE_07 | National ID | generic id shape, **context required** | must contain a digit | national id, identity card | 0.45 / +0.40 |
 | SDE_81 | Tax ID | `NN-NNNNNNN` EIN; `9NN-NN-NNNN` ITIN | EIN campus prefixes; ITIN group ranges | ein, tax id, itin | 0.60–0.70 / +0.25–0.30 |
 | SDE_10 | Geo coordinates | signed decimal pair, ≥3 decimals | lat ±90, lon ±180 | gps, coordinates | 0.80 / +0.20 |
-| SDE_40 | Date of birth | numeric + textual dates, **context required** | — | dob, born, birth date | 0.50 / +0.40 |
+| SDE_40 | Date of birth | numeric + textual dates, **context required** | real calendar day, not in the future, age ≤ 130 | dob, born, birth date | 0.50 / +0.40 |
 | SDE_09 | Password / PIN | value after `password:` / `pin is`, quotes stripped (self-contextual) | — | — | 0.90 |
 | SDE_04 | Security Q&A | value after `security question/answer:`; classic prompts | — | — | 0.80–0.85 |
 | SDE_84 | GUID | RFC-4122 shape | — | — | 0.90 |
@@ -362,6 +362,169 @@ exactly the span it produced before. Over-redacting one punctuation character is
 cosmetic; losing a password because its quoting was malformed is a credential in
 the clear, so the fallback is the only acceptable failure direction and it is
 pinned by `test_an_unpaired_quote_never_loses_the_value`.
+
+## What validates what, and what cannot be validated
+
+Seventeen of the forty-five shipped recognizers have no `validate()` override —
+17 of the 29 pattern-covered elements have one somewhere — and that count says
+almost nothing on its own. `1984-13-45`, `1780-01-01`, `A-1` and `A12` are all
+rejected today with no validator involved, because the constraint lives in the
+pattern instead. Both placements are legitimate. What is not legitimate is a
+recognizer where nobody decided — where the answer to "what stops this from
+matching anything?" is that nobody looked.
+
+`tests/unit/test_validation_coverage.py` is the gate for that. A recognizer
+cannot reach `build_recognizers` without an entry declaring which of four things
+it is, and the test checks the claim against the code: a class declared
+`validator` must really override `validate()`, a class declared otherwise must
+really not, and every entry must carry a reason at least a sentence long. The
+detectable SDEs no pattern recognizer claims are declared model-only against the
+registry, so a newly detectable element cannot slip through either.
+
+| SDE | element | what constrains a candidate | placement |
+|-----|---------|-----------------------------|-----------|
+| SDE_01 | Amex PAN | Luhn + IIN 34/37 + 15 digits; shape arm calls the same `amex_pan_shape` and requires Luhn to *fail*; the "ending in NNNN" partial has no checksum to run, so the disclosure wording is the gate | validator + pattern |
+| SDE_02 | Bank account, routing, IBAN | ABA prefix + mod-10 weighted sum; `aba_prefix_valid` on the shape arm; IBAN registry country, registry length and ISO 7064 MOD-97-10; 6–17 digits after separator strip | validator |
+| SDE_03 | Other-network PAN | as SDE_01, over the Visa/MC/Discover/JCB BIN ranges | validator + pattern |
+| SDE_04 | Security Q&A | **nothing checkable.** A challenge answer is free text — a street, a pet, a school. The prompt wording is the whole evidence | unvalidatable |
+| SDE_05 | Driver's licence | the `DL-` form's state suffix must be a USPS code; the generic form is a per-state shape with mandatory context. There is no national format and no checksum | validator + pattern |
+| SDE_06 | Green card | 3 letters + 10 digits, or A + 8–9 digits, with mandatory context. USCIS numbers carry no check digit | pattern |
+| SDE_07 | National ID | must contain a digit, with mandatory context | validator |
+| SDE_08 | Passport | 9 digits or letter + 8, with mandatory context. A US passport number carries no check digit | pattern |
+| SDE_09 | Password / PIN | **nothing checkable.** A secret has no structure by design. The pattern refuses a bare lowercase word and requires a bridged value to be quoted — evidence about the sentence, not about the value | unvalidatable |
+| SDE_10 | Geo coordinates | lat ±90, lon ±180, ≥3 decimal places | validator |
+| SDE_11 | SSN | SSA allocation rules plus the published-fake list; `ssn_shape` on the weak arm; the partial is four digits behind an explicit "ending in" | validator + pattern |
+| SDE_12 | Track data | Luhn over the PAN captured inside the rigid track framing | validator |
+| SDE_13 | Biometric information | model only — prose, gated by the score threshold | model |
+| SDE_23 | Online identifier, MAC | must contain a digit; 12 hex digits that are neither all-zero nor broadcast | validator |
+| SDE_25 | Protected health information | model only — prose | model |
+| SDE_35 | Card expiry | month 1–12, year inside 2000–2099 | validator |
+| SDE_36 | Card security code | **nothing checkable, and nothing is possible.** 3–4 digits, no checksum, no structure: every 3–4 digit string is a valid CVV. The one cross-field rule available was measured and rejected — see below. Mandatory `cvv`/`cvc`/`cid`/`security code` context is the whole gate | unvalidatable |
+| SDE_40 | Date of birth | a real calendar day, not in the future, inside a human lifespan — see below | validator |
+| SDE_45 | Email | RFC-lite `local@domain` grammar with a dotted domain. Deliberately **no TLD list**: a list goes stale, and for a redactor over-rejecting an address is worse than passing an odd one | pattern |
+| SDE_46 | Emergency contact | model only — prose | model |
+| SDE_48 | Employee ID | ≤2 letters + 5–9 digits, with mandatory context | pattern |
+| SDE_49 | Employer name | model only — a proper noun | model |
+| SDE_55 | Person name | **nothing checkable.** A name carries no checksum, and Capital-then-lowercase is satisfied by `Salesforce` and `Chase Bank` exactly as by `Sarah Jenkins`. The explicit name label is the evidence | unvalidatable |
+| SDE_56 | Insurance policy | must hold a letter *and* a digit | validator |
+| SDE_57 | IP address | octet range 0–255 with no leading-zero shorthand; `ipaddress` parses the v6 form | validator |
+| SDE_62 | Membership Rewards number | 9–18 digits, with mandatory context | pattern |
+| SDE_64 | Mother's maiden name | **nothing checkable** — a maiden name is a person name; see SDE_55 | unvalidatable |
+| SDE_66 | Occupation | model only — a common noun phrase | model |
+| SDE_68 | Partner / frequent-flyer number | ≤2 letters + 6–12 digits, with mandatory context | pattern |
+| SDE_77 | Social media profile | model only | model |
+| SDE_80 | Street address | **nothing checkable.** An address is only verifiable against a postal database, which is not a dependency this library has. The street-suffix grammar is the shape | unvalidatable |
+| SDE_81 | Tax ID | EIN campus prefixes; ITIN group ranges; `itin_shape` on the weak arm | validator |
+| SDE_82 | NANP phone | area and exchange rules, N11 areas excluded | validator |
+| SDE_83 | Travel record locator | must hold a letter *and* a digit | validator |
+| SDE_84 | GUID, merchant / token / PAR | RFC-4122 8-4-4-4-12 hex layout; the generic identifier arm must contain a digit | validator + pattern |
+| SDE_85 | Username | model only | model |
+
+### A date of birth has to be a day somebody could have been born on
+
+`Date of birth is 2099-01-01.` was reported as SDE_40 at 0.90, and the
+recognizer had no validator at all. The pattern cannot supply one: its month and
+day are independent alternations, so it rejects `1984-13-45` and accepts
+`1900-02-29` and `02/30/1985`, which are equally not days. The calendar check is
+therefore not new policy — it finishes the rejection the pattern's own field
+bounds start — and `date()` is where leap years and 30-day months already live
+correctly.
+
+Three bounds, and only one of them is a judgement call:
+
+- **A real calendar day.** `1900-02-29` out (divisible by 100), `2000-02-29` in
+  (divisible by 400), `02/30/1985` out.
+- **Not in the future.** A person born tomorrow has not been born, so this is a
+  fact rather than a heuristic, which is why it rejects rather than reduces the
+  score. It is the DOB counterpart of `expiry_plausible`.
+- **Inside a human lifespan**, and this one is deliberately chosen *not* to
+  bite. The patterns already floor the year at `(?:19|20)\d{2}`, so an age cap
+  has nine years of range to act in against today's clock and rejects nothing
+  inside it: the oldest people alive are 114–117 and the oldest ever verified
+  reached 122. 130 first refuses a pattern-reachable year in **2031**. A tighter
+  cap would buy no measurable precision — a 19xx date beside "born" is a birth
+  date — and would spend recall on the people least able to afford it. It is
+  written down anyway, because a lifespan rule does not belong in a regex's year
+  prefix, and it is tested with an injected clock rather than left inert.
+
+The bare numeric form is accepted on **either** day/month reading. `04/11/1985`
+is 11 April to most of the world and 4 November in the United States, and the
+token does not say which; the pattern accepts 1–31 in both positions for exactly
+that reason. Guessing a locale would reject a real date roughly half the time in
+whichever half of the world guessed wrong. The cost is stated and bounded: both
+readings share the four-digit year, so a future *year* is rejected under both,
+and the slack is confined to the current calendar year — at most eleven months.
+`test_the_future_slack_the_ambiguity_buys_is_bounded_to_the_current_year` pins
+it.
+
+**The accepted cost is that a rejected date stays in the clear.** If `2099` is a
+typo for `1999`, the month and day survive. Two things bound that, and neither
+is an argument that it does not happen. The value that survives is not the
+person's date of birth — it is a date that is wrong — and SDE_40 is the
+catalog's lowest tier (P3, PIA, not identity-bearing), so it does not carry the
+"fifteen of sixteen correct digits is not anonymous" argument that keeps the PAN
+and IBAN shape arms alive. An element that did carry it would get a shape arm,
+not a looser validator.
+
+### The CVV length is not checked against the card beside it
+
+    Amex 3782-822463-10005 with CVV 341.    -> 341  is reported
+    Visa 4111-1111-1111-1111 with CVV 3412. -> 3412 is reported
+
+An Amex CID is four digits and every other network's CVV is three, so both of
+those are internally inconsistent. Enforcing the rule was implemented as a
+measurement and **rejected**. Four findings, in the order they mattered.
+
+**It is reachable.** `re.Match.string` is the whole view, so a `validate()` can
+read the text around its own candidate. "A validator sees one match and no other
+findings" is only half true, and access is not the reason to decline.
+
+**There is no precision to buy.** Over the nine pattern corpora (1393
+documents), SDE_36 scores 23 true positives and **0 false positives** —
+precision 1.000. A rejection rule can only remove findings, so on the measured
+data every rejection it makes destroys a true positive:
+
+| variant | rejects | of which TP | of which FP | SDE_36 recall |
+|---|---:|---:|---:|---:|
+| shipped (no cross-check) | 0 | 0 | 0 | 1.000 |
+| brand from a detected PAN within 64 chars | 2 | 2 | 0 | 0.913 |
+| brand from a brand *word* within 64 chars | 4 | 4 | 0 | 0.826 |
+
+Two of those losses are `cvv 349` and `cvv 731` beside an Amex PAN in
+`corpus_coverage.jsonl`, and two more are `cid 643` / `cid 515` beside the word
+`Amex`. Three shipped assertions break with the rule as well
+(`test_the_expiry_survives_the_cvv_beside_it`, the pattern-only engine round
+trip, and the coverage corpus rows). The generator does pick a CVV length
+independently of the brand, so the *specific* four are synthetic — but the
+zero-false-positive term is not, and it is the term that decides: there is no
+upside for the rule to trade against.
+
+**The rule is wrong even where it is free.** A candidate only becomes SDE_36
+because the document called it a security code — context is mandatory and the
+list is `cvv`, `cvc`, `cid`, `security code`, `card verification`. A brand
+disagreement has three explanations: the code was transcribed wrong, the code
+belongs to a different card than the PAN beside it, or the data is synthetic. In
+the first two the value is a live security code, and refusing it publishes a CVV
+under a heading that says CVV. That is "An instrument that fails its checksum
+leaks whole" with the word *checksum* replaced, and this project already paid
+for that lesson once.
+
+**It cannot be kept honest at this layer.** A validator sees text, not findings,
+so it cannot know whether the digits beside it were actually accepted as a PAN —
+Luhn may have failed, `is_amount_list` may have refused the run, or the shape arm
+may have claimed it at a different score. Re-deriving the brand inside the CVV
+validator means a second copy of the IIN table that can drift from
+`validators.amex_pan_shape`, which is the exact failure the shape/checksum split
+in that module was written to make impossible.
+
+Where it belongs, if anywhere: a post-resolution pass, where every finding is
+visible, expressed as a **consistency signal on the audit record** and never as
+a rejection — "this document's CVV and PAN disagree" is a data-quality fact
+worth recording and not a reason to leave the CVV in the clear. SDE_36 already
+scores 0.90 with context, so such a pass has no score work to do either, which
+is why none is proposed. `tests/adversarial/test_cvv_brand_crossfield.py` locks
+the refusal so the next reader, who will have the same idea, finds the numbers
+before spending the recall.
 
 ## ML recognizers (GLiNER)
 
