@@ -150,26 +150,42 @@ tell two mentions apart from two people.
 
 ---
 
-## The wrinkle: surrogates are re-detected
+## The wrinkle: some surrogates are re-detected
 
-A file redacted twice comes back with its surrogates flagged.
+A file redacted twice comes back with *some* of its surrogates flagged, and
+which ones is not arbitrary. Measured per pool, on the pattern path, with the
+context word each recognizer needs
+(`test_which_surrogate_pools_survive_a_second_redaction_pass`):
 
-That is the shape arms working as designed, not a defect. Each of the
-checksummed elements now carries a context-gated *shape* recognizer beside its
-checksum recognizer, precisely so that an instrument failing its own checksum
-still gets redacted — see `docs/recognizers.md`, "An instrument that fails its
-checksum leaks whole". A surrogate is, by construction, exactly that: a
-well-formed value that fails its checksum.
+**Re-detected — every entry, every time:**
 
-Which pools are affected:
-
-| pool | re-detected by | why |
+| pool | caught by | why |
 |---|---|---|
-| SDE_11 SSN | `SsnShapeRecognizer` | `ssn_shape` accepts area 666 (only 9xx is excluded, as the ITIN range) |
-| SDE_01, SDE_03 cards | the PAN shape arms | real IIN + right length, Luhn is the checksum half |
+| SDE_11 SSN | `SsnShapeRecognizer` | `ssn_shape` accepts area 666; only 9xx is excluded, as the ITIN range |
+| SDE_01, SDE_03 cards | the PAN shape arms | real IIN and the right length; Luhn is the checksum half, and only that half rejects |
 | SDE_82 phone | `NanpPhoneRecognizer` | `555-01XX` is a valid NANP exchange; the reserved block is not excluded |
 | SDE_45 email | the email recognizer | `example.com` is a well-formed domain |
 | SDE_57 IPv4 | the IP recognizer | documentation ranges are valid addresses |
+| SDE_80 street address | the address recognizer | a fictional street is still a well-formed address |
+
+**Invisible to both arms — no entry, ever:**
+
+| pool | why |
+|---|---|
+| SDE_81 tax id | EIN campus prefix `07` is what `ein_valid` checks; there is no separate shape arm to catch it |
+| SDE_35 card expiry | month 13 fails `expiry_plausible`, which is the whole validator |
+| SDE_08 passport, SDE_05 driver's licence | a `ZZ` series is not issued, and the shape arm's value guard is the series |
+
+The split is the design showing through. Where a fake is invalid only in its
+*checksum*, the context-gated shape arm catches it — that arm exists precisely
+so an instrument failing its own checksum still gets redacted; see
+`docs/recognizers.md`, "An instrument that fails its checksum leaks whole".
+Where a fake is invalid in the *value guard the shape arm itself uses*, both
+arms reject it and it passes through as ordinary text.
+
+SDE_55 person names are absent from both tables because SDE_55 has no pattern
+detector at all. That is not evidence a fake name survives a second pass; only
+the model arm could answer it, and it is not asked here.
 
 Not fixed, and deliberately not: excluding these values from detection would
 mean the recognizers stop catching a *real* SSN that happens to be mistyped
@@ -177,7 +193,8 @@ into area 666, and would put a hard-coded list of the library's own fake values
 into the detection path. Two consequences to plan for:
 
 1. **Do not re-redact an already-redacted file** expecting zero findings. The
-   count is not a health check on a second pass.
+   count is not a health check on a second pass — and because the split above
+   is uneven, it is not even a *consistent* over-count.
 2. **A surrogate is not a marker.** If you need "this cell was redacted" to be
    machine-detectable, use `hash` or `encrypt` — their prefixes say so
    unambiguously — or keep the findings report.

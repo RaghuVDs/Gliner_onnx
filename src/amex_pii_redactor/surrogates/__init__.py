@@ -19,13 +19,16 @@ and essentially always in a document with twenty. A surrogate is therefore a
 different fakes came from two different people, only that the same fake came
 from the same input. Use `hash` or `encrypt` when distinctness matters.
 
-**Surrogates are re-detected.** The fakes are deliberately invalid, and the
-recognizers now carry context-gated *shape* arms beside their checksum arms
-precisely so that an instrument failing its own checksum still gets redacted.
-A `666-14-2837` written into a file by this module is caught by
-`SsnShapeRecognizer` if that file is redacted a second time. That is the shape
-arms working as designed, not a defect here; `docs/redaction-types.md` records
-which pools are affected.
+**Some surrogates are re-detected, and which ones is not arbitrary.** Measured
+per pool on the pattern path: SDE_01, SDE_03, SDE_11, SDE_45, SDE_57, SDE_80
+and SDE_82 come back flagged on every entry, and SDE_05, SDE_08, SDE_35 and
+SDE_81 never do. The split is the design showing through — where a fake is
+invalid only in its *checksum*, the context-gated shape arm catches it, because
+that arm exists so an instrument failing its own checksum still gets redacted;
+where a fake is invalid in the value guard the shape arm itself uses (EIN
+campus prefix 07, expiry month 13, a `ZZ` document series), both arms reject
+it. Neither half is a defect here. `docs/redaction-types.md` has the table and
+`test_which_surrogate_pools_survive_a_second_redaction_pass` pins it.
 """
 from __future__ import annotations
 

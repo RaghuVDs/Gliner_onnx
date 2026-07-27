@@ -287,6 +287,81 @@ def test_a_span_clipped_at_a_unit_boundary_hashes_differently(tmp_path):
     assert surrogate(KEY, "SDE_11", clipped) == surrogate(KEY, "SDE_11", clipped)
 
 
+# ------------------------------------------------- the re-detection wrinkle
+
+
+#: A carrier sentence per element, giving the context word each recognizer
+#: needs. Measured, not assumed: which pools survive a second redaction pass is
+#: a property of *how* each fake is invalid, and it splits cleanly in two.
+CARRIERS = {
+    "SDE_01": "Amex account number {v} on file.",
+    "SDE_03": "Payment card number {v} was used.",
+    "SDE_05": "Driver's license {v} shown.",
+    "SDE_08": "Passport number {v} presented.",
+    "SDE_11": "SSN {v} verified.",
+    "SDE_35": "Card expiration date {v}.",
+    "SDE_45": "Email {v} confirmed.",
+    "SDE_57": "IP address {v} logged.",
+    "SDE_80": "Mailing address {v}.",
+    "SDE_81": "Tax ID {v} on the W-9.",
+    "SDE_82": "Call the customer on {v} today.",
+}
+
+#: Pools every one of whose entries the pattern path re-flags. Their fakes are
+#: invalid only in a *checksum*, or have no checksum to fail, and the
+#: context-gated shape arms exist precisely to catch that.
+RE_DETECTED = {"SDE_01", "SDE_03", "SDE_11", "SDE_45", "SDE_57", "SDE_80", "SDE_82"}
+
+#: Pools no entry of which is re-flagged. Their fakes are invalid in the
+#: *value guard the shape arm itself uses* — EIN campus prefix 07, expiry month
+#: 13, a `ZZ` document series no issuer uses — so both arms reject them.
+INVISIBLE = {"SDE_05", "SDE_08", "SDE_35", "SDE_81"}
+
+
+@pytest.mark.parametrize("sde_id", sorted(CARRIERS))
+def test_which_surrogate_pools_survive_a_second_redaction_pass(sde_id):
+    """The wrinkle, measured per pool rather than asserted in general.
+
+    A surrogate that is invalid only in its checksum is exactly what the shape
+    arms were added to catch, so it comes back flagged. A surrogate whose
+    invalidity sits in the shape arm's own value guard is invisible to both
+    arms. Neither is a defect: excluding these values from detection would stop
+    the SSN shape arm catching a real SSN mistyped into area 666, and would put
+    a list of this library's fake values into the detection path.
+
+    Pinned per pool so that a curated value quietly moving from one half of the
+    table to the other is a failing test rather than a surprise in production.
+    """
+    carrier = CARRIERS[sde_id]
+    pool = POOLS[sde_id]
+    hits = 0
+    with Redactor(RedactorConfig.pattern_only()) as r:
+        for value in pool:
+            for f in r.analyze(carrier.format(v=value)):
+                if value in f.matched_text or f.matched_text in value:
+                    hits += 1
+                    break
+    if sde_id in RE_DETECTED:
+        assert hits == len(pool), f"{sde_id}: only {hits}/{len(pool)} re-detected"
+    else:
+        assert sde_id in INVISIBLE
+        assert hits == 0, f"{sde_id}: {hits}/{len(pool)} unexpectedly re-detected"
+
+
+def test_the_re_detection_split_covers_every_carrier():
+    assert RE_DETECTED | INVISIBLE == set(CARRIERS)
+    assert not (RE_DETECTED & INVISIBLE)
+
+
+def test_person_name_surrogates_say_nothing_about_the_pattern_path():
+    """SDE_55 has no pattern detector at all, so its absence from the tables
+    above is not evidence that a fake name survives a second pass — only the
+    model arm could answer that, and it is not asked here."""
+    with Redactor(RedactorConfig.pattern_only()) as r:
+        findings = r.analyze("Cardmember Alicia Moreno called in.")
+    assert not [f for f in findings if f.sde_id == "SDE_55"]
+
+
 def test_a_csv_file_redacts_through_every_mode(tmp_path):
     """The adapter path, where a mask that is not a `str` would surface."""
     path = tmp_path / "c.csv"
