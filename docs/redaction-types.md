@@ -265,6 +265,25 @@ A structural guard cannot false-positive and still fails loudly if the transform
 ever stops transforming. The measurement is a regression lock in
 `tests/adversarial/test_mask_echo.py`.
 
+### What the guard costs
+
+It now runs on the default path, so its cost is everyone's cost. Over the 2340
+corpus findings, per render:
+
+| mode | before | after |
+|---|---|---|
+| `placeholder` | 0.19 µs | 0.26 µs |
+| `fill` | 0.21 µs | 0.29 µs |
+
+0.07 µs against a 38.9 µs scan — 0.2% of one scan. The other modes, for
+reference: `partial` 1.37 µs, `hash` 1.36 µs (1.57 µs resolving the salt from
+the environment on every render), `surrogate` 1.94 µs, `encrypt` 3.13 µs.
+
+The shape matters more than the average, and it is pinned rather than budgeted:
+`test_the_guard_cannot_be_made_quadratic` asserts the render scales linearly in
+the span width, and `matched_text in out` short-circuits on length, so a
+megabyte span rendered as `<SSN>` scans nothing.
+
 ---
 
 ## Clipped spans

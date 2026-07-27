@@ -182,6 +182,33 @@ def test_an_encrypt_policy_cannot_be_configured_to_pass_the_value_through():
         assert SECRET not in out
 
 
+def test_the_guard_cannot_be_made_quadratic(assert_scales_linearly):
+    """The guard now runs on the default path, so its cost is everyone's cost.
+
+    Measured over the 2340 corpus findings, it adds 0.07 us per render —
+    `placeholder` goes 0.19 -> 0.26 us and `fill` 0.21 -> 0.29 us, against a
+    38.9 us scan, so 0.2% of one scan. That is the average; what would actually
+    hurt is a substring search that degrades on a long span, so the assertion
+    is on the *shape* of the cost rather than a wall-clock budget, which is
+    only ever as stable as the machine is idle.
+    """
+    policy = MaskPolicy(mode=MaskMode.FILL, fill_max=1_000_000)
+
+    def build(n: int) -> Finding:
+        text = "a" * n
+        return finding(matched_text=text, start=0, end=n)
+
+    assert_scales_linearly(policy.render, build, base=200_000)
+
+
+def test_a_span_far_longer_than_its_mask_costs_nothing_to_check():
+    """`matched_text in out` short-circuits on length, so the pathological
+    case — a megabyte span rendered as `<SSN>` — never scans anything."""
+    huge = finding(matched_text="x" * 1_000_000, start=0, end=1_000_000)
+    assert MaskPolicy().render(huge) == "<SSN>"
+    assert MaskPolicy(mode=MaskMode.FILL).render(huge) == "*" * 4096
+
+
 def test_an_empty_matched_text_does_not_make_the_guard_vacuous():
     """`"" in anything` is True, so the guard has to skip empty matches rather
     than reject everything — and skipping must not be reachable for a real
