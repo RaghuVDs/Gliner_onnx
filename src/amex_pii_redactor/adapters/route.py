@@ -298,6 +298,20 @@ def _dispatch(
                 f"that the conversion, and what it does to each column's type, "
                 f"is a decision you made."
             )
+        if output_path is not None:
+            # Refused rather than ignored. A frame has no serialization this
+            # library owns — csv, parquet and feather are all defensible and
+            # all lossy in different places — so writing one would be choosing
+            # a format on the caller's behalf. Ignoring the argument is worse
+            # still: the call returns cleanly, the report looks right, and no
+            # file appears where the pipeline's next step expects one.
+            raise UnsupportedInputError(
+                f"output_path={output_path!r} was given for a dataframe, which "
+                f"has no on-disk form this library picks for you: to_csv, "
+                f"to_parquet and to_feather lose different things. Take "
+                f"result.redacted_frame and write it yourself, so the format "
+                f"and its trade-offs are yours."
+            )
         return redact_frame(redactor, source, options=options)
     if kind is InputKind.BYTES:
         return _route_bytes(

@@ -229,3 +229,116 @@ def test_importing_the_package_pulls_in_no_optional_dependency():
         env={**os.environ, "PYTHONPATH": str(SRC.parents[0])},
     )
     assert out.stdout.strip() == "[]", out.stdout
+
+
+#: Refuses to import any optional module, so a bare install is simulated on a
+#: developer machine that has every extra installed. Without this the promise
+#: is only ever tested where it cannot fail.
+_BARE_INSTALL = """
+import sys
+
+class Blocker:
+    def find_module(self, name, path=None):
+        return self.find_spec(name, path)
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] in BLOCKED:
+            raise ImportError(f"{name} is not installed (simulated bare install)")
+        return None
+
+BLOCKED = %(blocked)r
+sys.meta_path.insert(0, Blocker())
+for name in list(sys.modules):
+    if name.split(".")[0] in BLOCKED:
+        del sys.modules[name]
+"""
+
+
+def _bare_install(body: str) -> str:
+    return (_BARE_INSTALL % {"blocked": sorted(OPTIONAL_MODULES)}) + body
+
+
+def _run_bare(body: str) -> str:
+    out = subprocess.run(
+        [sys.executable, "-c", _bare_install(body)],
+        capture_output=True,
+        text=True,
+        # Not check=True: the whole point is to report *what* the bare install
+        # printed to stderr when it failed, and CalledProcessError swallows it.
+        check=False,
+        env={**os.environ, "PYTHONPATH": str(SRC.parents[0])},
+    )
+    assert out.returncode == 0, out.stdout + out.stderr
+    return out.stdout
+
+
+def test_the_library_still_redacts_text_with_only_the_three_core_deps():
+    """The promise, exercised rather than inferred from an import.
+
+    Importing cleanly and *working* are different claims, and the second is
+    the one a bare install cares about. Every optional module is blocked at
+    the import system, so this fails on a machine that has them all — which is
+    every machine that has run the format suites once, and therefore the only
+    place the promise could quietly stop being true.
+    """
+    body = (
+        "from amex_pii_redactor import RedactorConfig\n"
+        "from amex_pii_redactor.engine import Redactor\n"
+        "with Redactor(RedactorConfig.pattern_only()) as r:\n"
+        "    print(r.redact('ssn 123-45-6789').redacted_text)\n"
+    )
+    assert _run_bare(body).strip() == "ssn <SSN>"
+
+
+def test_a_csv_file_still_redacts_with_only_the_three_core_deps():
+    """csv, tsv, json, jsonl, xml, html and text declare no extra, so the
+    adapter path has to work on a bare install too — and the adapter path is
+    where an optional import is most tempting to write."""
+    body = (
+        "import tempfile, pathlib, warnings\n"
+        "from amex_pii_redactor import RedactorConfig\n"
+        "from amex_pii_redactor.engine import Redactor\n"
+        "d = pathlib.Path(tempfile.mkdtemp())\n"
+        "(d / 'c.csv').write_text('name,ssn\\nSarah,123-45-6789\\n')\n"
+        "with Redactor(RedactorConfig.pattern_only()) as r:\n"
+        "    print(r.redact_file(d / 'c.csv').redacted_text.strip())\n"
+    )
+    assert _run_bare(body).strip().endswith("Sarah,<SSN>")
+
+
+def test_redact_any_routes_text_with_only_the_three_core_deps():
+    """The new front door imports the dataframe module for its frame check, so
+    it is exactly the kind of thing that drags pandas into a bare install."""
+    body = (
+        "from amex_pii_redactor import RedactorConfig, redact_any\n"
+        "from amex_pii_redactor.engine import Redactor\n"
+        "with Redactor(RedactorConfig.pattern_only()) as r:\n"
+        "    print(redact_any(r, 'ssn 123-45-6789').redacted_text)\n"
+    )
+    assert _run_bare(body).strip() == "ssn <SSN>"
+
+
+def test_a_dataframe_without_pandas_names_the_extra():
+    """And the failure an operator without the extra actually sees."""
+    body = (
+        "from amex_pii_redactor.adapters import registry\n"
+        "from amex_pii_redactor.adapters.options import RedactOptions\n"
+        "from amex_pii_redactor.errors import MissingExtraError\n"
+        "spec = registry.get('dataframe')\n"
+        "assert not spec.installed\n"
+        "try:\n"
+        "    spec.build(None, None, RedactOptions())\n"
+        "except MissingExtraError as exc:\n"
+        "    print('OK' if '[dataframe]' in str(exc) else str(exc))\n"
+    )
+    assert _run_bare(body).strip() == "OK"
+
+
+def test_the_bare_install_simulation_actually_blocks_something():
+    """A guard that cannot fail is not a guard."""
+    body = (
+        "try:\n"
+        "    import pandas\n"
+        "except ImportError as exc:\n"
+        "    print('blocked')\n"
+    )
+    assert _run_bare(body).strip() == "blocked"

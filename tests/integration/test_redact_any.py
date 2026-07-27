@@ -361,6 +361,21 @@ def test_bytes_can_be_written_to_a_path(redactor, tmp_path):
     assert SSN not in dst.read_text(encoding="utf-8")
 
 
+def test_an_output_path_for_a_dataframe_is_refused_not_ignored(redactor, tmp_path):
+    """Silently dropping it is the failure signature this module exists for.
+
+    The call would return cleanly, the report would look right, and no file
+    would appear where the pipeline's next step expects one. There is also no
+    format to pick — to_csv, to_parquet and to_feather lose different things.
+    """
+    pd = pytest.importorskip("pandas")
+    with pytest.raises(UnsupportedInputError, match="output_path"):
+        redact_any(
+            redactor, pd.DataFrame({"ssn": [SSN]}), output_path=tmp_path / "out.csv"
+        )
+    assert not (tmp_path / "out.csv").exists()
+
+
 def test_the_zero_findings_warning_still_fires_through_the_front_door(redactor):
     with pytest.warns(UserWarning, match="no findings at all"):
         redact_any(redactor, "nothing sensitive here at all")
