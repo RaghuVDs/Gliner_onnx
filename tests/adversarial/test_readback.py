@@ -112,6 +112,68 @@ def test_a_space_spelled_name_is_reached_here_and_only_here():
     assert [f.matched_text for f in got] == ["h i g h s m i t h"]
 
 
+# ------------------------------------------- the separators nobody says aloud
+
+
+@pytest.mark.parametrize(
+    ("value", "spoken", "sde"),
+    [
+        # the hyphens of an SSN are how it is printed, not part of it
+        ("000-12-3401", "zero zero zero one two three four zero one", "SDE_11"),
+        # saying them is still a readback -- both readings stay live
+        ("000-12-3401", "zero zero zero dash one two dash three four zero one",
+         "SDE_11"),
+        ("000-12-3401", "zero zero zero dash one two three four zero one", "SDE_11"),
+        # a space groups a card number the same way a hyphen groups an SSN
+        ("3782 822463 10005",
+         "three seven eight two eight two two four six three one zero zero zero five",
+         "SDE_01"),
+        # and it is what separates the two words of a name
+        ("Eleanor Vance", "e l e a n o r v a n c e", "SDE_64"),
+    ],
+)
+def test_a_grouping_separator_need_not_be_read_aloud(value, spoken, sde):
+    text = f"on file {value}. It reads {spoken}."
+    assert [f.matched_text for f in read(text, value, sde)] == [spoken], text
+
+
+@pytest.mark.parametrize(
+    ("value", "spoken", "sde"),
+    [
+        # a dot means something inside an email and an IP; it is not formatting
+        ("abc.def", "a b c d e f", "SDE_09"),
+        # nor is any character of a credential the speaker is expected to say
+        ("abc_def", "a b c d e f", "SDE_09"),
+        ("abc@def", "a b c d e f", "SDE_09"),
+        ("abc/def", "a b c d e f", "SDE_09"),
+        ("abc:def", "a b c d e f", "SDE_09"),
+        # the elision is interior only, so a value still starts and ends where
+        # it says it does
+        ("-4471902", "four four seven one nine zero two", "SDE_02"),
+        ("4471902-", "four four seven one nine zero two", "SDE_02"),
+    ],
+)
+def test_only_an_interior_grouping_separator_may_be_elided(value, spoken, sde):
+    """Everything else has to be spoken, or the readback is not the value.
+
+    Eliding `@` would let `a b c d e f` claim `abc@def` -- a reconstruction
+    missing a character of the credential it claims to reconstruct.
+    """
+    text = f'passcode "{value}" set. It reads {spoken}.'
+    assert read(text, value, sde) == [], text
+
+
+def test_eliding_a_hyphen_does_not_reopen_digit_regrouping():
+    """The elision is on the target, so the spoken rule still does its work.
+
+    `000 12 34 01` reconstructs `000-12-3401` character for character once the
+    hyphens are elidable -- and is still refused, because every one of those
+    tokens is a run of digits sitting there as digits.
+    """
+    assert read("ssn 000-12-3401 then 000 12 34 01 in the ledger",
+                "000-12-3401", "SDE_11") == []
+
+
 # ------------------------------------------------------------------ decoys
 
 

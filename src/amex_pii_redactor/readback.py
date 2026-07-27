@@ -31,7 +31,11 @@ because none of them is a threshold anybody has to tune:
 * **The whole value or nothing.** A readback that stops halfway matches nothing,
   because the alignment only succeeds having consumed every character. There is
   no partial credit and therefore no way to redact a prefix of some prose that
-  happened to start well.
+  happened to start well. The one relaxation is that an *interior grouping
+  separator* need not be said aloud — nobody reads the hyphens of an SSN out —
+  and it is bounded to two characters and to positions inside the value, so a
+  readback still starts and ends exactly where the value does. See
+  :data:`_GROUPING_SEPARATORS`.
 * **Somebody has to have said something.** At least one character must come
   from a spoken token — a single letter, a digit word, a symbol name — and not
   from a run of digits sitting there as digits. Without that rule the pass also
@@ -45,6 +49,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from typing import NamedTuple
 
 from .propagate import MIN_PROPAGATION_LENGTH, _identity_bearing, is_distinctive
 from .recognizers.base import NO_AMBIENT, AmbientContext
@@ -112,6 +117,29 @@ _CASE_WORDS = frozenset(
      "small", "big"}
 )
 
+#: Characters of the *value* a readback is allowed not to say out loud.
+#:
+#: `My Social Security is 000-12-3401` is read back `triple zero, twelve,
+#: thirty-four, zero one` -- nobody says the hyphens, because they are how the
+#: number is printed and not part of it. Without this the alignment demands a
+#: `dash` that was never spoken and the whole readback is refused.
+#:
+#: Two characters only, and they are the two that *group* an identifier: the
+#: hyphen of an SSN or a card number and the space of `3782 822463 10005`. A
+#: dot, a slash and a colon are deliberately excluded -- they carry meaning
+#: inside an email, an IP and a MAC address rather than formatting a group, and
+#: nothing in scope needs them elided. `@`, `_`, `#` and the rest are characters
+#: of a credential that a speaker does say, and eliding one would let a readback
+#: skip a character of the value it claims to reconstruct.
+#:
+#: This is the mirror of the rule :mod:`~.normalize.dictation` is bound by.
+#: There, every rule removes or shortens a separator and none invents a
+#: character. Here the elision is on the *target* rather than the source, which
+#: is the safer side of the same trade: the value is fixed and already
+#: confirmed, so relaxing it cannot glue two pieces of prose together -- it can
+#: only excuse a speaker from reading punctuation aloud.
+_GROUPING_SEPARATORS = frozenset("- ")
+
 #: A token is a run of letters or digits. Everything between tokens is
 #: punctuation and space -- the commas of `T, r, zero` -- and is skipped
 #: wholesale, which is why no rule here has to enumerate a separator.
@@ -146,6 +174,69 @@ _TOKEN_BUDGET = 4
 #: restatement of something already masked — never the sole cover for a value.
 #: The realistic documents above use under 1 % of it.
 _STEP_BUDGET = 1_000_000
+
+
+class _Target(NamedTuple):
+    """A confirmed value, prepared once for every alignment against it.
+
+    ``elidable`` and ``reach`` are functions of the value alone, and a value is
+    tried from every opener position in the document — hundreds of them on a
+    long transcript. Recomputing them per candidate is the same mistake
+    :func:`_readings` documents avoiding.
+    """
+
+    #: The value, lowercased. Readings are matched against this.
+    text: str
+    #: Positions in ``text`` a readback need not say aloud — see
+    #: :data:`_GROUPING_SEPARATORS`.
+    elidable: frozenset[int]
+    #: Tokens past the opener this value may reach, from :data:`_TOKEN_BUDGET`.
+    reach: int
+
+
+def _target(value: str) -> _Target:
+    return _Target(value.lower(), _elidable_positions(value), _reach(value))
+
+
+def _reach(value: str) -> int:
+    return _TOKEN_BUDGET * len(value) + len(_CASE_WORDS)
+
+
+def _elidable_positions(value: str) -> frozenset[int]:
+    """Interior grouping separators of ``value``, by index.
+
+    **Interior** is the whole of the restriction, and it is what keeps the rest
+    of the pass unchanged. The first and last characters of a value are never
+    elidable, so a readback still has to start and end exactly where the value
+    does — which is what :func:`_openers` keys on, and what stops a value like
+    `-4471` being claimed by a bare `four four seven one`.
+    """
+    letters = [i for i, ch in enumerate(value) if ch.isalnum()]
+    if len(letters) < 2:
+        return frozenset()
+    return frozenset(
+        i
+        for i in range(letters[0] + 1, letters[-1])
+        if value[i] in _GROUPING_SEPARATORS
+    )
+
+
+def _consume(target: _Target, vi: int, produced: str) -> int | None:
+    """Index past ``produced`` in ``target.text`` from ``vi``, or ``None``.
+
+    A character of the value is matched literally wherever it can be; an
+    elidable one is stepped over only when the reading does not say it. The
+    preference cannot lose an alignment: eliding a separator and matching it
+    literally both advance exactly one position, so the two paths differ only
+    when the literal match is impossible.
+    """
+    for ch in produced:
+        while vi < len(target.text) and target.text[vi] != ch and vi in target.elidable:
+            vi += 1
+        if vi >= len(target.text) or target.text[vi] != ch:
+            return None
+        vi += 1
+    return vi
 
 
 def readback(
@@ -184,10 +275,11 @@ def readback(
     for value, source in sorted(
         values.items(), key=lambda kv: len(kv[0]), reverse=True
     ):
+        target = _target(value)
         for start_token in openers.get(value[0].lower(), ()):
             if budget[0] <= 0:
                 break
-            end_token = _align(text, tokens, readings, start_token, value, budget)
+            end_token = _align(text, tokens, readings, start_token, target, budget)
             if end_token is None:
                 continue
             start = tokens[_with_case_words(text, readings, tokens, start_token)][1]
@@ -246,10 +338,10 @@ def _align(
     tokens: Sequence[tuple[str, int, int]],
     readings: Sequence[Reading],
     start_token: int,
-    value: str,
+    target: _Target,
     budget: list[int],
 ) -> int | None:
-    """Index just past the last token that reads ``value``, or ``None``.
+    """Index just past the last token that reads ``target``, or ``None``.
 
     A memoized search over ``(token, character, spoken)`` rather than a greedy
     scan, because the readings genuinely overlap: `oh` is a zero and it is also
@@ -263,13 +355,11 @@ def _align(
     and only some of those ways involve anybody having said a character out
     loud.
     """
-    target = value.lower()
-    reach = start_token + _TOKEN_BUDGET * len(value) + len(_CASE_WORDS)
-    limit = min(len(tokens), reach)
+    limit = min(len(tokens), start_token + target.reach)
     failed: set[tuple[int, int, bool]] = set()
 
     def walk(ti: int, vi: int, spoken: bool) -> int | None:
-        if vi == len(target):
+        if vi == len(target.text):
             return ti if spoken else None
         budget[0] -= 1
         if budget[0] <= 0 or ti >= limit or (ti, vi, spoken) in failed:
@@ -280,9 +370,10 @@ def _align(
                 failed.add((ti, vi, spoken))
                 return None
         for produced, width, said in readings[ti]:
-            if not target.startswith(produced, vi):
+            nvi = _consume(target, vi, produced)
+            if nvi is None:
                 continue
-            hit = walk(ti + width, vi + len(produced), spoken or said)
+            hit = walk(ti + width, nvi, spoken or said)
             if hit is not None:
                 return hit
         failed.add((ti, vi, spoken))
