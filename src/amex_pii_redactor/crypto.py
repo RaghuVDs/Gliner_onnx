@@ -175,8 +175,12 @@ def decrypt(key: bytes, token: str) -> str:
         blob = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
     except (binascii.Error, ValueError) as exc:
         raise ConfigError(f"encrypted token is not valid base64url: {exc}") from exc
+    # Built outside the try on purpose: a missing extra raises MissingExtraError
+    # from here, and swallowing that into "did not authenticate" would send an
+    # operator hunting for the wrong key when the answer is a pip install.
+    cipher = _cipher(key)
     try:
-        plain = _cipher(key).decrypt(blob, None)
+        plain = cipher.decrypt(blob, None)
     except Exception as exc:  # InvalidTag, and anything the backend raises
         raise ConfigError(
             "encrypted token did not authenticate under this key: either the key "

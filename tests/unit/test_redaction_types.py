@@ -731,6 +731,24 @@ def test_encrypt_without_the_extra_names_the_exact_pip_command():
     assert "encrypt" in message
 
 
+def test_decrypt_without_the_extra_says_pip_install_not_wrong_key():
+    """`decrypt` wraps the backend's failure into "did not authenticate", and a
+    missing extra raised from the same call would have been swallowed into it —
+    sending an operator hunting for the wrong key when the answer is an
+    install. The cipher is therefore built outside that `try`."""
+    body = (
+        "from amex_pii_redactor.crypto import decrypt\n"
+        "from amex_pii_redactor.errors import MissingExtraError\n"
+        "try:\n"
+        "    decrypt(b'k', 'enc:AAAA')\n"
+        "except MissingExtraError as exc:\n"
+        "    print('OK' if '[crypto]' in str(exc) else str(exc))\n"
+        "except Exception as exc:\n"
+        "    print(type(exc).__name__, exc)\n"
+    )
+    assert _run_without_cryptography(body).strip() == "OK"
+
+
 def test_the_crypto_blocker_actually_blocks():
     """A guard that cannot fail is not a guard."""
     body = (
