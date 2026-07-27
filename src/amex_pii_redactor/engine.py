@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # typing.Self needs 3.11+; annotations are lazy (PEP 563)
     from typing import Self
@@ -18,7 +18,7 @@ from .catalog.registry import SDE_REGISTRY
 from .config import RedactorConfig
 from .cores import CoreBudget
 from .errors import ConfigError
-from .masking import build_redacted
+from .masking import MaskPolicy, build_redacted
 from .normalize import NormalizedText, deobfuscate, dictate, normalize
 from .propagate import propagate as propagate_values
 from .propagate import restated as restated_values
@@ -198,16 +198,50 @@ class Redactor:
         return resolve_overlaps(found + extra) if extra else found
 
     def redact(
-        self, text: str, *, ambient: AmbientContext | None = None
+        self,
+        text: str,
+        *,
+        ambient: AmbientContext | None = None,
+        mask: MaskPolicy | str | None = None,
     ) -> RedactionResult:
-        """Redact ``text``, replacing every finding with its mask token."""
+        """Redact ``text``, replacing every finding with its mask token.
+
+        ``mask`` renders *this call* — a :class:`MaskPolicy`, a mode name
+        (``"fill"``), or a ``"module:qualname"`` callable. It beats
+        ``config.mask``, because a policy named at the call site is more
+        specific than one named when the Redactor was built. ``None`` uses the
+        config policy, so every call written before this parameter existed
+        renders byte for byte as it did.
+
+        Detection is untouched: ``analyze`` runs first and the result cache is
+        keyed on the config, not on how the answer will be drawn. Two calls
+        with two masks over the same text therefore share one scan.
+        """
         findings = self.analyze(text, ambient=ambient)
-        redacted = build_redacted(text, findings, self.config.mask_policy)
+        redacted = build_redacted(text, findings, self._mask_policy(mask))
         return RedactionResult(
             redacted_text=redacted,
             findings=tuple(findings),
             original_length=len(text),
         )
+
+    def _mask_policy(self, mask: MaskPolicy | str | None) -> MaskPolicy:
+        """Resolve a per-call ``mask`` against the config's.
+
+        The ``None`` and ``MaskPolicy`` cases are answered here so the default
+        path costs one identity test: ``adapters.route`` pulls in the adapter
+        registry, and importing it to render a placeholder would make every
+        text redaction pay for the file machinery.
+        """
+        if mask is None:
+            return self.config.mask_policy
+        if isinstance(mask, MaskPolicy):
+            return mask
+        from .adapters.route import build_mask_policy
+
+        resolved = build_mask_policy(mask)
+        assert resolved is not None  # only mask=None returns None
+        return resolved
 
     # ------------------------------------------------------------- batch
 
@@ -296,6 +330,8 @@ class Redactor:
         output_path: str | Path | None = None,
         options: RedactOptions | None = None,
         media_type: str | None = None,
+        mask: MaskPolicy | str | None = None,
+        **mask_params: Any,
     ) -> FileRedactionResult:
         """Redact a path, bytes, a stream, a dataframe or text — the way in.
 
@@ -303,6 +339,10 @@ class Redactor:
         to the machinery above, refusing rather than guessing where the two
         readings of a `str` are both plausible; ``kind=`` is the override in
         either direction. See :mod:`adapters.route`.
+
+        ``mask`` and its mode-specific keywords render this call and beat
+        ``config.mask``; see :func:`adapters.route.redact_any`, which this
+        forwards to unchanged.
         """
         from .adapters.options import RedactOptions as _Options
         from .adapters.route import redact_any as _redact_any
@@ -315,6 +355,8 @@ class Redactor:
             output_path=output_path,
             options=options or _Options(),
             media_type=media_type,
+            mask=mask,
+            **mask_params,
         )
 
     # ------------------------------------------------------------- internals

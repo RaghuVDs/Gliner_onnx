@@ -4,12 +4,15 @@ The recommended way in is :func:`redact_any`, which takes a path, raw bytes, a
 file-like object, a pandas ``DataFrame`` or plain text and routes it to the
 right machinery::
 
-    from amex_pii_redactor import Redactor, redact_any
+    from amex_pii_redactor import redact_any
 
-    with Redactor() as r:
-        print(redact_any(r, "customers.csv").report.summary())
-        print(redact_any(r, "call John, SSN 123-45-6789").redacted_text)
-        print(redact_any(r, dataframe).redacted_frame)
+    print(redact_any("customers.csv").report.summary())
+    print(redact_any("call John, SSN 123-45-6789").redacted_text)
+    print(redact_any(dataframe, mask="fill").redacted_frame)
+
+``redactor=`` is optional — omitted, a cached default is used, and
+:func:`close_default_redactor` releases it. ``mask=`` picks the redaction style
+for one call. Both are documented on :func:`redact_any`.
 
 It refuses rather than guesses where a `str` could be either a filename or the
 text itself; ``kind="text"`` and ``kind="path"`` settle it explicitly.
@@ -43,6 +46,8 @@ _LAZY = {
     "RedactOptions": "amex_pii_redactor.adapters.options",
     "ReportOptions": "amex_pii_redactor.adapters.options",
     "TypedWriteBack": "amex_pii_redactor.adapters.dataframe",
+    "close_default_redactor": "amex_pii_redactor.adapters.route",
+    "default_redactor": "amex_pii_redactor.adapters.route",
     "redact_any": "amex_pii_redactor.adapters.route",
     "redact_dataframe": "amex_pii_redactor.adapters.redact",
 }
@@ -78,6 +83,8 @@ __all__ = [
     "UnsupportedInputError",
     "__version__",
     "all_sdes",
+    "close_default_redactor",
+    "default_redactor",
     "detectable_sdes",
     "get_sde",
     "redact_any",

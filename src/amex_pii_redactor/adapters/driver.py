@@ -138,7 +138,14 @@ def drive(
 ) -> FileRedactionResult:
     """Run ``adapter`` to completion against ``redactor``."""
     builder = ReportBuilder(options.report)
-    policy = redactor.config.mask_policy
+    # The per-call policy beats the Redactor's. A caller who named a mask on
+    # this call has said something more specific than whoever built the config,
+    # and the alternative — config wins — is the failure this library keeps
+    # refusing: the run completes, the report is right, and the document is
+    # rendered the way somebody else chose. `None` is the whole
+    # backwards-compatibility story: no per-call policy, config policy exactly
+    # as before.
+    policy = options.mask if options.mask is not None else redactor.config.mask_policy
     absolute: list[Finding] = []
     document_findings = True
 
