@@ -1174,6 +1174,63 @@ def spoken_identifier_docs() -> list[dict]:
     return [doc_from(t, (v, sde)) for sde, v, t in _SPOKEN_IDENTIFIERS]
 
 
+# ------------------------------------------------ dictated readbacks (zero RNG)
+#
+# A value masked and then read back in words, which is the third restatement
+# form and the only one no corpus document contained. Until now the evidence for
+# `readback.py` lived entirely in `tests/adversarial/`, which meant a regression
+# in it could not move a single corpus number -- the pass was invisible to every
+# gate that runs over these files.
+#
+# **Both spans are gold**, the printed value and the spoken one, because both
+# have to be redacted. That is what makes these documents measure the pass: lose
+# the readback and `corpus_coverage` loses recall; claim one character too many
+# and it loses precision.
+#
+# Fixed strings paired with fixed values, so this factory draws **no** random
+# numbers and every corpus written after `corpus_coverage` is byte-identical.
+
+_READBACKS: list[tuple[str, str, str, str]] = [
+    # The transcript defect: multipliers and multi-digit number words, and
+    # hyphens the speaker never says.
+    ("SDE_11", "000-12-3401", "triple zero, twelve, thirty-four, zero one",
+     "My Social Security is {v}. So, {v}."),
+    # The other one: a multiplier over a two-word symbol name, and a month read
+    # as its own letters.
+    ("SDE_09", "Pa$$w0rd_May2026!",
+     "capital P, lowercase a, double dollar sign, w, zero, r, d, underscore, "
+     "May, 2026, exclamation mark",
+     'The temporary password is "{v}". That\'s {v}.'),
+    # The same credential the coverage corpus already carries, dictated in the
+    # words that actually name its characters.
+    ("SDE_09", "P@ssw0rd_May2026!",
+     "capital P, at sign, double s, w, zero, r, d, underscore, May, 2026, "
+     "exclamation mark",
+     'Replacement passcode is "{v}" -- that is {v}, all one string.'),
+    # A card number in groups, which is how one is read back over the phone.
+    ("SDE_01", "3787-000000-00010",
+     "three seven eight seven, triple zero, triple zero, double zero, oh one "
+     "zero",
+     "The card number is {v}. Let me repeat that: {v}."),
+    # A routing number in tens and teens.
+    ("SDE_02", "021000022",
+     "zero, twenty-one, triple zero, zero, double two",
+     "Routing number {v} for the wire, read back as {v}."),
+    # A name spelled with spaces, reached only because the value's own space
+    # need not be spoken.
+    ("SDE_64", "Highsmith", "h i g h s m i t h",
+     "Her maiden name was {v}. She spells it {v}."),
+]
+
+
+def readback_docs() -> list[dict]:
+    """Gold value + gold readback, for the pass no corpus measured."""
+    return [
+        doc_from(template, (value, sde), (spoken, sde))
+        for sde, value, spoken, template in _READBACKS
+    ]
+
+
 # ------------------------------------------------------- tabular / key-value
 
 _ACCT_KEYS = ["account_number", "accountNumber", "ACCOUNT-NUMBER", "acct.no",
@@ -1876,7 +1933,7 @@ def main() -> None:
     # byte-identically.
     _write("corpus_coverage.jsonl",
            coverage_docs() + mixed_docs() + spoken_credential_docs()
-           + spoken_identifier_docs())
+           + spoken_identifier_docs() + readback_docs())
     _write("corpus_tabular.jsonl", tabular_docs())
     # One generated set, split two ways. `real_negative_docs` draws exactly the
     # random numbers it always drew and in the same order, so everything

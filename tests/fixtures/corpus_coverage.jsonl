@@ -684,3 +684,9 @@
 {"text": "Record locator is... uh... hold on... let me get my paperwork... it's XR7QP2.", "entities": [{"sde_id": "SDE_83", "start": 70, "end": 76}]}
 {"text": "Merchant id is... um... hold on... one moment... it's MID-4471902 on the receipt.", "entities": [{"sde_id": "SDE_84", "start": 54, "end": 65}]}
 {"text": "Session id is... hold on... one second... let me see... it's a4f9c2e8b7d10356 in the log.", "entities": [{"sde_id": "SDE_23", "start": 61, "end": 77}]}
+{"text": "My Social Security is 000-12-3401. So, triple zero, twelve, thirty-four, zero one.", "entities": [{"sde_id": "SDE_11", "start": 22, "end": 33}, {"sde_id": "SDE_11", "start": 39, "end": 81}]}
+{"text": "The temporary password is \"Pa$$w0rd_May2026!\". That's capital P, lowercase a, double dollar sign, w, zero, r, d, underscore, May, 2026, exclamation mark.", "entities": [{"sde_id": "SDE_09", "start": 27, "end": 44}, {"sde_id": "SDE_09", "start": 54, "end": 152}]}
+{"text": "Replacement passcode is \"P@ssw0rd_May2026!\" -- that is capital P, at sign, double s, w, zero, r, d, underscore, May, 2026, exclamation mark, all one string.", "entities": [{"sde_id": "SDE_09", "start": 25, "end": 42}, {"sde_id": "SDE_09", "start": 55, "end": 139}]}
+{"text": "The card number is 3787-000000-00010. Let me repeat that: three seven eight seven, triple zero, triple zero, double zero, oh one zero.", "entities": [{"sde_id": "SDE_01", "start": 19, "end": 36}, {"sde_id": "SDE_01", "start": 58, "end": 133}]}
+{"text": "Routing number 021000022 for the wire, read back as zero, twenty-one, triple zero, zero, double two.", "entities": [{"sde_id": "SDE_02", "start": 15, "end": 24}, {"sde_id": "SDE_02", "start": 52, "end": 99}]}
+{"text": "Her maiden name was Highsmith. She spells it h i g h s m i t h.", "entities": [{"sde_id": "SDE_64", "start": 20, "end": 29}, {"sde_id": "SDE_64", "start": 45, "end": 62}]}
