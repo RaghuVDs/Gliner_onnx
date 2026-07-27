@@ -31,6 +31,39 @@ AGGRESSIVE_MAP: dict[str, str] = {"B": "8", "S": "5", "G": "6", "Z": "2", "q": "
 # the transcript form "456!12..7890").
 SEPARATOR_CHARS: frozenset[str] = frozenset(" \t.-_/\\!")
 
+# The same list plus a pipe and a tilde -- "it can be any special char" was the
+# user's phrasing, and `3782 | 822463 | 10005` and `3782~822463~10005` reached
+# the recognizers as three unrelated numbers.
+#
+# **This set is legal only inside a checksum-gated arm**, and that is not
+# stylistic. A wider separator class buys recall by letting a candidate reach
+# further, which is the same thing as letting it reach into the *next* number;
+# Luhn is what rejects a wrong join, and where there is no checksum a wrong
+# join is a false positive with nothing behind it. So no context-only shape arm
+# gets this, and `canonicalize_digits` keeps it behind an explicit `wide=`
+# rather than folding it into the default table -- a recognizer has to ask.
+#
+# **The comma is deliberately absent, and it was tried.** `3782, 822463, 10005`
+# was reported alongside the other three and it is the one that cannot be made
+# safe, because in the data where it appears most it is not a separator at all
+# -- it is the field delimiter. Admitting it cost `corpus_tabular.jsonl` eight
+# true positives and eight false positives in one measurement:
+#
+#     4063222519459677,584      a 16-digit PAN joined to the next CSV column,
+#                               19 digits, valid Visa length, passes Luhn --
+#                               and it *wins* the overlap on span length, so
+#                               the correct 16-digit finding is deleted
+#     533-7126,267-97-4646      the tail of a phone number joined across the
+#                               delimiter to an SSN, reported as SDE_03
+#     -40-3012                  what was left of that SSN afterwards
+#
+# exact P 0.994 -> 0.978, R 0.705 -> 0.693. The checksum is not enough: about
+# one arbitrary sixteen-digit run in forty-six satisfies a real BIN, a real
+# length and Luhn together, and a column boundary produces far more than
+# forty-six candidates in a file. Every other widening here left all ten
+# corpora unchanged; this one did not, so it is not shipped.
+WIDE_SEPARATOR_CHARS: frozenset[str] = SEPARATOR_CHARS | frozenset("|~")
+
 # --- regex fragments (spliced into recognizer patterns) --------------------
 DIGIT_CONS = "0-9OoIl"  # char-class BODY (no brackets)
 DIGIT_AGGR = "0-9OoIlBSGZq"  # char-class BODY (no brackets)
@@ -40,19 +73,43 @@ SEP = r"[ \t.\-_/\\!]"  # exactly one separator char
 SEP_RUN = r"[ \t.\-_/\\!]{0,3}"  # BOUNDED optional run (0..3) between digit groups
 SEP_REQ = r"[ \t.\-_/\\!]{1,3}"  # BOUNDED required run (1..3) — where a separator must exist
 
+#: The wide run: `WIDE_SEPARATOR_CHARS`, and **four** rather than three.
+#: `3782 -- 822463 -- 10005` joins with space-hyphen-hyphen-space, which is four
+#: characters, so the bound is what that form needs and not the class.
+#: Checksum-gated arms only — see `WIDE_SEPARATOR_CHARS`.
+#:
+#: Still bounded, and the class is still disjoint from every digit class, so
+#: there is no string the engine can split two ways and nothing to backtrack
+#: through. `test_separator_widening.py` asserts that as a scaling property
+#: rather than as a claim about the regex.
+SEP_RUN_WIDE = r"[ \t.\-_/\\!|~]{0,4}"
+
 # Separator deletion and lookalike mapping fold into ONE table because the two
 # key sets are disjoint: no separator is a lookalike and no lookalike is a
 # separator. str.translate then does the whole canonicalization in C, on the
 # hot path of every checksum-gated recognizer.
 _DROP_SEPARATORS: dict[int, str | None] = dict.fromkeys(map(ord, SEPARATOR_CHARS))
+_DROP_WIDE: dict[int, str | None] = dict.fromkeys(map(ord, WIDE_SEPARATOR_CHARS))
 
 
-def _table(lookalikes: dict[str, str]) -> dict[int, str | None]:
-    return {**_DROP_SEPARATORS, **{ord(k): v for k, v in lookalikes.items()}}
+def _table(lookalikes: dict[str, str], *, wide: bool = False) -> dict[int, str | None]:
+    return {
+        **(_DROP_WIDE if wide else _DROP_SEPARATORS),
+        **{ord(k): v for k, v in lookalikes.items()},
+    }
 
 
-_CONS_TT = _table(CONSERVATIVE_MAP)
-_AGGR_TT = _table({**CONSERVATIVE_MAP, **AGGRESSIVE_MAP})
+_AGGRESSIVE_ALL = {**CONSERVATIVE_MAP, **AGGRESSIVE_MAP}
+#: Four tables rather than a branch per character: the choice is made once per
+#: candidate, and `str.translate` then does the whole canonicalization in C.
+_TABLES: dict[tuple[bool, bool], dict[int, str | None]] = {
+    (False, False): _table(CONSERVATIVE_MAP),
+    (True, False): _table(_AGGRESSIVE_ALL),
+    (False, True): _table(CONSERVATIVE_MAP, wide=True),
+    (True, True): _table(_AGGRESSIVE_ALL, wide=True),
+}
+_CONS_TT = _TABLES[(False, False)]
+_AGGR_TT = _TABLES[(True, False)]
 
 
 def digit_class(aggressive: bool) -> str:
@@ -144,13 +201,21 @@ def tail_lookalike(aggressive: bool, *, guard: str = "") -> str:
     return rf"(?<=[{digit_class_body(aggressive)}])[{lookalike_class_body(aggressive)}](?![A-Za-z0-9{guard}])"
 
 
-def canonicalize_digits(s: str, *, aggressive: bool = False) -> str | None:
+def canonicalize_digits(
+    s: str, *, aggressive: bool = False, wide: bool = False
+) -> str | None:
     """Strip tolerated separators and map OCR lookalikes to digits.
 
     Returns the all-digit string, or ``None`` if any non-separator character
     survives that is not a digit after mapping. This is the precision floor:
     the pattern casts a wide net, and this plus a downstream checksum /
     length / structural gate is what makes the result strict.
+
+    ``wide`` additionally drops ``, | ~``. It is the canonicalizer half of
+    ``SEP_RUN_WIDE`` and carries the same restriction: **checksum-gated arms
+    only**. Passing it where no pattern admits those characters is a no-op, so
+    a recognizer that scans both a strict and a wide pattern can use one
+    validator for both.
     """
-    digits = s.translate(_AGGR_TT if aggressive else _CONS_TT)
+    digits = s.translate(_TABLES[(aggressive, wide)])
     return digits if digits.isdigit() else None

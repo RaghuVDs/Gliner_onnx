@@ -7,6 +7,7 @@ import re
 from ..base import DICTATION_VIEW, STD_VIEW, PatternDef, PatternRecognizer
 from ..charset import (
     SEP_RUN,
+    SEP_RUN_WIDE,
     canonicalize_digits,
     digit_class,
     digit_class_body,
@@ -18,6 +19,7 @@ from ..validators import (
     amex_pan_shape,
     expiry_plausible,
     is_amex_pan,
+    is_amount_list,
     is_other_network_pan,
     luhn,
     other_network_pan_shape,
@@ -32,7 +34,9 @@ from ..validators import (
 _PAN_HEAD_LOOKALIKES = lookalikes_of("23456", aggressive=True)
 
 
-def _pan_candidate(aggressive: bool, *, tolerant_edges: bool = False) -> str:
+def _pan_candidate(
+    aggressive: bool, *, tolerant_edges: bool = False, wide_separators: bool = False
+) -> str:
     """13-19 digits with OCR/separator tolerance.
 
     The lookbehind/lookahead widen to the full (possibly aggressive) digit
@@ -46,12 +50,18 @@ def _pan_candidate(aggressive: bool, *, tolerant_edges: bool = False) -> str:
     That is what keeps the second pass nearly free on clean text: on a document
     with no OCR damage it yields nothing, and the per-candidate Luhn check the
     strict pass already paid is not paid again.
+
+    ``wide_separators`` swaps ``SEP_RUN`` for ``SEP_RUN_WIDE`` — a comma, pipe
+    or tilde between groups, and a run of four rather than three. Legal here
+    and nowhere else in this module because Luhn plus the IIN table is what
+    rejects a wrong join; the context-only shape arms keep ``SEP_RUN``.
     """
     d, b = digit_class(aggressive), digit_class_body(aggressive)
     strict_head, strict_tail = rf"(?<![{b}])[0-9]", "[0-9]"
+    sep = SEP_RUN_WIDE if wide_separators else SEP_RUN
 
     def run(head: str, tail: str) -> str:
-        return rf"{head}(?:{SEP_RUN}{d}){{11,17}}{SEP_RUN}{tail}"
+        return rf"{head}(?:{sep}{d}){{11,17}}{sep}{tail}"
 
     if not tolerant_edges:
         return rf"{run(strict_head, strict_tail)}(?![{b}])"
@@ -79,10 +89,30 @@ def _pan_patterns() -> list[PatternDef]:
     tolerant pass can only add. ``PatternRecognizer`` already de-duplicates
     identical original spans across patterns and keeps the higher score, so the
     overlap between the two costs nothing but the scan.
+
+    The third is the wide-separator candidate, added for the same reason and
+    kept additive the same way. `3782 -- 822463 -- 10005`, `3782 | 822463 |
+    10005` and `3782~822463~10005` all reached the engine as three unrelated
+    numbers: the first because ` -- ` is four characters and `SEP_RUN` is
+    bounded at three, the other two because the class holds neither character.
+    (`3782... 822463... 10005` already worked, through the dictation view; that
+    was checked before anything here changed, so this is not a second fix for
+    it.) It goes last because it is the widest net, and it is confined to the
+    checksum arms because Luhn is what rejects the joins it collects.
+
+    **`3782, 822463, 10005` is reported in the same defect and is not fixed.**
+    The comma was implemented, measured and taken out again: in the data that
+    contains it most it is a field delimiter, and joining across it merged CSV
+    columns that then won the overlap and *deleted* the correct finding — eight
+    true positives and eight false positives on `corpus_tabular.jsonl`, one of
+    them an SSN reported as SDE_03. See `charset.WIDE_SEPARATOR_CHARS` for the
+    numbers and `test_separator_widening.py` for the assertions that keep it
+    out.
     """
     return [
         PatternDef(_pan_candidate(aggressive=True), 0.90),
         PatternDef(_pan_candidate(aggressive=True, tolerant_edges=True), 0.90),
+        PatternDef(_pan_candidate(aggressive=True, wide_separators=True), 0.90),
     ]
 
 
@@ -149,7 +179,13 @@ class AmexPanRecognizer(PatternRecognizer):
         )
 
     def validate(self, match: re.Match[str]) -> bool | float:
-        digits = canonicalize_digits(match.group(), aggressive=self.ocr_aggressive)
+        # ``wide`` unconditionally: the strict and edge-tolerant patterns
+        # cannot match a comma, pipe or tilde, so dropping those characters is
+        # a no-op for them and one validator covers all three passes.
+        raw = match.group()
+        if is_amount_list(raw):
+            return False
+        digits = canonicalize_digits(raw, aggressive=self.ocr_aggressive, wide=True)
         return digits is not None and is_amex_pan(digits)
 
 
@@ -173,7 +209,10 @@ class OtherPanRecognizer(PatternRecognizer):
         )
 
     def validate(self, match: re.Match[str]) -> bool | float:
-        digits = canonicalize_digits(match.group(), aggressive=self.ocr_aggressive)
+        raw = match.group()
+        if is_amount_list(raw):
+            return False
+        digits = canonicalize_digits(raw, aggressive=self.ocr_aggressive, wide=True)
         return digits is not None and is_other_network_pan(digits)
 
 
