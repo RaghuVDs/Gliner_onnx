@@ -112,6 +112,144 @@ def test_a_space_spelled_name_is_reached_here_and_only_here():
     assert [f.matched_text for f in got] == ["h i g h s m i t h"]
 
 
+# ------------------------------------------------------------ number words
+
+
+_SSN_LINE = (
+    "My Social Security is 000-12-3401. So, triple zero, twelve, "
+    "thirty-four, zero one."
+)
+_SSN_READBACK = "triple zero, twelve, thirty-four, zero one"
+
+
+def test_the_transcript_ssn_readback_is_claimed_whole():
+    """The defect. Nine digits named in four groups, none of them a character.
+
+    `triple zero` is a multiplier, `twelve` and `thirty-four` are multi-digit
+    words, and the hyphens of the value are never said at all -- so a pass that
+    reads one character per token reconstructed none of it.
+    """
+    got = read(_SSN_LINE, "000-12-3401", "SDE_11")
+    assert [f.matched_text for f in got] == [_SSN_READBACK]
+    assert got[0].sde_id == "SDE_11"
+    assert got[0].source is DetectionSource.PROPAGATED
+    assert _SSN_LINE[got[0].start:got[0].end] == got[0].matched_text
+
+
+@pytest.mark.parametrize(
+    ("value", "spoken", "sde"),
+    [
+        # multipliers
+        ("004071", "double zero four oh seven one", "SDE_02"),
+        ("000071", "triple zero zero seven one", "SDE_02"),
+        ("8800071", "double eight triple zero seven one", "SDE_02"),
+        ("88800071", "treble eight zero zero zero seven one", "SDE_02"),
+        # a multiplier over a symbol phrase is three tokens for two characters
+        ("abc$$de", "a b c double dollar sign d e", "SDE_09"),
+        ("abc..de", "a b c double dot d e", "SDE_09"),
+        # and over a letter
+        ("abbcd", "a double b c d", "SDE_09"),
+        # teens and tens
+        ("101112", "ten eleven twelve", "SDE_02"),
+        ("192021", "nineteen twenty twenty-one", "SDE_02"),
+        ("345678", "thirty-four fifty-six seventy-eight", "SDE_02"),
+        # a ten with no unit after it is still a ten
+        ("305060", "thirty fifty sixty", "SDE_02"),
+        # hundreds, the shape a phone number is read in
+        ("800555", "eight hundred five five five", "SDE_02"),
+        # mixed with the character-at-a-time forms this pass already had
+        ("Abc12de34", "capital a b c twelve d e thirty-four", "SDE_09"),
+    ],
+)
+def test_a_number_word_group_reconstructs_its_digits(value, spoken, sde):
+    text = f"on file {value}. It reads {spoken}."
+    assert [f.matched_text for f in read(text, value, sde)] == [spoken], text
+
+
+def test_a_multiplier_repeats_a_character_and_never_a_group():
+    """`double twelve` is not `1212`. Only a reading that produces exactly one
+    character may be repeated, which is what keeps a multiplier from turning
+    into arithmetic."""
+    text = "ref 121200 then double twelve zero zero here"
+    assert read(text, "121200", "SDE_02") == []
+
+
+def test_a_multiplier_does_not_nest():
+    """`double triple zero` is not nine zeros. A multiplier repeats a character
+    somebody named, and `triple zero` is not a character."""
+    text = "ref 000000000 then double triple zero end"
+    assert read(text, "000000000", "SDE_02") == []
+
+
+#: Ordinary prose using the number-word vocabulary next to a confirmed value
+#: whose digits it could be mistaken for. The first is the shape the whole
+#: vocabulary is aimed at, written as English.
+NUMBER_PROSE_DECOYS = [
+    ("ssn 000-12-3401 on file. We triple checked the twelve invoices in May.",
+     "000-12-3401", "SDE_11"),
+    # `triple zero` really is `000` -- and the sentence goes on to something
+    # that is not the rest of the value, so there is no partial credit
+    ("ssn 000-12-3401 on file. Triple zero is the emergency number here.",
+     "000-12-3401", "SDE_11"),
+    # a prefix of the real readback
+    ("ssn 000-12-3401 on file. So, triple zero, twelve, thirty-four.",
+     "000-12-3401", "SDE_11"),
+    # every group, in the wrong order
+    ("ssn 000-12-3401 on file. twelve, thirty-four, triple zero, zero one.",
+     "000-12-3401", "SDE_11"),
+    # multipliers and case words used as English
+    (('passcode "Tr0p1cal#2026!" set. He ordered a double espresso and a '
+      "triple shot, then signed the capital account point by point."),
+     "Tr0p1cal#2026!", "SDE_09"),
+    (("account 987201938210 held. We shipped twelve, thirty-four and fifty-six "
+      "units in May."), "987201938210", "SDE_02"),
+    ("account 800555123456 held. About eight hundred five five five staff.",
+     "800555123456", "SDE_02"),
+]
+
+
+@pytest.mark.parametrize(("text", "value", "sde"), NUMBER_PROSE_DECOYS)
+def test_number_word_prose_is_not_claimed(text, value, sde):
+    """The vocabulary is only reachable through a value already confirmed, and
+    only by reconstructing the whole of it in order. Both halves are load
+    bearing here: `triple zero` genuinely is `000`, and it is still refused
+    because the rest of the sentence is not the rest of the SSN."""
+    assert read(text, value, sde) == [], text
+
+
+def test_prose_that_names_every_digit_in_order_is_claimed_and_always_was():
+    """The cost of the number vocabulary, stated rather than discovered.
+
+    A sentence that names every digit of a confirmed value, in order, with
+    nothing unreadable in between, is claimed -- there is nothing in the text
+    that distinguishes it from somebody reading the number out.
+
+    This is not a class this change introduced. The same sentence in single
+    digit words was claimed before it, and the widening is from `one, two,
+    three, four, five, six` to also `twelve, thirty-four, fifty-six`. What
+    bounds it is unchanged: a recognizer must already have confirmed the value
+    in this document, `is_distinctive` requires six digits before any of it is
+    looked for, and the whole value must be reconstructed.
+    """
+    text = "account 123456 held. There were twelve, thirty-four, fifty-six of them."
+    assert [f.matched_text for f in read(text, "123456", "SDE_02")] == [
+        "twelve, thirty-four, fifty-six"
+    ]
+    older = "account 123456 held. There were one, two, three, four, five, six of them."
+    assert [f.matched_text for f in read(older, "123456", "SDE_02")] == [
+        "one, two, three, four, five, six"
+    ]
+
+
+def test_a_multiplied_digit_counts_as_spoken():
+    """`double 5` is `55` and somebody said `double`, so the spoken rule is
+    satisfied even though the `5` was sitting there as a digit."""
+    text = "ref 551234 then double 5 one two three four here"
+    assert [f.matched_text for f in read(text, "551234", "SDE_02")] == [
+        "double 5 one two three four"
+    ]
+
+
 # ------------------------------------------- the separators nobody says aloud
 
 
@@ -423,3 +561,50 @@ def test_many_confirmed_values_over_many_single_letters_is_bounded():
     t0 = time.perf_counter()
     readback(text, found)
     assert time.perf_counter() - t0 < 10.0
+
+
+def _reads(value: str, sde: str):
+    """``readback`` of one confirmed value, as a one-argument callable."""
+
+    def run(payload: str) -> None:
+        at = payload.index(value)
+        readback(payload, [finding(sde, at, at + len(value), value)])
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "sde", "build"),
+    [
+        # the transcript shape, repeated: every group is a live reading and
+        # every one of them opens on `0`
+        ("the ssn readback", "000-12-3401", "SDE_11",
+         lambda n: "ssn 000-12-3401. "
+         + "triple zero twelve thirty four zero one " * (n // 40)),
+        # nothing but multipliers, which are the one reading that has to look
+        # at the token after it
+        ("multiplier spam", "000-12-3401", "SDE_11",
+         lambda n: "ssn 000-12-3401. " + "double triple zero " * (n // 19)),
+        # nothing but tens, every one of which has both a one-token and a
+        # two-token reading
+        ("tens spam", "000-12-3401", "SDE_11",
+         lambda n: "ssn 000-12-3401. " + "thirty four " * (n // 12)),
+        # a value that is all elidable separators between single characters,
+        # over text that could start a reading at every token
+        ("elision spam", "Eleanor Vance", "SDE_64",
+         lambda n: "name Eleanor Vance. " + "e l e a n o r v a n c e " * (n // 24)),
+        ("hundreds spam", "800555", "SDE_02",
+         lambda n: "acct 800555. " + "eight hundred five five five " * (n // 30)),
+    ],
+)
+def test_the_new_readings_do_not_backtrack(
+    assert_scales_linearly, name, value, sde, build
+):
+    """A ratio, not a wall-clock budget -- see `conftest`.
+
+    The number vocabulary makes several readings live at one token (`thirty` is
+    both `30` and the first half of `34`), which is exactly the shape that turns
+    a search exponential if the memo table stops covering the state. Doubling
+    the input must at worst double the time.
+    """
+    assert_scales_linearly(_reads(value, sde), build)

@@ -66,6 +66,53 @@ _DIGIT_WORDS = {
     "seven": "7", "eight": "8", "nine": "9",
 }
 
+#: A number word that names more than one digit. `twelve` is `12`, and
+#: `thirty-four` is `34` -- the tokenizer splits on the hyphen, so that compound
+#: is two tokens and is read as one in :func:`_readings`.
+#:
+#: This is how a call centre reads an SSN, a PIN, a phone number or a card back,
+#: and it is the whole reason a character-at-a-time pass could not reach
+#: `triple zero, twelve, thirty-four, zero one`.
+#:
+#: Note what is deliberately absent. `thousand` and `million` compose into
+#: arbitrarily long spoken *quantities* -- `one thousand two hundred and six` --
+#: and a readback names a value's digits rather than computing a number. `and`
+#: is left out for the reason the symbol table leaves it out: it is ordinary
+#: English, and an unrecognized word ends an alignment rather than corrupting
+#: one. No word here is ever read as its own letters; `twelve` produces `12` and
+#: never `twelve`, so the "no multi-letter word is read as itself" property is
+#: untouched by this table.
+_NUMBER_WORDS = {
+    "ten": "10", "eleven": "11", "twelve": "12", "thirteen": "13",
+    "fourteen": "14", "fifteen": "15", "sixteen": "16", "seventeen": "17",
+    "eighteen": "18", "nineteen": "19", "twenty": "20", "thirty": "30",
+    "forty": "40", "fifty": "50", "sixty": "60", "seventy": "70",
+    "eighty": "80", "ninety": "90",
+}
+
+#: The tens that take a unit digit after them, as that leading digit: `thirty`
+#: then `four` is `34`. `ten` is absent because `ten four` is not a number, and
+#: `zero` is absent from the units below for the same reason.
+_TENS_WORDS = {
+    "twenty": "2", "thirty": "3", "forty": "4", "fifty": "5",
+    "sixty": "6", "seventy": "7", "eighty": "8", "ninety": "9",
+}
+
+#: How many times a multiplier repeats the character named after it. `triple
+#: zero` is `000`, `double eight` is `88`, `double dollar sign` is `$$`.
+#:
+#: Only a reading that produces exactly **one** character may be repeated, and
+#: that restriction is what stops this becoming arithmetic: `double twelve` has
+#: no reading at all, because `1212` is not what anybody means by it. A
+#: multiplier also reads the *base* readings of what follows and never the
+#: multiplied ones, so `double triple zero` does not nest.
+#:
+#: A multiplied reading counts as spoken even when what it repeats is a bare
+#: digit — `double 5` is `55` — because somebody said `double`. That is exactly
+#: what the spoken rule asks: not "were these characters already here" but "did
+#: anybody read them out".
+_MULTIPLIERS = {"double": 2, "triple": 3, "treble": 3}
+
 #: A letter whose spoken name is not the letter. Only one, and it is the reason
 #: the matcher below is a search and not a scan: `oh` is a zero *and* it is the
 #: letter `o`, and nothing local tells the two apart -- only whether the rest of
@@ -116,6 +163,10 @@ _CASE_WORDS = frozenset(
     {"capital", "cap", "caps", "uppercase", "upper", "lowercase", "lower",
      "small", "big"}
 )
+
+#: The digit words that may follow a ten or precede `hundred`. Zero does
+#: neither, so it is excluded rather than filtered at the call site.
+_UNIT_WORDS = {word: d for word, d in _DIGIT_WORDS.items() if d != "0"}
 
 #: Characters of the *value* a readback is allowed not to say out loud.
 #:
@@ -259,7 +310,7 @@ def readback(
     tokens = [(m.group(0), m.start(), m.end()) for m in _TOKEN.finditer(text)]
     if len(tokens) < 2:
         return []
-    readings = [_readings(tokens, ti) for ti in range(len(tokens))]
+    readings = _all_readings(tokens)
     openers = _openers(readings)
     if not openers:
         return []
@@ -400,9 +451,22 @@ def _readings(tokens: Sequence[tuple[str, int, int]], ti: int) -> Reading:
     token = tokens[ti][0].lower()
     out: list[tuple[str, int, bool]] = []
     if ti + 1 < len(tokens):
-        phrase = _SYMBOL_PHRASES.get((token, tokens[ti + 1][0].lower()))
+        following = tokens[ti + 1][0].lower()
+        phrase = _SYMBOL_PHRASES.get((token, following))
         if phrase is not None:
             out.append((phrase, 2, True))
+        # `thirty` `four` is `34`, and `eight` `hundred` is `800`. Both are two
+        # tokens producing one group, and both are listed before the one-token
+        # readings of their first word so the longer number is tried first.
+        # Neither is exclusive: `thirty` alone is still `30`, and the search
+        # goes on to try that if `34` does not fit.
+        tens = _TENS_WORDS.get(token)
+        unit = _UNIT_WORDS.get(following)
+        if tens is not None and unit is not None:
+            out.append((tens + unit, 2, True))
+        hundreds = _UNIT_WORDS.get(token)
+        if hundreds is not None and following == "hundred":
+            out.append((hundreds + "00", 2, True))
     if len(token) == 1 and token.isalpha():
         out.append((token, 1, True))
     elif token.isdigit():
@@ -412,6 +476,9 @@ def _readings(tokens: Sequence[tuple[str, int, int]], ti: int) -> Reading:
     digit = _DIGIT_WORDS.get(token)
     if digit is not None:
         out.append((digit, 1, True))
+    number = _NUMBER_WORDS.get(token)
+    if number is not None:
+        out.append((number, 1, True))
     letter = _LETTER_WORDS.get(token)
     if letter is not None:
         out.append((letter, 1, True))
@@ -421,6 +488,31 @@ def _readings(tokens: Sequence[tuple[str, int, int]], ti: int) -> Reading:
     if token in _CASE_WORDS:
         out.append(("", 1, False))
     return tuple(out)
+
+
+def _all_readings(tokens: Sequence[tuple[str, int, int]]) -> list[Reading]:
+    """Every token's readings, with the multiplied ones folded in.
+
+    Two passes, because a multiplier is the one construct whose reading is a
+    function of the *next* token's readings rather than of its own text.
+    Reading them from the base pass and not from the result is what stops
+    `double triple zero` nesting into nine zeros: a multiplier repeats a
+    character somebody named, and `triple zero` is not a character.
+    """
+    base = [_readings(tokens, ti) for ti in range(len(tokens))]
+    out = list(base)
+    for ti, (raw, _, _) in enumerate(tokens):
+        times = _MULTIPLIERS.get(raw.lower())
+        if times is None or ti + 1 >= len(tokens):
+            continue
+        repeated = tuple(
+            (produced * times, 1 + width, True)
+            for produced, width, _ in base[ti + 1]
+            if len(produced) == 1
+        )
+        if repeated:
+            out[ti] = repeated + base[ti]
+    return out
 
 
 def _openers(readings: Sequence[Reading]) -> dict[str, list[int]]:
