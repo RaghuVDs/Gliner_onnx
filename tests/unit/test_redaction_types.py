@@ -26,6 +26,7 @@ import pickle
 import subprocess
 import sys
 import traceback
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
@@ -79,6 +80,22 @@ MODES = {
     "encrypt": MaskPolicy(mode=MaskMode.ENCRYPT, key=KEY),
     "surrogate": MaskPolicy(mode=MaskMode.SURROGATE, key=KEY),
 }
+
+#: `encrypt` is the one mode with a dependency, so its tests skip when the
+#: extra is absent — the same treatment `tests/integration/test_xlsx_adapter.py`
+#: gives openpyxl. Constructing the policy is always safe; only `render` imports
+#: anything, which is itself part of the promise.
+requires_crypto = pytest.mark.skipif(
+    find_spec("cryptography") is None, reason="the crypto extra is not installed"
+)
+
+
+def mode_params(names=tuple(MODES)):
+    """Parametrise over mode names, skipping `encrypt` without the extra."""
+    return [
+        pytest.param(n, marks=[requires_crypto] if n == "encrypt" else [])
+        for n in sorted(names)
+    ]
 
 
 # ------------------------------------------------------------------- PARTIAL
@@ -240,27 +257,32 @@ def test_a_different_salt_gives_a_different_digest():
 # ------------------------------------------------------------------- ENCRYPT
 
 
+@requires_crypto
 def test_encrypt_round_trips():
     token = MODES["encrypt"].render(SSN)
     assert token.startswith(ENCRYPT_PREFIX)
     assert decrypt(KEY, token) == "123-45-6789"
 
 
+@requires_crypto
 def test_encrypt_is_deterministic_so_joins_survive():
     assert MODES["encrypt"].render(SSN) == MODES["encrypt"].render(SSN)
 
 
+@requires_crypto
 def test_encrypt_with_a_different_key_gives_a_different_token():
     other = MaskPolicy(mode=MaskMode.ENCRYPT, key=b"another key")
     assert other.render(SSN) != MODES["encrypt"].render(SSN)
 
 
+@requires_crypto
 def test_decrypt_with_the_wrong_key_refuses_rather_than_guessing():
     token = MODES["encrypt"].render(SSN)
     with pytest.raises(ConfigError, match="did not authenticate"):
         decrypt(b"another key", token)
 
 
+@requires_crypto
 def test_a_tampered_token_refuses():
     """AES-SIV authenticates; a flipped character is not silently decoded."""
     token = MODES["encrypt"].render(SSN)
@@ -269,16 +291,19 @@ def test_a_tampered_token_refuses():
         decrypt(KEY, tampered)
 
 
+@requires_crypto
 def test_decrypt_rejects_something_that_is_not_a_token():
     with pytest.raises(ConfigError, match="not an encrypted token"):
         decrypt(KEY, "sha256:deadbeef")
 
 
+@requires_crypto
 def test_decrypt_rejects_a_token_that_is_not_base64():
     with pytest.raises(ConfigError, match="base64url"):
         decrypt(KEY, ENCRYPT_PREFIX + "!!!not base64!!!")
 
 
+@requires_crypto
 def test_the_token_is_url_and_csv_safe():
     token = MODES["encrypt"].render(SSN)
     body = token[len(ENCRYPT_PREFIX):]
@@ -287,6 +312,7 @@ def test_the_token_is_url_and_csv_safe():
     ), "no padding, no comma, no quote, no slash"
 
 
+@requires_crypto
 def test_the_token_length_reveals_the_plaintext_length():
     """The cost of not padding, pinned as a test rather than left to be found.
 
@@ -306,6 +332,7 @@ def test_the_token_length_reveals_the_plaintext_length():
     assert lengths[2] - lengths[1] == 2 or lengths[2] > lengths[1]
 
 
+@requires_crypto
 def test_encrypt_round_trips_every_shape_in_the_adversarial_set():
     from tests.conftest import ADVERSARIAL
 
@@ -450,12 +477,14 @@ def test_the_pool_is_small_and_that_is_a_disclosure():
 # ------------------------------------------------------------------- secrets
 
 
+@requires_crypto
 def test_key_env_is_read_in_the_process_that_renders(monkeypatch):
     monkeypatch.setenv("AMEX_PII_TEST_KEY", "a stable key")
     policy = MaskPolicy(mode=MaskMode.ENCRYPT, key_env="AMEX_PII_TEST_KEY")
     assert decrypt(b"a stable key", policy.render(SSN)) == "123-45-6789"
 
 
+@requires_crypto
 def test_key_env_and_key_agree_on_the_same_material(monkeypatch):
     monkeypatch.setenv("AMEX_PII_TEST_KEY", "a stable key")
     from_env = MaskPolicy(mode=MaskMode.ENCRYPT, key_env="AMEX_PII_TEST_KEY")
@@ -591,7 +620,7 @@ def test_per_sde_matches_what_mask_overrides_already_did():
 # ------------------------------------------------------------- picklability
 
 
-@pytest.mark.parametrize("name", sorted(MODES))
+@pytest.mark.parametrize("name", mode_params())
 def test_every_new_mode_is_picklable(name):
     policy = MODES[name]
     assert pickle.loads(pickle.dumps(policy)) == policy
@@ -721,7 +750,7 @@ def test_missing_extra_error_is_what_encrypt_raises_here_too():
 # ------------------------------------------------- no mode leaks its secret
 
 
-@pytest.mark.parametrize("name", sorted(MODES))
+@pytest.mark.parametrize("name", mode_params())
 def test_no_new_mode_leaves_the_secret_in_the_output(name):
     text = "Verified SSN 123-45-6789 today."
     assert "123-45-6789" not in build_redacted(text, [SSN], MODES[name])
@@ -770,6 +799,7 @@ def test_a_hash_body_is_only_ever_hex():
         assert set(body) <= set("0123456789abcdef"), out
 
 
+@requires_crypto
 def test_an_encrypt_body_is_only_ever_base64url():
     for text in ("123-45-6789", "naïve ✉", "jane.doe@example.com", "x"):
         out = MODES["encrypt"].render(
@@ -781,7 +811,7 @@ def test_an_encrypt_body_is_only_ever_base64url():
         ), out
 
 
-@pytest.mark.parametrize("name", sorted(MODES))
+@pytest.mark.parametrize("name", mode_params())
 def test_every_new_mode_is_a_pure_function_of_the_finding(name):
     """Two occurrences of one value in one document render identically —
     propagation emits each repeat as its own Finding, so this is what makes

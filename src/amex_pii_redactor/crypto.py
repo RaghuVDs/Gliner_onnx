@@ -185,13 +185,6 @@ def decrypt(key: bytes, token: str) -> str:
     return plain.decode("utf-8")
 
 
-def encryption_available() -> bool:
-    """Whether the ``crypto`` extra is installed, without importing it."""
-    from .adapters.extras import find_module
-
-    return find_module("cryptography") is not None
-
-
 def _cipher(key: bytes) -> Any:
     """An ``AESSIV`` for ``key``, built once per process per key."""
     hit = _CIPHERS.get(key)

@@ -293,15 +293,20 @@ class MaskPolicy:
         measured rather than asserted. Their output is a fixed alphabet — hex,
         or base64url — so a short plaintext turns up inside one *by
         coincidence*, disclosing nothing, since no reader can say which three of
-        sixty-four hex characters were the CVV. Over all twelve corpora (2340
-        findings, shortest match three characters) containment never once fires
-        for either mode. Over synthetic numeric values it fires for 26% of
-        two-digit and 1.4% of three-digit values under ``HASH``: a run over a
-        file of PINs would abort on a coincidence that leaks nothing, which is a
-        worse outcome than the leak it did not prevent. So those two get a
-        *structural* guard instead — prefix present, body drawn only from the
-        encoding's alphabet — which cannot false-positive and still fails loudly
-        if the transform ever stops transforming.
+        sixty-four hex characters were the CVV. Over 50 salts and all 2340
+        pattern-path findings in the twelve corpora — 117 000 renders — a value
+        appears inside its own digest **11 times**, 0.0094%, and inside its own
+        ciphertext never. Eleven in fifty salts means roughly one salt in five
+        would abort a full-corpus run; the offender is `615`, a three-digit
+        security code, and a three-digit value is brute-forceable from any
+        digest whose salt is known anyway. Synthetically the rate is 100% at one
+        digit, 26% at two, 1.4% at three, 0.12% at four and 0% from six.
+
+        So those two get a *structural* guard instead — prefix present, body
+        drawn only from the encoding's alphabet — which cannot false-positive
+        and still fails loudly if the transform ever stops transforming. The
+        measurement is a regression lock in
+        ``tests/adversarial/test_mask_echo.py``.
         """
         alphabet = _ENCODED_BODY.get(self.mode)
         if alphabet is not None:
