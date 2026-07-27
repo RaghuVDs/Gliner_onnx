@@ -98,6 +98,29 @@ keeps its meaning; the policy decides only how that token is *rendered*.
 document. `mask_template="[{mask}]"` remains a shorthand for a placeholder
 policy.
 
+**A style can also be chosen per call**, without building a config:
+
+```python
+redact_any(source, mask="fill", fill_char="#")
+redact_any(source, mask="mypkg.masks:render")      # a callable
+redact_any(source, mask=MaskPolicy(...))           # full control
+r.redact(text, mask="fixed")                       # the text API too
+```
+
+The call wins over `config.mask`; omitting `mask` renders exactly as before,
+which is what makes every existing call byte-identical. A mode is looked up as
+a string, so a mode added to `MaskPolicy` later needs no change at the door.
+
+> **A mask parameter that does nothing is a `ConfigError`, not a no-op.**
+> `mask="fill", literal="X"` is refused naming `literal`, because `fill` never
+> reads it — accepting it would render a full-width fill while the caller
+> believes they set the text, and the run would report success either way. So
+> is a misspelling (`fillchar=`) and so is a parameter with no `mask=` beside
+> it. `RedactOptions(mask=policy)` is the same setting on the options object,
+> for callers who already build one.
+
+
+
 > `fill` is **format-preserving, not privacy-maximising.** It keeps column
 > alignment in fixed-width and tabular data, but an 11-character fill is
 > recognisably an SSN and a 16-character fill a card number — the shape of the
@@ -150,11 +173,19 @@ result type with the same `FindingsReport` for all of them.
 ```python
 from amex_pii_redactor import redact_any
 
-redact_any(r, "customers.csv", output_path="customers.redacted.csv")
-redact_any(r, "call John, SSN 123-45-6789").redacted_text
-redact_any(r, open("export.parquet", "rb")).report.summary()
-redact_any(r, frame).redacted_frame        # a redacted DataFrame
+redact_any("customers.csv", output_path="customers.redacted.csv")
+redact_any("call John, SSN 123-45-6789").redacted_text
+redact_any(open("export.parquet", "rb")).report.summary()
+redact_any(frame, mask="fill").redacted_frame     # a redacted DataFrame
 ```
+
+`redactor` is **optional**. Omitted, a process-wide cached `Redactor` is used
+so a one-liner works; it is built once and released only by
+`close_default_redactor()`, because it owns an ONNX session and a thread pool
+and nothing here can know when you are done with them. Pass your own to
+control cores, reuse a loaded model, or run two configs at once —
+`redact_any(source, redactor=r)`, or the pre-0.3 order `redact_any(r, source)`,
+which still works and is what every example below 0.3 was written as.
 
 The specific entry points are still there: `r.redact_file(path, ...)`,
 `r.redact_dataframe(frame)`, `r.redact(text)`.

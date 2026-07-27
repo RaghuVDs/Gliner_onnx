@@ -1,18 +1,20 @@
 # File formats
 
-**`redact_any(redactor, source)` is the recommended way in.** It takes a
-filesystem path, raw `bytes`, a file-like object, a pandas `DataFrame` or plain
-text, works out which one it was handed, and routes it to the machinery below.
-Every input comes back as the same `FileRedactionResult` carrying the same
+**`redact_any(source)` is the recommended way in.** It takes a filesystem path,
+raw `bytes`, a file-like object, a pandas `DataFrame` or plain text, works out
+which one it was handed, and routes it to the machinery below. Every input
+comes back as the same `FileRedactionResult` carrying the same
 `FindingsReport`.
 
 ```python
 from amex_pii_redactor import Redactor, redact_any
 
-with Redactor() as r:
-    print(redact_any(r, "customers.csv").report.summary())
-    print(redact_any(r, "call John, SSN 123-45-6789").redacted_text)
-    print(redact_any(r, frame).redacted_frame)
+print(redact_any("customers.csv").report.summary())
+print(redact_any("call John, SSN 123-45-6789", mask="fill").redacted_text)
+
+with Redactor(RedactorConfig(cores=8)) as r:     # your own, reused
+    print(redact_any(frame, redactor=r).redacted_frame)
+    print(redact_any(r, frame).redacted_frame)   # the pre-0.3 order, still fine
 ```
 
 The specific entry points are still there and are what `redact_any` calls:
@@ -20,6 +22,76 @@ The specific entry points are still there and are what `redact_any` calls:
 file, `Redactor.redact_dataframe(frame)` for a frame, `Redactor.redact()` for
 text. One traversal produces the redacted output *and* the report, so the two
 cannot disagree.
+
+### The signature
+
+```
+redact_any(source, *, redactor=None, kind="auto", filename=None,
+           output_path=None, options=DEFAULT_OPTIONS, media_type=None,
+           mask=None, **mask_parameters)
+```
+
+`redact_any(redactor, source)` is accepted too. The two spellings are told
+apart by **type** — a `Redactor` is not one of the five things this function
+redacts, and none of those five is a `Redactor` — so a duplicate raises
+`TypeError` naming both rather than one argument quietly winning.
+
+**`redactor` is optional.** Omitted, `route.default_redactor()` returns a
+process-wide cached `Redactor` on default config, built once under a lock and
+rebuilt after a `fork` (an ONNX session inherited across `fork` is the deadlock
+`parallel.py` spawns to avoid). It is never closed on its own: nothing here can
+know when the caller has finished with a session and a thread pool, so
+`route.close_default_redactor()` is the release, and a process that never calls
+it releases at exit like any other module-level object. Pass your own
+`Redactor` to control cores, to reuse a loaded model, or to run two configs at
+once.
+
+### Choosing how findings are rendered
+
+`mask` picks the style **for this call** and beats the redactor's
+`config.mask`. It accepts a mode name, a `"module:qualname"` callable, or a
+whole `MaskPolicy`; mode-specific keywords are folded into the policy.
+
+```python
+redact_any(source, mask="fill", fill_char="#", fill_max=32)
+redact_any(source, mask="fixed", literal="[gone]")
+redact_any(source, mask="placeholder", per_sde={"SDE_11": "fill"})
+redact_any(source, mask="mypkg.masks:render")
+redact_any(source, mask=MaskPolicy(...))
+r.redact(text, mask="fill")                     # the same seam, text API
+redact_any(source, options=RedactOptions(mask=policy))   # the seam itself
+```
+
+Omitting `mask` renders through `config.mask_policy` exactly as before, on
+every input type and both code paths — that is asserted per corpus in
+`tests/integration/test_mask_default_differential.py` and is the whole reason
+the parameter could be added safely.
+
+Two refusals, and both exist for the same failure. A mask parameter that is
+accepted and then ignored produces a run that completes, reports success, and
+renders the document the way somebody else chose:
+
+* **a keyword that is not a `MaskPolicy` field** — `fillchar=`, `keeplast=` —
+  is a `ConfigError` naming it. The accepted set is read off the dataclass, so
+  a field added with a new mode is accepted without an edit here;
+* **a keyword the chosen mode does not read** — `mask="fill", literal="X"` —
+  is a `ConfigError` naming both the parameter and what the mode does read.
+
+The second check is a declaration (`route.MODE_PARAMETERS`) and therefore an
+open world: a mode this table does not list takes its keywords unchecked
+rather than being refused, because refusing would make a newly added mode
+unusable from the front door until someone edited `route.py`, and the keyword
+reaches the policy either way. The first check is derived and applies to every
+mode there will ever be. A mode itself is resolved with `MaskMode(value)` and
+never named in `route.py`'s control flow.
+
+`per_sde` accepts mode names as well as policies (`{"SDE_11": "fill"}`) and its
+SDE ids are checked against the registry — an override on an id no finding can
+carry never fires and nothing else would say so.
+
+`redact_batch` has **no** per-call mask: pooled workers render with the config
+policy they were initialized with. Put the policy in `RedactorConfig(mask=...)`
+for a batch run.
 
 ## Dispatch table
 
@@ -118,7 +190,7 @@ hard case.
 | an object with `columns`/`shape`/`index` | dataframe | no |
 | `str` | **file or text** | **yes** |
 
-`redact_any(r, "customer_data.csv")` and `redact_any(r, "Call Sarah on
+`redact_any("customer_data.csv")` and `redact_any("Call Sarah on
 555-0100")` are the same type, and the two wrong answers are not the same
 size. A filename read as text scans twenty-one characters, reports zero
 findings and returns cleanly — while the file it names ships unredacted, and
