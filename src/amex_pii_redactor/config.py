@@ -141,10 +141,10 @@ class RedactorConfig:
     :mod:`amex_pii_redactor.normalize.dictation`.
 
     It also gates the two restatement passes that ``propagate`` runs — the
-    spelled one, which reads this view, and the character-by-character readback
-    in :mod:`amex_pii_redactor.readback`, which reads no view at all because
-    naming a digit or a symbol in English produces characters the source does
-    not contain and no rule in that view may invent one — and the model's
+    spelled one, which reads this view, and the dictated readback in
+    :mod:`amex_pii_redactor.readback`, which reads no view at all because naming
+    a digit, a group of digits or a symbol in English produces characters the
+    source does not contain and no rule in that view may invent one — and the model's
     second look at a spelled run in :mod:`amex_pii_redactor.ml.spelled`, which
     reads no view either: it rejoins the *words* handed to GLiNER and leaves
     every offset where the splitter put it. One switch, because they are one

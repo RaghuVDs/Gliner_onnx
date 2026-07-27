@@ -1035,7 +1035,7 @@ detectors found:
 |---|---|---|
 | `propagate` | `Marcus Whitfield` again, verbatim | the original text |
 | `propagate.restated` | `E-L-E-A-N-O-R`, `H-I-G-H-S-M-I-T-H` | the dictation view |
-| `readback` | `Capital T, r, zero, ... pound sign` | the original text |
+| `readback` | `Capital T, r, zero, ... pound sign`; `triple zero, twelve, thirty-four` | the original text |
 
 All three are gated the same way and it is the gate that makes them safe rather
 than any threshold: **the value must already have been found in this document.**
@@ -1054,16 +1054,54 @@ character-for-character copy of the original.
 appear nowhere in the source, and no rule in the dictation view may invent a
 character. It aligns spoken tokens against a confirmed value over the original
 text, and claims nothing unless the whole value is reconstructed, in order, with
-at least one character actually *spoken* — a letter, a digit word or a symbol
-name, never a run of digits sitting there as digits. Without that last rule it
-claims `98,7201938210`, three cells of a CSV whose digits concatenate into an
-account number.
+at least one character actually *spoken* — a letter, a digit word, a number
+word, a multiplier or a symbol name, never a run of digits sitting there as
+digits. Without that last rule it claims `98,7201938210`, three cells of a CSV
+whose digits concatenate into an account number.
+
+A token is read as a character, as a group of digits (`twelve`, `thirty-four`,
+`eight hundred`), or as a repeat of the character after it (`triple zero`,
+`double dollar sign`). Two readings are *not* evidence anybody spoke: a run of
+digits read as itself, and a month name read as its own letters — nobody spells
+`May` out, for the same reason nobody reads `2026` as four digits. That is what
+lets `May` appear inside `Pa$$w0rd_May2026!` while `May 2026` in prose still
+cannot claim the credential `May2026`.
+
+Two bounds are worth naming because they are where the refusals live. Only a
+reading producing exactly **one** character may be multiplied, so `double
+twelve` is not `1212` and this never becomes arithmetic; and a month name is the
+only multi-letter word read as itself, enumerated at 24 entries rather than
+generalized. The general form — any word read as its own letters — was measured:
+it claims `Highsmith-1` from `the high smith dash one` and `Summer2026!` from
+`Summer 2026, exclamation mark`, while leaving every corpus number identical.
+Both are pinned as decoys.
+
+The one relaxation of "the whole value or nothing" is that an **interior
+grouping separator** — a hyphen or a space — need not be said aloud, because
+nobody reads the hyphens of an SSN out. It is interior-only, so a readback still
+starts and ends exactly where the value does, and `-4471902` is not claimed by a
+bare `four four seven one nine zero two`. A dot, a slash and a colon are
+excluded: they mean something inside an email, an IP and a MAC address rather
+than formatting a group.
 
 Measured: 740 documents pairing a real finding with a spelled-out acronym
 (`F-B-I`, `N-A-S-A`, `S-C-U-B-A`, `U-N-E-S-C-O` and 33 more) produce **zero**
-propagated false positives, and all ten corpora are byte-identical on `(tp, fp,
-fn)` — expected, because no corpus document contains a spelled run at all. The
-evidence for these passes lives in `tests/adversarial/`, not in the corpora.
+propagated false positives. `corpus_coverage.jsonl` now carries six dictated
+readbacks with *both* the printed and the spoken span as gold — 12 tp, 0 fp,
+0 fn — so a regression in this pass costs recall on a gated corpus instead of
+being invisible. The other ten corpora remain byte-identical on `(tp, fp, fn)`,
+because no document in them contains a spelled run. The rest of the evidence for
+these passes lives in `tests/adversarial/`.
+
+**The cost, stated rather than discovered.** A sentence that names every digit
+of a confirmed value in order is claimed — `There were twelve, thirty-four,
+fifty-six of them` for `123456`. Nothing in the text distinguishes it from
+somebody reading the number out. This is not new with the number vocabulary: the
+same sentence in single digit words was claimed before it, and the widening is
+from `one, two, three...` to also `twelve, thirty-four...`. What bounds it is
+unchanged — a recognizer must already have confirmed the value in this document,
+`is_distinctive` demands six digits before any of it is looked for, and the whole
+value must be reconstructed. Pinned in `tests/adversarial/test_readback.py`.
 
 **What is deliberately not done.** A confirmed `Eleanor Vance` does not
 propagate its words into plain text, so the bare `Vance` later on the same line

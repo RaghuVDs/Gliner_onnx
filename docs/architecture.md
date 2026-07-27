@@ -50,7 +50,7 @@ CPython's `re` holds the GIL, so threading it buys nothing.
 | `ml/` | GLiNER ONNX pipeline: splitter, tokenizer, prompt tensors, chunking, decode |
 | `resolution.py` | Risk-hierarchy overlap resolution (sort + sweep, O(n log n)) |
 | `propagate.py` | Every other occurrence of a confirmed value — verbatim, and spelled out in the dictation view |
-| `readback.py` | A confirmed value dictated character by character (`Capital T, r, zero`) |
+| `readback.py` | A confirmed value dictated aloud (`Capital T, r, zero`; `triple zero, twelve, thirty-four`) |
 | `masking.py` | `MaskPolicy` render modes + single-pass segment-join builder |
 | `engine.py` | `Redactor` facade orchestrating all of the above |
 | `parallel.py` | Lazy spawn-context process pool for large batches |

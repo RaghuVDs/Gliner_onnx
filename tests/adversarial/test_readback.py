@@ -18,10 +18,12 @@ mark`.
 """
 from __future__ import annotations
 
+import json
 import random
 import time
 from dataclasses import replace
 from itertools import pairwise
+from pathlib import Path
 
 import pytest
 
@@ -648,13 +650,54 @@ def test_turning_dictation_off_turns_this_off_too():
 # --------------------------------------------------------------- differential
 
 
-def test_no_corpus_document_gains_or_loses_a_finding(differential_texts):
+def _corpus_gold() -> dict[str, set[tuple[str, int, int]]]:
+    """``{document text: its gold spans}`` over every labeled corpus."""
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures"
+    gold: dict[str, set[tuple[str, int, int]]] = {}
+    for path in sorted(fixtures.glob("corpus_*.jsonl")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            doc = json.loads(line)
+            gold.setdefault(doc["text"], set()).update(
+                (e["sde_id"], e["start"], e["end"]) for e in doc["entities"]
+            )
+    return gold
+
+
+def test_readback_never_loses_a_finding_and_only_gains_gold_ones(
+    differential_texts,
+):
+    """The differential, restated now that six corpus documents *are* readbacks.
+
+    It used to assert that nothing changed anywhere, which held only because no
+    corpus document contained one — the pass was invisible to every corpus gate.
+    Six documents now exercise it, so the assertion that carries the same weight
+    is stronger than the old one: turning the pass on may never *remove* a
+    finding from any document, every span it adds anywhere in eleven corpora
+    must be one the corpus itself calls gold, and the number of documents that
+    change must be exactly the number written to change.
+    """
+    gold = _corpus_gold()
     cfg = RedactorConfig.pattern_only()
+    changed = []
     with Redactor(cfg) as on, Redactor(replace(cfg, dictation=False)) as off:
         for text in differential_texts:
-            before = [(f.sde_id, f.start, f.end) for f in off.analyze(text)]
-            after = [(f.sde_id, f.start, f.end) for f in on.analyze(text)]
-            assert before == after, f"readback changed {text[:60]!r}"
+            before = {(f.sde_id, f.start, f.end) for f in off.analyze(text)}
+            after = {(f.sde_id, f.start, f.end) for f in on.analyze(text)}
+            assert before <= after, f"readback lost a finding on {text[:60]!r}"
+            extra = after - before
+            if not extra:
+                continue
+            changed.append(text)
+            unlabelled = extra - gold.get(text, set())
+            assert not unlabelled, (
+                "readback claimed a span no corpus calls gold: "
+                f"{[text[s:e] for _, s, e in sorted(unlabelled)]}"
+            )
+    assert len(changed) == 6, (
+        f"{len(changed)} documents changed, expected the 6 dictated readbacks"
+    )
 
 
 # ------------------------------------------------------------------ bounded
