@@ -8,6 +8,10 @@ from __future__ import annotations
 import re
 
 from ..base import PatternDef, PatternRecognizer
+from ..hesitation import HESITATION as _HESITATION
+from ..hesitation import PAUSE as _PAUSE
+from ..hesitation import RESTATE as _RESTATE
+from ..hesitation import SP as _SP
 
 _I = re.IGNORECASE
 
@@ -70,44 +74,6 @@ _VERB = rf"(?:{_AUX}\s+{_TO}|{_TO}|{_AUX}\s+now|{_AUX})"
 #: bounded rather than `\s*` because two adjacent unbounded whitespace runs is
 #: the shape that backtracks quadratically on a long space run.
 _CONNECT = rf"\s*(?:{_VERB}(?:[^\S\n]{{0,4}}[:=])?|[:=])\s*"
-
-#: Whitespace inside the bridge: bounded, and crossing at most one newline.
-#:
-#: Bounded because it sits between two other runs, which is the quadratic shape
-#: the comment above describes. One newline because a transcript wraps a spoken
-#: sentence mid-hesitation — `passcode is...\nlet me see...` is one utterance —
-#: while a blank line is a paragraph break and a second speaker turn begins with
-#: a timestamp, so neither can be crossed. Measured: allowing the single newline
-#: recovers two of twelve positives and adds zero findings across 114k generated
-#: negatives; forbidding it loses the transcript case this exists for.
-_SP = r"[^\S\n]{0,4}\n?[^\S\n]{0,4}"
-
-#: A pause mark. Never a bare `.`: an ellipsis is a hesitation, a full stop is a
-#: sentence boundary, and the bridge may not cross one. `The password is fine.
-#: Um, "Hello" was all he said.` is the sentence that requires the distinction.
-_PAUSE = r"(?:\.{2,4}|…|,|-{1,2}|–|—)"
-
-#: Discourse fillers, each a fixed run of literal words — the same shape as
-#: `_AUX`/`_TO` above, and for the same reason: the *frame* may be a list of
-#: literals, the *value* never is. Words that merely happen to sit in a
-#: hesitation slot (`right`, `well`, `so`, `okay`, `actually`, `now`, `just`)
-#: are deliberately absent; they are ordinary sentence adverbs and would widen
-#: the frame towards the "any words" gap that `_VERB`'s comment rejects.
-#:
-#: `\b` on both ends measured as a no-op over 114k generated negatives — a gap
-#: always starts at a determined offset, and the tail of a partly-matched word
-#: is never a quote, a pause mark or another filler — but it is what separates a
-#: filler *token* from a filler *substring* (`umum`), and it prunes the
-#: backtracking of `u[mh]+` on a long run to O(1).
-_HESITATION = (
-    r"\b(?:let\s+me\s+(?:see|check|look)|hold\s+on|hang\s+on|bear\s+with\s+me|"
-    r"one\s+(?:sec|second|moment)|just\s+a\s+(?:sec|second|moment)|"
-    r"give\s+me\s+a\s+(?:sec|second|moment)|here\s+we\s+go|"
-    r"u[mh]+|erm?|hm+|sorry|wait)\b"
-)
-
-#: The copula that re-opens the value after the digression: `...it's "X"`.
-_RESTATE = r"\b(?:it'?s|that'?s|it\s+is|that\s+is)\b"
 
 #: The hesitation bridge: what a speaker may put between the connector and the
 #: value. `The temporary passcode is... let me see... it's "Tr0p1cal#2026!"`
