@@ -430,6 +430,248 @@ spans less stable. It needs either a larger model or a pattern recognizer for
 the field-label spelling — `SDE_55` is ML-only today, and `SDE_64`/`SDE_83`
 went from 6-of-9 to 1.000 when they were given exactly that.
 
+**The larger model has since been measured, and it is not the answer** — see the
+next section. It exists, it is from the same vendor, and it is a different
+output head with worse recall. The pattern recognizer is the remaining route.
+
+### The runtime is not a lever either: two providers, three checkpoints
+
+With `max_width`, window shrinking, per-cell caching and three of four
+quantizations already rejected above, the two remaining candidates were outside
+our code entirely: a different **execution provider** and a different **model
+checkpoint**. The three-dependency constraint was lifted to allow either.
+Neither moves the frontier, and one of them cannot be reached at all.
+
+Per-window is one `session.run` at 1 intra-op thread over the same 372-word
+window, median of 15, variants interleaved one rep at a time so machine drift is
+common-mode. Accuracy is `scripts/quant_eval.py`'s three numbers over the same
+corpora. Read the ratios, not the milliseconds.
+
+| candidate | size MB | ms/window | vs shipped | removal (floor 0.96) | `corpus_ml` F1 (floor 0.95) | `ml_coverage` F1 | `multiwindow` F1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **UINT8 dynamic, CPU EP (shipped)** | **196.8** | **566** | **1.00x** | **0.991** | **1.000** | **0.858** | **0.980** |
+| `gliner-pii-edge-v1.0` | 45.8 | 313 | **1.81x** | 0.868 | 0.976 | 0.542 | 0.486 |
+| `gliner-pii-small-v1.0` | 82.7 | 529 | 1.07x | 0.904 | 0.636 | 0.419 | 0.455 |
+| `gliner-pii-large-v1.0` | 647.9 | 2359 | **0.24x** | 0.447 | 0.667 | 0.606 | 0.796 |
+| OpenVINO EP, `device_type=CPU` | 196.8 | — | *will not load* | — | — | — | — |
+| OpenVINO EP, `device_type=AUTO` † | 196.8 | 597 | 1.02x † | *runs no node* | — | — | — |
+| oneDNN EP | — | *no wheel exists* | — | — | — | — | — |
+
+† The two OpenVINO rows are measured in the throwaway `onnxruntime-openvino`
+1.24.1 venv, so their ratio is against **that venv's own CPU EP** (607.6 ms), not
+against the 566 ms above from onnxruntime 1.27. Comparing an EP has to hold the
+runtime fixed; comparing the two runtimes is a different experiment and not one
+this table makes.
+
+The shipped configuration is still the fastest thing that passes, and the only
+thing that passes at all — scored against the gates the tree actually enforces,
+not F1 alone:
+
+| candidate | removal ≥ 0.96 | the eight 1.000 SDEs | `SDE_55` ≥ 0.90 | `SDE_13` ≥ 0.85 | `corpus_ml` F1 ≥ 0.95 |
+|---|---|---|---|---|---|
+| **shipped** | **PASS** 0.991 | **PASS** | **PASS** | **PASS** | **PASS** 1.000 |
+| edge @0.30 | FAIL 0.868 | FAIL `SDE_25`, `SDE_77` | PASS | FAIL | PASS 0.976 |
+| edge @0.10 | PASS 0.974 | PASS | PASS | FAIL | FAIL 0.613 |
+| small @0.30 | FAIL 0.904 | PASS | FAIL | FAIL | FAIL 0.636 |
+| small @0.15 | PASS 0.991 | PASS | PASS | PASS | FAIL 0.476 |
+| large @0.30 | FAIL 0.447 | FAIL ×4 | FAIL | FAIL | FAIL 0.667 |
+| large @0.05 | PASS 0.983 | FAIL `SDE_25` | PASS | PASS | FAIL 0.783 |
+
+`small` at 0.15 is the row to read twice: it passes **every removal gate there
+is** — 0.991 overall, all eight perfect SDEs intact, `SDE_55` and `SDE_13` above
+their floors — and its `corpus_ml` F1 is 0.476, because it reaches that removal
+by redacting 2 739 things that are not PII. Removal alone does not decide either.
+
+#### The OpenVINO EP never runs a single node of this graph
+
+`onnxruntime-openvino` 1.24.1 installs cleanly — in a throwaway venv, because it
+conflicts with the installed `onnxruntime` and must never go near the project's.
+With `device_type=CPU` it refuses the model outright, and so do
+`disable_dynamic_shapes`, `num_streams`, `enable_qdq_optimizer` and
+`precision=FP32`:
+
+```
+CPU plug-in doesn't support If operation with dynamic rank.
+Operation name: If_1328
+```
+
+The export carries six `If` nodes and ONNX shape inference cannot give them a
+static rank.
+
+`device_type=AUTO` does load and does run — and does nothing, which the numbers
+say before the profiler does: its logits are **bit-identical** to the CPU EP's
+(0 of 49 104 elements differ) at 1.02x. Two different kernel libraries do not
+agree to the last bit. ORT's own profile settles it:
+
+```
+execution provider          nodes        us   share
+CPUExecutionProvider         1190    647640  100.0%
+```
+
+**AUTO is a silent, total fallback.** Every node ran on the CPU EP; OpenVINO
+claimed none. The reason to record this is that the 1.02x looks like a
+measurement of an execution provider and is not one — a provider that reports
+success while executing nothing is more dangerous than one that fails.
+
+#### The oneDNN EP has no wheel, and would not pay for a source build
+
+`onnxruntime-dnnl` returns 404 from both the PyPI JSON API and the simple index:
+it has never been published. Evaluating it means building ORT from source, so it
+was priced first, using the EP's own partitioning rule.
+`DnnlExecutionProvider::GetSupportedNodes` walks the graph in topological order
+accumulating **contiguous runs** of supported nodes, breaking at every
+unsupported one; each surviving run becomes one fused subgraph with a tensor copy
+in and out. Against oneDNN's op list (`dnnl_op_manager.cc` @ rel-1.24.0):
+
+| | |
+|---|---:|
+| top-level nodes (excluding `Constant`) | 1 783 |
+| claimable by oneDNN | 1 189 (66.7%) |
+| contiguous runs they form | **199** |
+| median run length | **2 nodes** |
+| runs of a single node | 87 |
+| **measured node time on ops oneDNN supports** | **29.1%** |
+
+Two thirds of the *nodes*, under a third of the *time*, in 199 pieces. What it
+cannot take is exactly what costs:
+
+| op oneDNN cannot take | share of node time |
+|---|---:|
+| `DynamicQuantizeMatMul` | 37.1% |
+| `GatherElements` | 13.6% |
+| `Expand` | 8.1% |
+| `MatMulIntegerToFloat` | 4.9% |
+| `Where` | 3.4% |
+
+`DynamicQuantizeMatMul` is a `com.microsoft` fusion and is absent from oneDNN's
+list, so oneDNN would take the *unfused* `MatMulInteger` and give up the fusion
+that makes dynamic quantization fast — the same fusion static QDQ failed to beat
+above. Even running its whole 29.1% at **zero cost** the ceiling is 1.41x, before
+199 subgraph boundaries and before losing that fusion.
+
+#### Every alternative checkpoint is a different head, and all three leak
+
+The vendor ships four PII checkpoints. Three — `edge`, `small`, `large` — are
+`span_mode: token_level`, not the shipped `markerV0`:
+
+| | shipped `base` | `edge` / `small` / `large` |
+|---|---|---|
+| input tensors | 6 | 4 (no `span_idx`, no `span_mask`) |
+| logits | `[B, words, max_width, classes]` | `[B, words, classes, 3]` (start/end/inside) |
+
+None is a drop-in artifact: swapping one in rewrites `ml/prompt.py` and
+`ml/decode.py`. They were scored anyway, through a subclass that reuses the real
+chunker, splitter, offset mapping, engine and corpora and changes only the input
+builder and the decoder, so the comparison is about the checkpoint.
+
+Their thresholds cannot be the shipped 0.30/0.40/0.45 — those were calibrated
+against the span head's score distribution — so each was swept:
+
+| checkpoint | threshold | removal (floor 0.96) | `corpus_ml` F1 (floor 0.95) | `multiwindow` precision |
+|---|---:|---:|---:|---:|
+| **shipped** | **0.30** | **0.991** | **1.000** | **0.986** |
+| edge | 0.50 | 0.667 | 0.974 | 0.790 |
+| edge | 0.30 | 0.868 | 0.976 | 0.357 |
+| edge | 0.20 | 0.912 | 0.800 | 0.063 |
+| edge | 0.15 | 0.956 | 0.741 | 0.039 |
+| edge | 0.10 | 0.974 | 0.613 | 0.024 |
+| small | 0.30 | 0.904 | 0.636 | 0.297 |
+| small | 0.15 | 0.991 | 0.476 | 0.089 |
+| large | 0.30 | 0.447 | 0.667 | 1.000 |
+| large | 0.20 | 0.728 | 0.919 | 0.963 |
+| large | 0.10 | 0.912 | 0.900 | 0.750 |
+| large | 0.05 | 0.983 | 0.783 | 0.292 |
+
+**There is no operating point where any of them passes both floors.** The two
+gates move in opposite directions: every threshold that lifts removal over 0.96
+drops `corpus_ml` F1 far under 0.95 and floods the long documents — `edge` at
+0.15 produces 3 402 false positives on the multi-window corpus against the
+shipped model's 4, and `small` at 0.15 produces 2 739. This is the clearest
+confirmation on record of why the removal gate exists alongside F1 and why
+neither decides alone: read either column by itself and two of these
+checkpoints look shippable.
+
+`edge`'s 1.81x is real and is not available. It is a 32M-parameter encoder, and
+what it does not know it cannot be thresholded into knowing: at its best removal
+setting it still leaves biometrics in the clear (`SDE_13` 0.667), and at its best
+F1 setting it leaves every biometric *and* every health item (`SDE_13` 0.000,
+`SDE_25` 0.000). `large` is both worse and 4.2x slower — 2 359 ms/window would
+put an 80 KB document past 20 s.
+
+**These three are a live hazard, not just a dead end.** They present the
+identical directory layout `resolve_model_files` looks for — same vendor, same
+`onnx/model_quint8.onnx`, same `tokenizer.json` — so pointing
+`AMEX_PII_MODEL_DIR` at one loads without complaint and then fails at the first
+inference with ORT's `Invalid input name: span_mask`, which names a tensor
+rather than the problem. `test_ml_model.py` now asserts the export's IO contract
+directly: six named inputs matching what `prompt.py` builds, and rank-4 logits
+whose third axis is `max_width`. Both assertions pass on the shipped model and
+fail on all three token-level checkpoints.
+
+#### The shape/layout plumbing is not recoverable
+
+An op profile attributes ~13% of node time to shape and layout work (`Shape`,
+`Unsqueeze`, `Concat`, `Reshape`, `Slice`, `Transpose`, `Cast`) — the signature
+of a dynamic-shape export, and attractive because removing it changes no
+arithmetic. Three variants of the same weights:
+
+One interleaved run, 21 reps, same window:
+
+| variant | ms/window | vs shipped | numerics |
+|---|---:|---:|---|
+| shipped | 618.4 | 1.00x | reference |
+| ONNX shape inference, dims left dynamic | 614.6 | 1.01x | **bit-identical** |
+| ORT's own optimized graph, serialized | 625.1 | 0.99x | **bit-identical** |
+| every input dim pinned to this window | 577.9 | **1.07x** | **every logit changed** |
+
+The numerically neutral half buys **nothing**, because ORT already does it:
+`ORT_ENABLE_ALL` runs constant folding and every shape transform at load, and
+writing that graph out and reloading it is bit-identical and no faster.
+
+The half that buys 1.07x is not numerically neutral. Pinning the input shapes
+changed **49 104 of 49 104 logits** — mean |Δ| 0.614, max 3.607, maximum
+probability shift **0.107**. The batching probe above calls a 0.128 shift
+decisive at a 0.30 threshold, and the minimum true-positive `SDE_55` score on
+record is 0.3015. It is unshippable regardless: windows vary in token count, so a
+static graph would have to pad every one of them, and padding is precisely what
+that probe proved changes a neighbour's logits.
+
+One trap is worth recording because it produced a wrong answer first. **The
+export reuses `dim_param` names across semantically different axes.** The output
+is declared `[batch_size, sequence_length, num_spans, num_classes]` but returns
+`(1, 372, 12, 11)`: on the output `sequence_length` means the word count and
+`num_spans` means `max_width`, not the 503 and 4 464 those names mean on the
+inputs. `make_dim_param_fixed` by name therefore stamps `[1, 503, 4464, C]` onto
+the output and shape inference propagates it inward. Pin input shapes by
+position, never by dim name.
+
+#### Also measured and declined: shipping ORT's pre-optimized graph
+
+Serializing what `ORT_ENABLE_ALL` builds (`SessionOptions.optimized_model_filepath`)
+and loading that instead is provably safe — bit-identical logits, and identical
+`(sde_id, start, end, score, source)` on all **1 523 documents** of the twelve
+corpora, 2 692 findings. It is not shipped, because the win is smaller than it
+first looked and lands nowhere the frontier is measured:
+
+| | shipped | pre-optimized | |
+|---|---:|---:|---|
+| session build, both files on ext4 | 1.167 s | **0.558 s** | 2.09x |
+| session build, shipped file on `/mnt/j` (drvfs) | 2.354 s | — | |
+| peak RSS through a 30 KB `redact()` | 1 898 MB | 1 889 MB | 1.00x |
+| cold `redact()`, 30 KB, end to end | 6.76 s | 6.67 s | 1.01x |
+| ms/window, warm | 618.4 | 625.1 | 0.99x |
+
+The first measurement of this claimed 4.17x, which was wrong: it compared the
+shipped export on the Windows mount against the optimized graph on ext4, so half
+the gap was the filesystem. Put both on ext4 and it is 2.09x — **0.61 s, once per
+process**. The larger half of that cold start is the mount, and `model_cache_dir`
+already recovers it without a derived artifact. The load-time RSS gap
+(463 → 324 MB) does not survive inference; peak RSS is unchanged.
+
+So it buys 0.6 s of one-time session build, nothing warm, nothing on RSS, in
+exchange for a second 185 MB artifact in the session path that is pinned to the
+ORT version and CPU that produced it. Recorded rather than shipped.
+
 ### Latency vs `cores` on the target workload
 
 End-to-end `redact()`, warm session, this machine (24 logical cores):
