@@ -54,7 +54,21 @@ class GreenCardRecognizer(PatternRecognizer):
 
 
 class NationalIdRecognizer(PatternRecognizer):
-    """SDE_07: national identification numbers referenced with context."""
+    """SDE_07: national identification numbers referenced with context.
+
+    `Non-Driver ID is NID-882019-CO` was reported as "no recognizer at all".
+    It is not: this recognizer's pattern matches `NID-882019-CO` and always
+    did, and `contains_digit` accepts it. What was missing is the *wording* —
+    the context list named `state id number` and `identity card` but not the
+    label a state DMV actually prints on the card it issues to someone who
+    does not drive. A context miss on a `context_required` recognizer is a
+    silent non-detection, which is why the list is the thing to widen and the
+    pattern is not.
+
+    `compile_context` joins the words of a phrase with a bounded run of the
+    separators real data uses, including none, so one entry covers
+    `non-driver id`, `non driver id`, `nondriver id` and `non_driver_id`.
+    """
 
     def validate(self, match):
         return contains_digit(match.group(0))
@@ -66,6 +80,14 @@ class NationalIdRecognizer(PatternRecognizer):
             context_words=(
                 "national id", "national identification", "identity card",
                 "id card number", "government id", "state id number",
+                # The DMV's own wording for a card issued to a non-driver, and
+                # the two other names the same document goes by. Every one of
+                # them names an identity document specifically; `id number` and
+                # `identification number` are deliberately *not* here, because
+                # `employee identification number` and `employer identification
+                # number` are other elements' labels.
+                "non-driver id", "non-driver license", "non-driver identification",
+                "state identification card", "state id card",
             ),
             context_boost=0.40,
             context_required=True,
