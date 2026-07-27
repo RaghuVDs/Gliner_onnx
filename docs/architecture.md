@@ -58,8 +58,9 @@ CPython's `re` holds the GIL, so threading it buys nothing.
 
 ## Offset mapping (correctness-critical)
 
-Detection runs over `NormalizedText.text` (homoglyphs mapped, zero-width
-chars stripped, NFKC applied), but every finding is translated back through
+Detection runs over `NormalizedText.text` (homoglyphs mapped, zero-width and
+invisible marks stripped, any decimal digit folded to its ASCII value, NFKC
+applied), but every finding is translated back through
 `to_orig_start`/`to_orig_end` arrays before it leaves the engine, so
 redaction splices the **original** string. Invariants (property-tested):
 
@@ -166,7 +167,8 @@ it.
 The ASCII fast path in `normalize()` is intentionally left in place: all
 ASCII messiness (spaces, tabs, `!`, `..`, and the OCR letters `O l I B S G Z
 q` — all ASCII) is handled at the regex+validator layer; the normalizer owns
-only the non-ASCII layer (homoglyphs, zero-width, NFKC). The two compose —
+only the non-ASCII layer (homoglyphs, zero-width, invisible marks, foreign
+decimal digits, NFKC). The two compose —
 `"ѕѕn 4S6-12-7B90"` → normalizer maps Cyrillic `ѕ→s`, then the aggressive SSN
 pattern + `canonicalize_digits` handle `4S6…7B90`.
 

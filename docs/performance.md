@@ -256,9 +256,18 @@ Three tiers, in order of how much work they avoid:
 > crash — it redacts the wrong characters, leaking the entity while the output
 > looks redacted.
 
+The two Unicode-evasion rules land in different tiers, which is why one of them
+is free and the other is not. Folding any decimal digit to its ASCII value is
+1→1, so a document whose only non-ASCII characters are foreign digits stays in
+tier 2 and still gets `arange(n)`. Stripping an invisible mark is 1→0, so it
+drops to tier 3 exactly as a zero-width character already did — and it can
+cancel against an expanding ligature the same way, so `"<U+FE0F>ﬁ"` is pinned
+alongside `"<U+200B>ﬁ"` as an equal-length string whose map is not the identity.
+
 `tests/unit/test_normalize_offsets.py` is the deliverable, not the speedup:
 6 000 generated strings mixing zero-width characters, ligatures, bidi marks,
-homoglyphs, fullwidth forms and combining marks are asserted bit-identical
+homoglyphs, fullwidth forms, combining marks, foreign decimal digits and
+invisible marks are asserted bit-identical
 against the previous implementation (text, lowercase, both offset arrays); the
 map invariants are checked on all of them; `original[f.start:f.end] ==
 f.matched_text` is checked for every finding; and 1 200 obfuscated entities are
