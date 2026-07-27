@@ -68,20 +68,66 @@ file — it returns an empty redaction. The stricter bar belongs to the door
 that had to *guess* what it was given: it has less information about the
 caller's intent than a function that was handed a ``Path`` and asked to read
 it, and the extra strictness is what buys back the guess.
+
+## The mask, and the parameters that must not go quietly missing
+
+``mask=`` picks how findings are rendered *for this call*: a mode name
+(``"partial"``), a ``"module:qualname"`` callable, or a whole
+:class:`masking.MaskPolicy`. Mode-specific keywords — ``keep_last=4`` — are
+collected into that policy.
+
+Two rules, and both exist for the same failure. A mask parameter that is
+accepted and then ignored produces a run that completes, reports success, and
+renders the document the way somebody else chose; nothing downstream can tell
+that from the redaction the caller asked for.
+
+1. **A keyword that is not a field of `MaskPolicy` is a `ConfigError`**, read
+   off the dataclass rather than listed here, so a mode added later brings its
+   parameters with it and this module needs no change. ``keeplast=4`` is
+   refused by name.
+2. **A keyword the chosen mode does not read is a `ConfigError`**, where this
+   module knows what the mode reads — see :data:`MODE_PARAMETERS`, which is a
+   declaration and therefore an open world. A mode this module has never heard
+   of takes its keywords unchecked rather than being refused: refusing would
+   make every new mode unusable from the front door until someone edited this
+   file, and the keyword still reaches the policy either way.
+
+Nothing about a mode is spelled out in this module's control flow: a string
+becomes a mode through ``MaskMode(value)``, so ``mask="whatever-lands-next"``
+works the day the mode does.
+
+## The redactor argument
+
+``redactor`` is optional. Omitted, a process-wide cached default is used, so
+``redact_any("call John, SSN 123-45-6789")`` is the whole program. Passing your
+own is still how you control cores, reuse a loaded model, or run two configs at
+once — see :func:`default_redactor` for what the cache costs and when it is
+rebuilt.
+
+Both spellings are accepted positionally: ``redact_any(source)`` and the older
+``redact_any(redactor, source)``. They are told apart by *type*, not by
+position count alone, and a ``Redactor`` is not one of the five things this
+function redacts, so the two can never collide.
 """
 from __future__ import annotations
 
+import dataclasses
 import enum
 import os
+import threading
 import warnings
+from collections.abc import Mapping
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any
 
+from ..catalog.registry import SDE_REGISTRY
 from ..errors import (
     AmbiguousInputError,
+    ConfigError,
     EmptyInputError,
     UnsupportedInputError,
 )
+from ..masking import MaskMode, MaskPolicy
 from . import registry
 from .dataframe import describe_frame, is_frame, is_pandas_frame
 from .options import DEFAULT_OPTIONS, RedactOptions
@@ -117,15 +163,300 @@ class AmbiguousInputWarning(UserWarning):
     """
 
 
+#: Sentinel for "this argument was not supplied". ``None`` cannot serve: it is
+#: a legal ``filename`` and would be a legal ``source`` for a caller who meant
+#: to pass one and computed it wrong — which must reach :func:`classify` and
+#: be refused by name, not be mistaken for an omission.
+_UNSET: Any = object()
+
+
+# ---------------------------------------------------------------- the mask
+
+
+#: Which :class:`masking.MaskPolicy` fields each mode reads, keyed by mode
+#: *value* so the lookup is a string miss rather than an ``AttributeError``
+#: when a mode this module predates comes past.
+#:
+#: A **declaration, not a derivation.** Which fields a mode reads is decided
+#: inside ``MaskPolicy.render``, and there is no sound way to ask a frozen
+#: dataclass that question from out here: every field is stored whatever the
+#: mode, so equality cannot tell, and rendering a probe finding to see whether
+#: the value mattered gives a false refusal for any bound-shaped parameter
+#: (a ``fill_max`` above the probe's width renders identically to the default
+#: and would be reported as ignored).
+#:
+#: So a mode absent from this table gets **no relevance check** — its keywords
+#: are still collected into the policy, and the mode itself still decides what
+#: to do with them. Adding a mode without adding a line here costs the check,
+#: not the feature. Rule 1 (the keyword must be a real ``MaskPolicy`` field)
+#: is derived and applies to every mode, known or not.
+MODE_PARAMETERS: Mapping[str, frozenset[str]] = {
+    MaskMode.PLACEHOLDER.value: frozenset({"template"}),
+    MaskMode.FIXED.value: frozenset({"literal"}),
+    MaskMode.FILL.value: frozenset({"fill_char", "fill_max"}),
+    MaskMode.CALLABLE.value: frozenset({"func"}),
+}
+
+#: Read by every mode, because ``render`` consults it before it looks at the
+#: mode at all.
+UNIVERSAL_PARAMETERS = frozenset({"per_sde"})
+
+
+def mask_parameters() -> frozenset[str]:
+    """Every keyword :func:`redact_any` will fold into a mask policy.
+
+    Derived from ``MaskPolicy``'s fields, minus ``mode`` — which is what
+    ``mask=`` itself says, and accepting both spellings would leave two
+    settings for one thing and no rule for which wins.
+    """
+    return frozenset(f.name for f in dataclasses.fields(MaskPolicy)) - {"mode"}
+
+
+def build_mask_policy(
+    mask: MaskPolicy | MaskMode | str | None,
+    params: Mapping[str, Any] | None = None,
+) -> MaskPolicy | None:
+    """Turn ``mask`` plus its mode-specific keywords into one policy.
+
+    Returns ``None`` for the one case that means "say nothing about
+    rendering": ``mask=None`` with no keywords. Everything else either
+    produces a policy or raises :class:`ConfigError` naming the parameter that
+    was wrong — never a policy that quietly drops what it was given.
+    """
+    given = dict(params or {})
+    if mask is not None and not isinstance(mask, (MaskPolicy, MaskMode, str)):
+        raise ConfigError(
+            f"mask must be a mode name, a 'module:qualname' string or a "
+            f"MaskPolicy, got {type(mask).__name__}."
+        )
+    if isinstance(mask, MaskPolicy):
+        if given:
+            raise ConfigError(
+                f"mask=MaskPolicy(...) is already a complete policy, and "
+                f"{_listed(given)} {_were(given)} passed alongside it. Which "
+                f"one wins would be invisible at the call site, so neither "
+                f"does: set {_them(given)} on the MaskPolicy, or pass a mode "
+                f"name instead of a policy."
+            )
+        return mask
+    accepted = mask_parameters()
+    unknown = sorted(k for k in given if k not in accepted)
+    if mask is None:
+        if not given:
+            return None
+        if unknown:
+            # Neither a keyword of the function that was called nor a field of
+            # the policy. Overwhelmingly a misspelling, and swallowing it into
+            # a policy that then ignores it is how `output_paths=` writes no
+            # file and reports success.
+            raise ConfigError(
+                f"{_listed(unknown)} {_were(unknown)} neither a redact_any "
+                f"keyword nor a mask parameter. Mask parameters: "
+                f"{', '.join(sorted(accepted))}."
+            )
+        raise ConfigError(
+            f"{_listed(given)} {_were(given)} given without mask=, so nothing "
+            f"would read {_them(given)} and the document would render in "
+            f"whatever style the redactor's config already had — a run that "
+            f"succeeds and is masked the way you did not ask for. Name the "
+            f"mode too: mask='<mode>'."
+        )
+
+    if unknown:
+        hint = " (mode is what mask= says)" if "mode" in unknown else ""
+        raise ConfigError(
+            f"{_listed(unknown)} {_were(unknown)} not a mask "
+            f"parameter{hint}. redact_any folds these into the policy: "
+            f"{', '.join(sorted(accepted))}."
+        )
+
+    mode, implied = _mode_of(mask)
+    if implied and "func" in given:
+        raise ConfigError(
+            f"mask={mask!r} already names the function to call, and func="
+            f"{given['func']!r} names another one. Pass one of the two."
+        )
+    merged = {**implied, **given}
+    _refuse_parameters_the_mode_ignores(mode, merged)
+    if "per_sde" in merged:
+        merged["per_sde"] = _coerce_per_sde(merged["per_sde"])
+    return MaskPolicy(mode=mode, **merged)
+
+
+def _mode_of(mask: MaskMode | str) -> tuple[Any, dict[str, Any]]:
+    """``(mode, fields the spelling implies)`` for a mode name or a func spec.
+
+    ``MaskMode(value)`` is the whole mode lookup, so every mode the enum has
+    ever gained or will gain resolves here without a line being written. The
+    colon is what separates the two spellings, and no mode name contains one.
+    """
+    if isinstance(mask, MaskMode):
+        return mask, {}
+    text = str(mask)
+    try:
+        return MaskMode(text), {}
+    except ValueError:
+        pass
+    if ":" in text:
+        module_name, _, attr = text.partition(":")
+        if not module_name.strip() or not attr.strip():
+            # `MaskPolicy` accepts this and `render` refuses it, which means a
+            # document with no findings would run green on a spec that can
+            # never work. The shape is free to check here, so it is.
+            half = "module" if not module_name.strip() else "name"
+            raise ConfigError(
+                f"mask={text!r} is not a 'module:qualname' spec — the {half} "
+                f"half is empty. Nothing would resolve it, and a document "
+                f"that happened to have no findings would not notice."
+            )
+        return MaskMode.CALLABLE, {"func": text}
+    raise ConfigError(
+        f"unknown mask mode {text!r}. Modes: "
+        f"{', '.join(m.value for m in MaskMode)}. A callable mask is written "
+        f"'module:qualname' — the colon is what tells the two apart."
+    )
+
+
+def _refuse_parameters_the_mode_ignores(mode: Any, given: Mapping[str, Any]) -> None:
+    declared = MODE_PARAMETERS.get(getattr(mode, "value", mode))
+    if declared is None:
+        # A mode newer than this module. See MODE_PARAMETERS: unchecked, not
+        # dropped — the keyword is still folded into the policy below.
+        return
+    ignored = sorted(set(given) - declared - UNIVERSAL_PARAMETERS)
+    if not ignored:
+        return
+    reads = sorted(declared | UNIVERSAL_PARAMETERS)
+    raise ConfigError(
+        f"mask={getattr(mode, 'value', mode)!r} does not read "
+        f"{_listed(ignored)}, so passing "
+        f"{_them(ignored)} would configure nothing and the document would "
+        f"render as if {_they(ignored)} had never been written. This mode "
+        f"reads: {', '.join(reads)}."
+    )
+
+
+def _coerce_per_sde(per_sde: Any) -> dict[str, MaskPolicy]:
+    """Accept ``{"SDE_03": "fill"}`` as well as ``{"SDE_03": MaskPolicy(...)}``.
+
+    The SDE ids are checked against the registry, because a per-SDE override
+    on an id that does not exist never fires and never says so — the same
+    silent no-op the mode-parameter rules above exist for. Only policies built
+    *here* are checked; a ``MaskPolicy`` constructed directly is the sibling
+    validation in :mod:`masking`, not this module's business.
+    """
+    if not isinstance(per_sde, Mapping):
+        raise ConfigError(
+            f"per_sde must be a mapping of SDE id to policy, got "
+            f"{type(per_sde).__name__}"
+        )
+    out: dict[str, MaskPolicy] = {}
+    for sde_id, value in per_sde.items():
+        if sde_id not in SDE_REGISTRY:
+            raise ConfigError(
+                f"per_sde names unknown SDE id {sde_id!r}, which no finding "
+                f"can ever carry — the override would never fire and nothing "
+                f"would report that it had not."
+            )
+        if value is None:
+            raise ConfigError(
+                f"per_sde[{sde_id!r}] is None. Drop the entry to leave that "
+                f"SDE on the outer policy."
+            )
+        built = build_mask_policy(value)
+        assert built is not None  # only mask=None returns None
+        out[sde_id] = built
+    return out
+
+
+def _listed(names) -> str:
+    quoted = [f"{name}=" for name in names]
+    return quoted[0] if len(quoted) == 1 else ", ".join(quoted)
+
+
+def _were(names) -> str:
+    return "was" if len(names) == 1 else "were"
+
+
+def _them(names) -> str:
+    return "it" if len(names) == 1 else "them"
+
+
+def _they(names) -> str:
+    return "it" if len(names) == 1 else "they"
+
+
+# ------------------------------------------------------- the cached redactor
+
+
+_DEFAULT_LOCK = threading.Lock()
+_DEFAULT_REDACTOR: Redactor | None = None
+_DEFAULT_PID: int | None = None
+
+
+def default_redactor() -> Redactor:
+    """The ``Redactor`` :func:`redact_any` uses when it is not given one.
+
+    **Cached for the life of the process, and never closed on its own.** It
+    owns an ONNX session and a one-thread executor, both of which take real
+    time to build, and the whole point of the argument being optional is that
+    a one-liner does not pay that twice. Nothing here can know when the caller
+    has finished, so nothing here guesses: :func:`close_default_redactor`
+    releases it, and a process that never calls it releases everything at
+    exit, the way it would for any other module-level object.
+
+    Built under a lock, so two threads racing the first call get one session
+    rather than two — the second would load the model again and then be
+    dropped on the floor.
+
+    **Rebuilt after a fork.** An ONNX session inherited across ``fork`` is the
+    deadlock :mod:`parallel` spawns to avoid, and a child that redacts through
+    the front door would otherwise be using the parent's. The pid is checked,
+    and a stale instance is abandoned rather than closed: the handles it names
+    belong to the parent.
+
+    It is a plain ``Redactor()`` on default config. A caller who needs anything
+    else — fewer cores, a different threshold, ML off — passes their own, which
+    is also the only way to hold one open across calls deliberately.
+    """
+    global _DEFAULT_REDACTOR, _DEFAULT_PID
+    from ..engine import Redactor as _Redactor
+
+    pid = os.getpid()
+    with _DEFAULT_LOCK:
+        if _DEFAULT_REDACTOR is None or _DEFAULT_PID != pid:
+            _DEFAULT_REDACTOR = _Redactor()
+            _DEFAULT_PID = pid
+        return _DEFAULT_REDACTOR
+
+
+def close_default_redactor() -> None:
+    """Release the cached default. Safe at any time; a no-op when unused.
+
+    The next :func:`redact_any` without a ``redactor`` builds a fresh one.
+    """
+    global _DEFAULT_REDACTOR, _DEFAULT_PID
+
+    with _DEFAULT_LOCK:
+        stale, _DEFAULT_REDACTOR, _DEFAULT_PID = _DEFAULT_REDACTOR, None, None
+    if stale is not None:
+        stale.close()
+
+
 def redact_any(
-    redactor: Redactor,
-    source: Any,
+    source_or_redactor: Any = _UNSET,
+    legacy_source: Any = _UNSET,
+    /,
     *,
+    redactor: Redactor | None = None,
+    source: Any = _UNSET,
     kind: InputKind | str = InputKind.AUTO,
     filename: str | Path | None = None,
     output_path: str | Path | None = None,
     options: RedactOptions = DEFAULT_OPTIONS,
     media_type: str | None = None,
+    mask: MaskPolicy | MaskMode | str | None = None,
+    **mask_params: Any,
 ) -> FileRedactionResult:
     """Redact anything this library can read, and refuse anything it cannot.
 
@@ -136,15 +467,45 @@ def redact_any(
     document is in ``redacted_text``, ``redacted_bytes`` or ``redacted_frame``
     according to what went in.
 
+    ::
+
+        redact_any(source)                                # cached default
+        redact_any(source, redactor=r)                    # your own
+        redact_any(r, source)                             # the pre-0.3 order
+        redact_any(source, mask="fill", fill_char="#")
+        redact_any(source, mask=MaskPolicy(...))          # full control
+        redact_any(source, mask="mypkg.masks:render")     # a callable
+
     ``kind=`` forces the interpretation and is the documented way past the
     ambiguity in both directions: ``kind="text"`` scans a string that looks
     like a filename, ``kind="path"`` opens one that does not.
+
+    ``mask=`` renders this call and beats the redactor's ``config.mask``.
+    Omitted, nothing about rendering changes — which is what makes an existing
+    call byte-identical. A keyword that is not a mask parameter, or one the
+    chosen mode does not read, is a :class:`ConfigError` naming it; see this
+    module's docstring for why that is worth a refusal.
     """
+    # The mask is settled first: it is pure argument checking, and resolving
+    # the target may *build* a Redactor. A misspelled parameter should not
+    # cost an ONNX session before it is refused.
+    policy = build_mask_policy(mask, mask_params)
+    engine, document = _resolve_target(
+        source_or_redactor, legacy_source, redactor, source
+    )
+    if policy is not None:
+        if options.mask is not None and options.mask is not policy:
+            raise ConfigError(
+                "mask= and RedactOptions(mask=...) both name a policy for this "
+                "call. Whichever lost would be a mask somebody configured and "
+                "nothing applied, so neither wins: pass one of the two."
+            )
+        options = dataclasses.replace(options, mask=policy)
     declared = InputKind(kind)
-    resolved = classify(source) if declared is InputKind.AUTO else declared
+    resolved = classify(document) if declared is InputKind.AUTO else declared
     return _dispatch(
-        redactor,
-        source,
+        engine,
+        document,
         resolved,
         # A caller who wrote kind="path" has already answered the question the
         # ambiguity warning asks. Warning them anyway is how a warning stops
@@ -155,6 +516,66 @@ def redact_any(
         options=options,
         media_type=media_type,
     )
+
+
+def _resolve_target(
+    first: Any, second: Any, redactor: Redactor | None, source: Any
+) -> tuple[Redactor, Any]:
+    """Sort the two accepted spellings into ``(redactor, source)``.
+
+    Told apart by **type**, not by how many arguments arrived: a ``Redactor``
+    is not a path, bytes, a stream, a frame or text, so it can never be the
+    document, and a document can never be mistaken for the engine. Every
+    ambiguity is therefore a duplicate rather than a guess, and each one
+    raises naming both spellings — the alternative is a silently preferred
+    argument, and the one that lost would be a redactor whose config, cores
+    and loaded model the run did not use.
+    """
+    from ..engine import Redactor as _Redactor
+
+    if second is not _UNSET:
+        if not isinstance(first, _Redactor):
+            raise TypeError(
+                f"redact_any(a, b) is the pre-0.3 order and means "
+                f"redact_any(redactor, source), but the first argument is a "
+                f"{type(first).__name__}, not a Redactor. Pass the source "
+                f"alone — redact_any(source) — or name the keyword you meant."
+            )
+        _refuse_duplicate(redactor, source)
+        return first, second
+    if first is not _UNSET:
+        if isinstance(first, _Redactor):
+            if source is _UNSET:
+                raise TypeError(
+                    "redact_any(redactor) was given a Redactor and nothing to "
+                    "redact. Pass the document too: redact_any(redactor, "
+                    "source), or redact_any(source) to use the cached default."
+                )
+            if redactor is not None:
+                raise TypeError("redactor= was given twice")
+            return first, source
+        if source is not _UNSET:
+            raise TypeError(
+                "redact_any got a source positionally and source= as well; "
+                "pass one of the two."
+            )
+        return redactor if redactor is not None else default_redactor(), first
+    if source is _UNSET:
+        raise TypeError(
+            "redact_any needs something to redact: a path, bytes, a file-like "
+            "object, a pandas DataFrame or text."
+        )
+    return redactor if redactor is not None else default_redactor(), source
+
+
+def _refuse_duplicate(redactor: Redactor | None, source: Any) -> None:
+    if redactor is not None:
+        raise TypeError("redactor= was given twice")
+    if source is not _UNSET:
+        raise TypeError(
+            "redact_any got a source positionally and source= as well; pass "
+            "one of the two."
+        )
 
 
 def classify(source: Any) -> InputKind:
