@@ -31,11 +31,20 @@ from __future__ import annotations
 #: Detectable SDEs that deliberately get no surrogate and fall back to the
 #: placeholder. A plausible fake is a liability rather than a convenience when
 #: the element is a credential someone might try (``PASSWORD``,
-#: ``SECURITY_QA``), raw magnetic-stripe data that only means anything if it is
-#: real (``TRACK_DATA``), or a clinical or biometric statement about a person
-#: that a reader would take at face value (``HEALTH_INFO``, ``BIOMETRIC``).
+#: ``SECURITY_QA``, ``CARD_SECURITY_CODE``), raw magnetic-stripe data that only
+#: means anything if it is real (``TRACK_DATA``), or a clinical or biometric
+#: statement about a person that a reader would take at face value
+#: (``HEALTH_INFO``, ``BIOMETRIC``).
+#:
+#: ``SDE_36`` is here for a second reason that generalises: a card security code
+#: has **no checksum and no allocation rule**, so there is no way to make a fake
+#: one invalid. Every three- or four-digit string is somebody's live CVV. A pool
+#: of them is a pool of working credentials, and it was also degenerate in
+#: practice — `000`, `001`, `0000` and `0001` contain one another, so the echo
+#: guard fired on half of them. "Deliberately invalid" is the property that makes
+#: a surrogate safe; where an element cannot have it, it gets a label instead.
 NO_POOL: frozenset[str] = frozenset(
-    {"SDE_04", "SDE_09", "SDE_12", "SDE_13", "SDE_25"}
+    {"SDE_04", "SDE_09", "SDE_12", "SDE_13", "SDE_25", "SDE_36"}
 )
 
 #: SDE id -> the pool it draws from. Every tuple is non-empty and duplicate-free.
@@ -134,8 +143,7 @@ POOLS: dict[str, tuple[str, ...]] = {
     ),
     # SDE_35 Card expiry: month 13 fails expiry_plausible().
     "SDE_35": ("13/29", "13/30", "13/31", "13/32"),
-    # SDE_36 Card security code. Three and four digit forms both appear.
-    "SDE_36": ("000", "0000", "001", "0001"),
+    # SDE_36 has no pool -- see NO_POOL. There is no invalid CVV.
     # SDE_40 Date of birth: 29 February in a common year is not a date.
     "SDE_40": (
         "1901-02-29",

@@ -424,6 +424,57 @@ def test_every_pool_is_non_empty_and_duplicate_free():
         assert len(set(pool)) == len(pool), f"{sde_id} has a duplicate"
 
 
+def test_no_pool_entry_is_a_substring_of_another_entry_in_its_pool():
+    """A defect found by reading the pools back through the guard.
+
+    The old ``SDE_36`` pool was ``("000", "0000", "001", "0001")``, and three of
+    those contain another. Rendering a real `000` therefore hit the echo guard
+    whichever of the two containing entries the HMAC picked — half the pool.
+    Short numeric pools are where this happens, so the invariant is checked over
+    all of them rather than fixed once.
+    """
+    for sde_id, pool in POOLS.items():
+        pairs = [(a, b) for a in pool for b in pool if a != b and a in b]
+        assert not pairs, f"{sde_id}: {pairs}"
+
+
+def test_a_card_security_code_gets_no_surrogate_because_none_can_be_invalid():
+    """The generalisable half of that defect. A CVV has no checksum and no
+    allocation rule, so every three-digit string is somebody's live code and a
+    pool of fakes is a pool of working credentials."""
+    assert not has_pool("SDE_36")
+    assert "SDE_36" in NO_POOL
+    cvv = finding(sde_id="SDE_36", mask="CARD_SECURITY_CODE",
+                  matched_text="123", start=0, end=3)
+    assert MODES["surrogate"].render(cvv) == "<CARD_SECURITY_CODE>"
+
+
+def test_re_redacting_a_surrogate_refuses_rather_than_passing_it_through():
+    """Feeding this module's own output back in maps a value to itself about
+    one time in the pool size, and the guard cannot tell "this was already a
+    fake" from "the pool collided with a real value". Refusing is the only safe
+    answer, and the message says where to look."""
+    refusals = 0
+    total = 0
+    for sde_id, pool in POOLS.items():
+        for value in pool:
+            total += 1
+            f = finding(sde_id=sde_id, mask="X", matched_text=value,
+                        start=0, end=len(value))
+            try:
+                out = MODES["surrogate"].render(f)
+            except ConfigError as exc:
+                refusals += 1
+                assert "already-redacted file is redacted again" in str(exc)
+            else:
+                assert out != value
+    assert total > 150
+    assert 0 < refusals < total * 0.3, (
+        f"{refusals}/{total}: a refusal rate near zero or near one means the "
+        f"selection is no longer a uniform pick"
+    )
+
+
 def test_every_pool_names_a_real_sde():
     for sde_id in POOLS:
         assert sde_id in SDE_REGISTRY, sde_id

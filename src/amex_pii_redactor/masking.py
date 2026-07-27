@@ -315,9 +315,19 @@ class MaskPolicy:
             where = f"mask func {self.func!r}" if self.mode is MaskMode.CALLABLE else (
                 f"mode={self.mode.value!r}"
             )
+            hint = ""
+            if self.mode is MaskMode.SURROGATE:
+                # By far the likeliest cause, and not obvious from the message
+                # alone: the pool picked the value it was handed, which happens
+                # when the input is already this module's own output.
+                hint = (
+                    "; the pool selected the value it was given, which is what "
+                    "happens when an already-redacted file is redacted again — "
+                    "see docs/redaction-types.md, 'some surrogates are re-detected'"
+                )
             raise ConfigError(
                 f"{where} echoed the matched text back into the output, which "
-                f"would defeat redaction"
+                f"would defeat redaction{hint}"
             )
         return out
 
