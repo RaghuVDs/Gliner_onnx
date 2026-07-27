@@ -366,13 +366,29 @@ def test_the_dictation_view_is_built_for_propagation_alone():
 
 def test_no_corpus_document_gains_or_loses_a_finding(differential_texts):
     """The corpora contain no spelled run at all — `test_dictation.py` pins
-    that — so this pass must be provably inert over every one of them."""
-    cfg = RedactorConfig.pattern_only()
-    with Redactor(cfg) as on, Redactor(replace(cfg, dictation=False)) as off:
+    that — so this pass must be provably inert over every one of them.
+
+    Asked of ``restated`` directly rather than by toggling ``dictation``. That
+    switch gates three passes, and `corpus_coverage.jsonl` now carries six
+    documents that exercise one of the others (`readback`, whose own
+    differential is in `test_readback.py`), so flipping it stopped being a
+    measurement of *this* pass. Calling it here is also strictly sharper: the
+    findings handed to it include everything propagation already claimed, so it
+    is offered more to restate than the engine ever offers it, and it must still
+    claim nothing.
+    """
+    from amex_pii_redactor.recognizers import DICTATION_VIEW
+
+    with Redactor(RedactorConfig.pattern_only()) as r:
         for text in differential_texts:
-            before = [(f.sde_id, f.start, f.end) for f in off.analyze(text)]
-            after = [(f.sde_id, f.start, f.end) for f in on.analyze(text)]
-            assert before == after, f"restatement changed {text[:60]!r}"
+            view = r._build_views(text).get(DICTATION_VIEW)
+            if view is None:
+                continue
+            claimed = restated(view, r.analyze(text))
+            assert claimed == [], (
+                f"restatement changed {text[:60]!r}: "
+                f"{[f.matched_text for f in claimed]}"
+            )
 
 
 def test_a_restatement_can_only_add_to_what_was_found(differential_texts):
