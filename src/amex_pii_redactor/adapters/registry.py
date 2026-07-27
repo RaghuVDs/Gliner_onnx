@@ -314,6 +314,18 @@ def get(name: str) -> AdapterSpec:
     return spec
 
 
+def claims_extension(suffix: str) -> bool:
+    """Whether some declared format claims this file extension.
+
+    Read by :func:`route.looks_like_path` to tell a filename from a sentence.
+    It has to come from the registry rather than from a list in that module,
+    because the two would drift and the direction of the drift is one-sided: a
+    new format whose extension nobody added here makes `"export.orc"` read as
+    prose, which is the leak this whole path exists to prevent.
+    """
+    return bool(suffix) and suffix.lower() in _BY_EXTENSION
+
+
 def identify_magic(head: bytes) -> str | None:
     """The format the leading bytes declare, if any."""
     for sig, name in _MAGIC:
@@ -438,6 +450,7 @@ __all__ = [
     "ENTRY_POINT_GROUP",
     "SPECS",
     "AdapterSpec",
+    "claims_extension",
     "describe",
     "get",
     "identify_magic",

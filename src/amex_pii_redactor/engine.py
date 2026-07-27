@@ -287,6 +287,36 @@ class Redactor:
 
         return redact_frame(self, frame, options=options or _Options())
 
+    def redact_any(
+        self,
+        source,
+        *,
+        kind: str = "auto",
+        filename: str | Path | None = None,
+        output_path: str | Path | None = None,
+        options: RedactOptions | None = None,
+        media_type: str | None = None,
+    ) -> FileRedactionResult:
+        """Redact a path, bytes, a stream, a dataframe or text — the way in.
+
+        The recommended entry point. It detects what it was handed and routes
+        to the machinery above, refusing rather than guessing where the two
+        readings of a `str` are both plausible; ``kind=`` is the override in
+        either direction. See :mod:`adapters.route`.
+        """
+        from .adapters.options import RedactOptions as _Options
+        from .adapters.route import redact_any as _redact_any
+
+        return _redact_any(
+            self,
+            source,
+            kind=kind,
+            filename=filename,
+            output_path=output_path,
+            options=options or _Options(),
+            media_type=media_type,
+        )
+
     # ------------------------------------------------------------- internals
 
     @property

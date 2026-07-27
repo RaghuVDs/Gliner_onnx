@@ -72,6 +72,19 @@ class MalformedDocumentError(FormatError):
     """The document is not well-formed for its declared format."""
 
 
+class AmbiguousInputError(FormatError):
+    """The front door cannot tell which of two inputs it was handed.
+
+    Raised only by :func:`redact_any`, and only for a `str` that is shaped
+    like a filename but names nothing on disk. Both readings are plausible and
+    the two wrong answers are not symmetric: reading a filename as text
+    redacts twenty characters, reports zero findings, and leaves the whole
+    file in the clear — an undetectable leak with a green run. Reading text as
+    a filename raises. So the ambiguous case refuses and names both overrides
+    rather than picking the cheap one.
+    """
+
+
 class EmptyInputError(FormatError):
     """There was nothing to scan, and that is reported rather than passed.
 

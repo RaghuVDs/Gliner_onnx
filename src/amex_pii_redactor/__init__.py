@@ -1,18 +1,24 @@
 """amex_pii_redactor: enterprise PII redaction driven by the Amex SDE catalog.
 
-Typical use::
+The recommended way in is :func:`redact_any`, which takes a path, raw bytes, a
+file-like object, a pandas ``DataFrame`` or plain text and routes it to the
+right machinery::
 
-    from amex_pii_redactor import Redactor
+    from amex_pii_redactor import Redactor, redact_any
 
     with Redactor() as r:
-        result = r.redact("call John at 555-867-5309, SSN 123-45-6789")
-        print(result.redacted_text)
-        print(r.redact_dataframe(frame).redacted_frame)
+        print(redact_any(r, "customers.csv").report.summary())
+        print(redact_any(r, "call John, SSN 123-45-6789").redacted_text)
+        print(redact_any(r, dataframe).redacted_frame)
+
+It refuses rather than guesses where a `str` could be either a filename or the
+text itself; ``kind="text"`` and ``kind="path"`` settle it explicitly.
 """
 from .catalog import SDE, AxpClass, Category, Risk, SdeClass, all_sdes, detectable_sdes, get_sde
 from .config import RedactorConfig
 from .cores import CoreBudget, CoreBudgetClamped
 from .errors import (
+    AmbiguousInputError,
     ConfigError,
     EmptyInputError,
     InputTooLargeError,
@@ -33,14 +39,17 @@ _LAZY = {
     "Redactor": "amex_pii_redactor.engine",
     "FileRedactionResult": "amex_pii_redactor.adapters.driver",
     "FindingsReport": "amex_pii_redactor.adapters.report",
+    "InputKind": "amex_pii_redactor.adapters.route",
     "RedactOptions": "amex_pii_redactor.adapters.options",
     "ReportOptions": "amex_pii_redactor.adapters.options",
     "TypedWriteBack": "amex_pii_redactor.adapters.dataframe",
+    "redact_any": "amex_pii_redactor.adapters.route",
     "redact_dataframe": "amex_pii_redactor.adapters.redact",
 }
 
 __all__ = [
     "SDE",
+    "AmbiguousInputError",
     "AxpClass",
     "Category",
     "ConfigError",
@@ -51,6 +60,7 @@ __all__ = [
     "FileRedactionResult",
     "Finding",
     "FindingsReport",
+    "InputKind",
     "InputTooLargeError",
     "MaskMode",
     "MaskPolicy",
@@ -70,6 +80,7 @@ __all__ = [
     "all_sdes",
     "detectable_sdes",
     "get_sde",
+    "redact_any",
     "redact_dataframe",
 ]
 
