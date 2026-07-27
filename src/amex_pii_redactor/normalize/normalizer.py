@@ -122,8 +122,28 @@ def _normalize_char(ch: str) -> str:
     mapped = CONFUSABLES.get(ch)
     if mapped is not None:
         return mapped
-    if unicodedata.category(ch) == "Cf":  # any other invisible format char
+    category = unicodedata.category(ch)
+    if category == "Cf":  # any other invisible format char
         return ""
+    if category == "Nd":
+        # Any decimal digit becomes its ASCII value. NFKC folds the fullwidth
+        # and mathematical forms, but it leaves 610 of Unicode's 680 `Nd` code
+        # points exactly as they are -- Arabic-Indic, Devanagari, Bengali, Thai
+        # and every other script's own digits -- and those then fail the
+        # `[0-9]` that every numeric recognizer is written with. An SSN typed
+        # in Arabic-Indic digits was not redacted at all.
+        #
+        # Reading the replacement off the character's own decimal value closes
+        # every script at once and cannot go stale as Unicode adds more: it is
+        # derived from the property that makes the character a digit, not from
+        # a list of the digits anyone had heard of. It also agrees with NFKC
+        # wherever NFKC has an opinion -- of the 70 `Nd` code points NFKC does
+        # rewrite, all 70 rewrite to exactly this digit -- so no existing
+        # behaviour moves.
+        #
+        # 1 -> 1, so `normalize()` still hands back the identity offset map and
+        # the leak surface is untouched.
+        return str(unicodedata.decimal(ch))
     return unicodedata.normalize("NFKC", ch)
 
 
