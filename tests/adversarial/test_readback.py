@@ -250,6 +250,143 @@ def test_a_multiplied_digit_counts_as_spoken():
     ]
 
 
+# ---------------------------------------- a month inside a credential
+
+
+#: The password dictated in the transcript, and the words that dictate it.
+#: `double dollar sign` is a multiplier over a two-word symbol name, and `May`
+#: is the one multi-letter word read as its own letters.
+_PW_SPOKEN = (
+    "capital P, lowercase a, double dollar sign, w, zero, r, d, underscore, "
+    "May, 2026, exclamation mark"
+)
+_PW_VALUE = "Pa$$w0rd_May2026!"
+
+
+def test_the_transcript_password_readback_is_claimed_whole():
+    text = f'The temporary password is "{_PW_VALUE}". That\'s {_PW_SPOKEN}.'
+    got = read(text, _PW_VALUE)
+    assert [f.matched_text for f in got] == [_PW_SPOKEN]
+    assert text[got[0].start:got[0].end] == got[0].matched_text
+
+
+def test_those_words_do_not_claim_a_password_they_do_not_spell():
+    """The same sentence against `P@ssw0rd_May2026!`, which it does not spell.
+
+    Two characters differ and they differ in opposite directions: `lowercase a`
+    is `a` where that value has `@`, and `double dollar sign` is `$$` where it
+    has `ss`. Claiming it would need the letter `a` to read as `@` -- making
+    every `a` in prose a candidate symbol -- and `double dollar sign` to read as
+    `ss`, which is not a reading of anything. The pass refuses, and refusing is
+    the correct answer: a readback that does not reconstruct the value is not a
+    readback of it.
+    """
+    other = "P@ssw0rd_May2026!"
+    text = f'The temporary password is "{other}". That\'s {_PW_SPOKEN}.'
+    assert read(text, other) == []
+
+
+@pytest.mark.parametrize(
+    "spoken",
+    [
+        ("capital P, at sign, s, s, w, zero, r, d, underscore, May, 2026, "
+         "exclamation mark"),
+        ("capital P, at sign, double s, w, zero, r, d, underscore, May, 2026, "
+         "exclamation mark"),
+        ("capital P, at symbol, double s, w, zero, r, d, underscore, may, "
+         "twenty twenty-six, exclamation point"),
+    ],
+)
+def test_the_corpus_password_reads_back_when_the_words_spell_it(spoken):
+    """`P@ssw0rd_May2026!` is the corpus's own credential, and every form of
+    words that actually names its characters reconstructs it -- including
+    `twenty twenty-six` for the year."""
+    value = "P@ssw0rd_May2026!"
+    text = f'password is "{value}". That\'s {spoken}.'
+    assert [f.matched_text for f in read(text, value)] == [spoken]
+
+
+@pytest.mark.parametrize(
+    ("value", "spoken"),
+    [
+        ("Login_Jan2026", "l o g i n underscore Jan 2026"),
+        ("Sept2026x", "Sept 2026 x"),
+        ("acmeDecember99", "a c m e December ninety-nine"),
+    ],
+)
+def test_a_month_is_read_as_its_own_letters(value, spoken):
+    text = f'passcode "{value}" set. It reads {spoken}.'
+    assert [f.matched_text for f in read(text, value)] == [spoken], text
+
+
+def test_a_month_beside_a_year_is_not_evidence_anybody_spoke():
+    """The decisive property, and the whole reason a month may be read at all.
+
+    `May 2026` reconstructs the credential `May2026` character for character.
+    It is refused because neither token is evidence of speech -- a month is read
+    the way a run of digits is -- so the "somebody has to have said something"
+    rule turns it down exactly as it turns down three cells of a CSV.
+
+    Note that no other guard would: the span is longer than the value, so the
+    plain-occurrence check passes it through.
+    """
+    text = 'passcode "May2026" set. The May 2026 statement was mailed.'
+    assert read(text, "May2026") == []
+    spelled = 'passcode "May2026" set. That is m a y two zero two six.'
+    assert [f.matched_text for f in read(spelled, "May2026")] == [
+        "m a y two zero two six"
+    ]
+
+
+MONTH_PROSE_DECOYS = [
+    (('passcode "Tr0p1cal#2026!" set. Payment is due in May, and the March '
+      "and August statements were mailed in October."),
+     "Tr0p1cal#2026!", "SDE_09"),
+    ("ssn 000-12-3401 on file. He may sign in May or June, or march in April.",
+     "000-12-3401", "SDE_11"),
+    ('passcode "May2026" set. She may travel in May 2026 and again in Dec 2026.',
+     "May2026", "SDE_09"),
+]
+
+
+@pytest.mark.parametrize(("text", "value", "sde"), MONTH_PROSE_DECOYS)
+def test_month_prose_is_not_claimed(text, value, sde):
+    assert read(text, value, sde) == [], text
+
+
+#: The two shapes that fall out the moment the month table is generalized to
+#: "any word read as its own letters, marked unspoken" -- the obvious way to
+#: avoid enumerating 24 months, and the reason it was not taken.
+#:
+#: Both were measured under that rule and claimed. Neither shows up in any
+#: corpus: under the general rule all eight pattern corpora keep byte-identical
+#: `(tp, fp, fn)` and `corpus_negatives.jsonl` stays at zero, so the corpora
+#: cannot report this and the decoys are the only place it is visible.
+GENERALIZED_MONTH_RULE_DECOYS = [
+    # exactly the false positive the first structural property exists to
+    # prevent, reached because one spoken token anywhere satisfies the third
+    ("Name Highsmith-1 on file. The high smith dash one signed.",
+     "Highsmith-1", "SDE_64"),
+    # ordinary prose that names the characters of a credential
+    ('passcode "Summer2026!" set. Summer 2026, exclamation mark, was the theme.',
+     "Summer2026!", "SDE_09"),
+]
+
+
+@pytest.mark.parametrize(("text", "value", "sde"), GENERALIZED_MONTH_RULE_DECOYS)
+def test_a_word_outside_the_month_table_is_not_read_as_its_own_letters(
+    text, value, sde
+):
+    """The month table is closed at 24 entries, and this is what that buys.
+
+    `high smith dash one` rebuilding `Highsmith-1` is the case the module's
+    first structural property is written against; `dash` and `one` are spoken,
+    so the third property does not save it. Enumerating months keeps every
+    other multi-letter word unreadable.
+    """
+    assert read(text, value, sde) == [], text
+
+
 # ------------------------------------------- the separators nobody says aloud
 
 

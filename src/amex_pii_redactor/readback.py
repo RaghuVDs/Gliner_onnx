@@ -24,10 +24,15 @@ leak surface at all.
 Three structural properties do the safety work, and each is worth stating
 because none of them is a threshold anybody has to tune:
 
-* **No multi-letter word is ever read as itself.** A token is a single letter, a
-  run of digits, or a word from the vocabulary below. Nothing else matches. So
-  `Highsmith` cannot be reconstructed out of `the high smith`, and a plain
-  occurrence of a value cannot be re-claimed here -- `propagate` owns those.
+* **No multi-letter word is read as itself on its own evidence.** A token is a
+  single letter, a run of digits, or a word from the vocabulary below. Nothing
+  else matches. So `Highsmith` cannot be reconstructed out of `the high smith`,
+  and a plain occurrence of a value cannot be re-claimed here -- `propagate`
+  owns those. The one word read as its own letters is a month name, and it is
+  read the way a run of digits is: as characters that were already sitting
+  there, never as evidence anybody spoke. So `May 2026` cannot claim the
+  credential `May2026` either — the third property below refuses it, and refuses
+  it for the same reason it refuses three cells of a CSV.
 * **The whole value or nothing.** A readback that stops halfway matches nothing,
   because the alignment only succeeds having consumed every character. There is
   no partial credit and therefore no way to redact a prefix of some prose that
@@ -167,6 +172,34 @@ _CASE_WORDS = frozenset(
 #: The digit words that may follow a ten or precede `hundred`. Zero does
 #: neither, so it is excluded rather than filtered at the call site.
 _UNIT_WORDS = {word: d for word, d in _DIGIT_WORDS.items() if d != "0"}
+
+#: Month names, read as their own letters. The only multi-letter word that is,
+#: and the exception is narrower than it looks.
+#:
+#: `Pa$$w0rd_May2026!` is dictated `...underscore, May, 2026, exclamation mark`.
+#: Nobody spells a month out, for the same reason nobody reads `2026` as four
+#: separate digits -- so a month is read exactly the way a run of digits is,
+#: **including the part that does the safety work: it is not evidence anybody
+#: spoke.**
+#:
+#: That is the whole defence of this table, and it is testable rather than
+#: rhetorical. `May 2026` in prose reconstructs the credential `May2026`
+#: character for character, and is still refused, because no character of it was
+#: said out loud -- the third structural property turns it down exactly as it
+#: turns down three CSV cells whose digits concatenate into an account number.
+#: A month can therefore only ever appear *inside* a readback somebody else
+#: proved was spoken, which is what `underscore` and `exclamation mark` do in
+#: the line above.
+#:
+#: Closed and enumerable at 24 entries, which is the other half of the argument.
+#: The general form -- any word read as its own letters, marked unspoken -- was
+#: measured and rejected; see the commit for what it claimed.
+_MONTH_WORDS = frozenset({
+    "january", "february", "march", "april", "may", "june", "july",
+    "august", "september", "october", "november", "december",
+    "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sept", "sep",
+    "oct", "nov", "dec",
+})
 
 #: Characters of the *value* a readback is allowed not to say out loud.
 #:
@@ -439,9 +472,10 @@ def _readings(tokens: Sequence[tuple[str, int, int]], ti: int) -> Reading:
     Ordered most specific first, so a two-word symbol name is tried before the
     one-word reading of its first half.
 
-    ``spoken`` is false for exactly one reading — a run of digits read as
-    itself. Those are the characters that were already there; everything else
-    is somebody naming a character in English.
+    ``spoken`` is false for exactly two readings — a run of digits read as
+    itself, and a month name read as its own letters. Those are the characters
+    that were already there; everything else is somebody naming a character in
+    English.
 
     Computed once per token for the whole document rather than per candidate
     alignment: with 300 confirmed values and 20 000 tokens the inner loop is
@@ -485,6 +519,11 @@ def _readings(tokens: Sequence[tuple[str, int, int]], ti: int) -> Reading:
     symbol = _SYMBOL_WORDS.get(token)
     if symbol is not None:
         out.append((symbol, 1, True))
+    if token in _MONTH_WORDS:
+        # The second reading nobody spoke. A month inside a credential is read
+        # the way a run of digits is -- characters that were already sitting
+        # there -- and :data:`_MONTH_WORDS` is where that is argued.
+        out.append((token, 1, False))
     if token in _CASE_WORDS:
         out.append(("", 1, False))
     return tuple(out)
