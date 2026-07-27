@@ -13,7 +13,10 @@ entity while the output looks redacted — so the tests below are:
 
 1. a differential against the previous implementation, bit for bit, on
    generated strings mixing zero-width characters, ligatures, bidi marks,
-   homoglyphs, fullwidth forms and combining marks;
+   homoglyphs, fullwidth forms, combining marks, foreign decimal digits and
+   invisible marks -- the last two being the classes the digit-fold and
+   strip rules added, which reach the same 1 -> 1 and 1 -> 0 shapes by a
+   different route and so have to clear the same differential;
 2. the offset invariants, checked on the same strings;
 3. end to end, `original[f.start:f.end] == f.matched_text` for every finding,
    plus the assertion that actually matters: the entity is gone from the
@@ -111,6 +114,18 @@ FULLWIDTH = [                                          # 1 -> 1 via NFKC
 COMBINING = ["\u0301", "\u0308", "\u0327", "\u0330"]  # acute diaeresis cedilla tilde
 ACCENTED = ["\xe9", "\xef", "\xe7", "\xf1", "\xfc", "\xe5", "\xf8"]  # NFKC-stable
 BIDI = ["\u202e", "\u2066", "\u200f"]                  # RLO, LRI, RLM
+#: Digits that are not `[0-9]`. 1 -> 1, so they never move an offset on their
+#: own; they are here for the case where they sit next to something that does.
+FOREIGN_DIGITS = [                                     # ar deva thai fa beng
+    "\u0661", "\u0967", "\u0e51", "\u06f1", "\u09e7",
+]
+#: Invisible marks: 1 -> 0, the same shape as ZERO_WIDTH but reached by a
+#: different rule and `Mn`/`Lo` rather than `Cf`. The astral member is included
+#: because a dropped surrogate pair is where an offset bug would hide.
+INVISIBLE = [                                          # VS16 VS1 VS17 CGJ
+    "\ufe0f", "\ufe00", "\U000e0100", "\u034f",
+    "\u3164", "\uffa0", "\u180b",                      # Hangul fillers, MFVS
+]
 ASCII_BITS = [
     "SSN 123-45-6789", "card 3782 822463 10005", "j@example.com",
     "routing 021000021", " ", "\n", "abc", "0", "-", ".", "Case note: ",
@@ -125,7 +140,7 @@ ASCII_BITS = [
 ]
 ALPHABET = (
     ZERO_WIDTH + LIGATURES + HOMOGLYPHS + FULLWIDTH + COMBINING + ACCENTED
-    + BIDI + ASCII_BITS
+    + BIDI + FOREIGN_DIGITS + INVISIBLE + ASCII_BITS
 )
 
 
@@ -145,6 +160,13 @@ CASES = (
         ZW + "cvv" + ZW + " 123", "caf\xe9 SSN 123-45-6789",
         RLO + "SSN 123-45-6789", "j\u043ehn@gm\u0430il.com",
         LIG + ZW + "SSN 123" + ZW + "-45-6789",
+        # The classes added when the invisible-mark and foreign-digit rules
+        # landed: a 1 -> 0 drop that is not `Cf`, and a 1 -> 1 fold, each
+        # paired with the expansion they have to cancel against.
+        "\ufe0f" + LIG, LIG + "\ufe0f", "\u034f" + LIG + "\u3164",
+        "SSN 1\ufe0f23-45-67\u034f89",
+        "SSN ١٢٣-٤٥-\u3164٦٧٨٩",
+        "\U000e0100" * 20, "\uffa0" * 20,
     ]
 )
 
@@ -300,7 +322,7 @@ _FRAME_NAMES = ["Aisha Patel", LIG + "ona Sato", "Marcus" + ZW + " Whitfield",
                 "Colin O’Rourke"]
 
 
-@pytest.mark.parametrize("prefix", ["", ZW, "­", "﻿", "  "])
+@pytest.mark.parametrize("prefix", ["", ZW, "\u00ad", "\ufeff", "  "])
 def test_quoted_and_spoken_values_slice_the_original_exactly(redactor, prefix):
     """The invariant on the spans whose delimiter is a quote, not a space.
 

@@ -14,7 +14,7 @@ from re import Pattern
 
 import numpy as np
 
-from .confusables import CONFUSABLES, STRIP_CHARS
+from .confusables import CONFUSABLES, INVISIBLE_MARKS, STRIP_CHARS
 
 #: A lower-to-upper transition, i.e. a camelCase hump. Whether the document has
 #: one at all decides which context matcher the recognizers use, so it is
@@ -117,7 +117,12 @@ def _lower_preserve_len(text: str) -> str:
 
 def _normalize_char(ch: str) -> str:
     """Normalized replacement for one non-ASCII char ('' to drop it)."""
-    if ch in STRIP_CHARS:
+    if ch in STRIP_CHARS or ch in INVISIBLE_MARKS:
+        # `INVISIBLE_MARKS` is checked here, ahead of NFKC, and that is
+        # sufficient rather than merely convenient: no character anywhere in
+        # Unicode NFKC-normalizes *into* one of these, so none can appear after
+        # this point. (U+FFA0 HALFWIDTH HANGUL FILLER does decompose to U+1160,
+        # but both are members, so it is dropped before the question arises.)
         return ""
     mapped = CONFUSABLES.get(ch)
     if mapped is not None:

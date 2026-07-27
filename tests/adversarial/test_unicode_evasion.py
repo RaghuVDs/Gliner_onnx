@@ -12,18 +12,47 @@ The cost is real and is pinned below rather than left to be discovered: an
 Arabic or Thai document's *year* is now ASCII in the detection view. That is
 how an Arabic-script SSN gets found, and it is safe for output because the
 redacted text is spliced from the original and never from the normalized view.
+
+**Characters that occupy a position and render as nothing.** The sharper half.
+A variation selector, a combining grapheme joiner or a Hangul filler dropped
+into the middle of `123-45-6789` breaks the digit run while the line still
+reads `123-45-6789` on screen, so the evasion is invisible to the reviewer as
+well as to the recognizer. They are stripped from `INVISIBLE_MARKS`, whose
+derivation is re-run against the live `unicodedata` here so the table cannot
+drift, and the two broader predicates that would also have closed them are
+rejected below with the prose each one mangles.
+
+Escapes are used for every invisible literal, as in `normalize/confusables.py`:
+a test whose input cannot be seen on the page cannot be reviewed.
 """
 from __future__ import annotations
 
+import random
 import unicodedata
 
 import pytest
 
 from amex_pii_redactor import RedactorConfig
 from amex_pii_redactor.engine import Redactor
-from amex_pii_redactor.normalize import normalize
+from amex_pii_redactor.normalize import deobfuscate, dictate, normalize
+from amex_pii_redactor.normalize.confusables import INVISIBLE_MARKS
 
 MAX_CODE_POINT = 0x110000
+
+VS16 = "\ufe0f"      # VARIATION SELECTOR-16
+VS1 = "\ufe00"       # VARIATION SELECTOR-1
+VS17 = "\U000e0100"  # VARIATION SELECTOR-17, outside the BMP
+CGJ = "\u034f"       # COMBINING GRAPHEME JOINER
+HFILL = "\u3164"     # HANGUL FILLER
+HFILL_HW = "\uffa0"  # HALFWIDTH HANGUL FILLER
+MFVS = "\u180b"      # MONGOLIAN FREE VARIATION SELECTOR ONE
+
+#: One of each shape in the set, for the "anywhere in the value" sweeps.
+INVISIBLE_SAMPLES = [
+    ("vs16", VS16), ("vs1", VS1), ("vs17-astral", VS17), ("cgj", CGJ),
+    ("hangul-filler", HFILL), ("halfwidth-hangul-filler", HFILL_HW),
+    ("mongolian-fvs", MFVS),
+]
 
 
 @pytest.fixture(scope="module")
@@ -189,4 +218,405 @@ def test_the_normalizer_scales_linearly_on_a_document_of_foreign_digits(
     assert_scales_linearly(
         normalize,
         lambda n: ("١٢٣-٤٥-٦٧٨٩ " * (n // 16)),
+    )
+
+
+# ================================================== 2. invisible marks
+
+def test_the_invisible_mark_table_is_exactly_what_the_unicode_database_says():
+    """The anti-staleness guard, in both directions.
+
+    `INVISIBLE_MARKS` is written out in `confusables.py` so that importing the
+    package does not cost 142 ms of `unicodedata.name` lookups. This re-runs
+    the derivation against the live database, so a Python upgrade shipping a
+    newer Unicode that adds a variation selector fails here instead of quietly
+    leaving a hole in the strip rule.
+    """
+    def derived(ch: str) -> bool:
+        name = unicodedata.name(ch, "")
+        return (
+            name.startswith("VARIATION SELECTOR-")
+            or "FREE VARIATION SELECTOR" in name
+            or name == "COMBINING GRAPHEME JOINER"
+            or ("HANGUL" in name and name.endswith("FILLER"))
+        )
+
+    expected = {chr(cp) for cp in range(MAX_CODE_POINT) if derived(chr(cp))}
+    missing = sorted(expected - INVISIBLE_MARKS)
+    extra = sorted(INVISIBLE_MARKS - expected)
+    assert not missing, (
+        "the Unicode database names invisible marks the table does not carry: "
+        + ", ".join(f"U+{ord(c):04X} {unicodedata.name(c)}" for c in missing)
+    )
+    assert not extra, (
+        "the table carries code points the derivation does not: "
+        + ", ".join(f"U+{ord(c):04X} {unicodedata.name(c, '?')}" for c in extra)
+    )
+    assert len(INVISIBLE_MARKS) == 265, (
+        f"the derived set moved to {len(INVISIBLE_MARKS)}; re-read the ranges "
+        "in `confusables.py` and the counts quoted in its comment"
+    )
+
+
+def test_the_hangul_guard_in_the_derivation_is_load_bearing():
+    """Dropping it would strip six visible characters.
+
+    `name.endswith("FILLER")` on its own also matches DEVANAGARI GAP FILLER and
+    five others, which are ordinary visible characters in their own scripts.
+    """
+    loose = {chr(cp) for cp in range(MAX_CODE_POINT)
+             if unicodedata.name(chr(cp), "").endswith("FILLER")}
+    caught_by_accident = sorted(loose - INVISIBLE_MARKS)
+    assert [unicodedata.name(c) for c in caught_by_accident] == [
+        "DEVANAGARI GAP FILLER",
+        "MANICHAEAN PUNCTUATION LINE FILLER",
+        "NEWA GAP FILLER",
+        "DIVES AKURU GAP FILLER",
+        "KAWI PUNCTUATION SPACE FILLER",
+        "KHITAN SMALL SCRIPT FILLER",
+    ]
+    for ch in caught_by_accident:
+        assert normalize(ch).text != "", f"U+{ord(ch):04X} was stripped after all"
+
+
+@pytest.mark.parametrize(
+    "name,mark", INVISIBLE_SAMPLES, ids=[s[0] for s in INVISIBLE_SAMPLES]
+)
+def test_every_sampled_invisible_mark_is_dropped_by_normalization(name, mark):
+    assert normalize(f"a{mark}b").text == "ab", name
+
+
+def test_every_member_of_the_table_is_dropped():
+    """All 265, not only the seven sampled above."""
+    for ch in sorted(INVISIBLE_MARKS):
+        assert normalize(f"a{ch}b").text == "ab", (
+            f"U+{ord(ch):04X} {unicodedata.name(ch, '?')} survived normalization"
+        )
+
+
+#: The three reported probes whose injected character renders as nothing.
+INVISIBLE_PROBES = [
+    ("variation-selector", VS16),
+    ("grapheme-joiner", CGJ),
+    ("hangul-filler", HFILL),
+]
+
+
+@pytest.mark.parametrize(
+    "name,mark", INVISIBLE_PROBES, ids=[p[0] for p in INVISIBLE_PROBES]
+)
+def test_the_reported_invisible_probe_lines_are_redacted(redactor, name, mark):
+    text = f"My SSN is 123-45-67{mark}89."
+    result = redactor.redact(text)
+    assert result.findings, f"{name}: {text!r} produced no finding"
+    assert _digits(result.redacted_text) == "", (
+        f"{name}: digits survived redaction -> {result.redacted_text!r}"
+    )
+    for f in result.findings:
+        assert text[f.start:f.end] == f.matched_text
+
+
+def test_the_invisible_probes_are_indistinguishable_from_the_plain_line():
+    """Why these rank above the digit-script gap: nothing is on screen.
+
+    Deleting the injected character gives back the control line exactly, so no
+    reviewer reading the document could tell them apart. That is what makes it
+    an evasion vector rather than a coverage gap.
+    """
+    control = "My SSN is 123-45-6789."
+    for _, mark in INVISIBLE_PROBES:
+        attack = f"My SSN is 123-45-67{mark}89."
+        assert attack != control
+        assert attack.replace(mark, "") == control
+
+
+#: Entities whose recognizer runs on a digit run, with the digits that must not
+#: survive redaction.
+_ENTITIES = [
+    ("ssn", "Verified SSN ", "123-45-6789", "123456789"),
+    ("amex", "Amex card ", "378282246310005", "378282246310005"),
+    ("visa", "card number ", "4111 1111 1111 1111", "4111111111111111"),
+    ("routing", "routing number ", "021000021", "021000021"),
+]
+
+
+@pytest.mark.parametrize(
+    "entity,prefix,value,digits", _ENTITIES, ids=[e[0] for e in _ENTITIES]
+)
+@pytest.mark.parametrize(
+    "mark_name,mark", INVISIBLE_SAMPLES, ids=[s[0] for s in INVISIBLE_SAMPLES]
+)
+def test_an_invisible_mark_at_any_position_does_not_defeat_redaction(
+    redactor, entity, prefix, value, digits, mark_name, mark
+):
+    """One mark, every interior position, every numeric entity.
+
+    The reported probe put the character at one offset. A fix that closed only
+    that offset would pass the probe and leak at every other one.
+    """
+    for i in range(1, len(value)):
+        attacked = value[:i] + mark + value[i:]
+        text = f"Case note: {prefix}{attacked} on file."
+        result = redactor.redact(text)
+        assert result.findings, f"{entity}/{mark_name} at {i}: no finding for {text!r}"
+        surviving = "".join(
+            c for c in unicodedata.normalize("NFKC", result.redacted_text) if c.isdigit()
+        )
+        assert digits not in surviving, (
+            f"{entity}/{mark_name} at {i}: value survived -> {result.redacted_text!r}"
+        )
+        for f in result.findings:
+            assert text[f.start:f.end] == f.matched_text
+
+
+def test_several_invisible_marks_at_once_do_not_defeat_redaction(redactor):
+    """One per gap, which is the shape an attacker would actually use."""
+    marks = [m for _, m in INVISIBLE_SAMPLES]
+    rng = random.Random(20260727)
+    for _ in range(200):
+        attacked = "".join(
+            c + (rng.choice(marks) if rng.random() < 0.5 else "")
+            for c in "123-45-6789"
+        )
+        text = f"Case note: Verified SSN {attacked} on file."
+        result = redactor.redact(text)
+        assert result.findings, f"no finding for {text!r}"
+        surviving = "".join(
+            c for c in unicodedata.normalize("NFKC", result.redacted_text) if c.isdigit()
+        )
+        assert "123456789" not in surviving, f"value survived -> {result.redacted_text!r}"
+        for f in result.findings:
+            assert text[f.start:f.end] == f.matched_text
+
+
+def test_an_invisible_mark_between_foreign_digits_is_closed_by_both_rules(redactor):
+    """The two changes have to compose, not merely coexist."""
+    text = f"My SSN is ١٢٣-٤٥-٦٧{CGJ}٨٩."
+    result = redactor.redact(text)
+    assert result.findings, f"no finding for {text!r}"
+    assert _digits(result.redacted_text) == ""
+    for f in result.findings:
+        assert text[f.start:f.end] == f.matched_text
+
+
+# ------------------------------------------------- the rejected alternatives
+
+#: Prose that must survive whatever the strip rule turns out to be. The two
+#: Latin entries are the same characters composed and decomposed, because a
+#: rule written against `Mn` treats them completely differently.
+PROSE = [
+    ("latin-precomposed", "Jos\xe9 na\xefve caf\xe9 M\xfcller Łukasz"),
+    ("latin-decomposed", "José naïve café Müller Łukasz"),
+    ("vietnamese", "Nguyễn Thị Hạnh"),
+    ("arabic", "مرحبًا بالعالم"),
+    ("hebrew", "שָׁלוֹם עִולָם"),
+    ("thai", "สวัสดีครับ"),
+    ("devanagari", "नमस्ते दुनिया"),
+    ("khmer", "ជម្រាបសួរ"),
+]
+_PROSE = dict(PROSE)
+
+
+@pytest.mark.parametrize("script,text", PROSE, ids=[p[0] for p in PROSE])
+def test_the_strip_rule_leaves_every_script_alone(script, text):
+    """The accepted rule's clean bill of health: it touches none of this."""
+    assert not (set(text) & INVISIBLE_MARKS), script
+    assert "".join(c for c in text if c not in INVISIBLE_MARKS) == text, script
+
+
+@pytest.mark.parametrize("script,text", PROSE, ids=[p[0] for p in PROSE])
+def test_normalization_preserves_every_letter_of_every_script(script, text):
+    """End to end: nothing is dropped from the detection view either.
+
+    Confusables still map Cyrillic and Greek lookalikes by design, so this is
+    asserted on the scripts the strip rule is actually being judged against.
+    """
+    assert normalize(text).text == text, script
+
+
+def _reject_all_marks(ch: str) -> bool:
+    """Rejected predicate 1: every nonspacing/enclosing mark."""
+    return unicodedata.category(ch) in ("Mn", "Me")
+
+
+def _reject_zero_combining_class(ch: str) -> bool:
+    """Rejected predicate 2: nonspacing marks with combining class 0."""
+    return unicodedata.category(ch) == "Mn" and unicodedata.combining(ch) == 0
+
+
+def test_rejected_stripping_every_nonspacing_mark_mangles_six_scripts():
+    """1998 code points, and the damage is everywhere.
+
+    Note `latin-precomposed` survives -- `é` is one character with no combining
+    mark -- which is exactly how this predicate looks safe right up until
+    someone pastes decomposed text.
+    """
+    damage = {s: "".join(c for c in t if not _reject_all_marks(c)) for s, t in PROSE}
+    assert damage["latin-precomposed"] == _PROSE["latin-precomposed"]
+    assert damage["latin-decomposed"] == "Jose naive cafe Muller Łukasz"
+    assert damage["thai"] == "สวสดครบ"
+    assert damage["devanagari"] == "नमसत दनिया"
+    assert damage["khmer"] == "ជមរាបសរ"
+    assert damage["arabic"] == "مرحبا بالعالم"
+    assert damage["hebrew"] == "שלום עולם"
+    broken = sorted(s for s, out in damage.items() if out != _PROSE[s])
+    assert len(broken) == 6, broken
+
+
+def test_rejected_stripping_combining_class_zero_marks_still_eats_three_scripts():
+    """1089 code points. The plausible narrow version, and it is still wrong.
+
+    This one spares Latin, Arabic and Hebrew -- the scripts anyone would think
+    to check -- and then silently deletes Thai vowel signs, the Devanagari
+    `ी` matra and 20 Khmer marks. It is the rejection that mattered,
+    because it survives the obvious review.
+    """
+    damage = {
+        s: "".join(c for c in t if not _reject_zero_combining_class(c))
+        for s, t in PROSE
+    }
+    for spared in ("latin-precomposed", "latin-decomposed", "arabic", "hebrew",
+                   "vietnamese"):
+        assert damage[spared] == _PROSE[spared], spared
+    assert damage["thai"] == "สวสดครบ"
+    assert damage["devanagari"] == "नमस्त दनिया"
+    assert damage["khmer"] == "ជម្រាបសរ"
+
+
+def test_both_rejected_predicates_would_also_have_closed_the_probes():
+    """Which is why the argument against them is false positives, not coverage."""
+    all_marks = {chr(cp) for cp in range(MAX_CODE_POINT) if _reject_all_marks(chr(cp))}
+    ccc_zero = {chr(cp) for cp in range(MAX_CODE_POINT)
+                if _reject_zero_combining_class(chr(cp))}
+    assert len(all_marks) == 1998
+    assert len(ccc_zero) == 1089
+    for mark in (VS16, CGJ):
+        assert mark in all_marks and mark in ccc_zero
+    # Neither is a superset: the Hangul fillers are `Lo`, so a mark-category
+    # rule alone would still have left the third probe open.
+    assert HFILL not in all_marks and HFILL not in ccc_zero
+    assert len(INVISIBLE_MARKS) < len(ccc_zero) < len(all_marks)
+
+
+# ------------------------------------------------- offsets, with everything on
+
+#: Every class the offset map has to survive, now including the new ones. The
+#: point is the *combination*: a dropped invisible mark, an expanding ligature
+#: and a folded digit in one string move offsets in three different ways.
+_ALPHABET = [
+    "\u200b", "\ufeff", "\u00ad",            # dropped, 1 -> 0 (pre-existing)
+    "ﬁ", "ﬃ", "Ĳ",            # expanding, 1 -> 2 or 3
+    "а", "ο",                      # homoglyphs, 1 -> 1
+    "１", "９",                      # fullwidth digits, 1 -> 1
+    "١", "१", "๑",            # foreign digits, 1 -> 1 (new)
+    VS16, VS17, CGJ, HFILL, HFILL_HW, MFVS,  # invisible, 1 -> 0 (new)
+    "́", "̈",                      # real combining accents, kept
+    "\xe9", "\xfc",                          # accented, NFKC-stable
+    "\u202e", "\u2066",                      # bidi
+    "SSN 123-45-6789", "card 3782 822463 10005", "j@example.com",
+    "routing 021000021", " ", "\n", "abc", "0", "-", ".", "Case note: ",
+    "e-l-e-a-n-o-r", " dot ", " at ", "example",
+]
+
+
+def _fuzz_cases(seed: int, n: int) -> list[str]:
+    rng = random.Random(seed)
+    return ["".join(rng.choice(_ALPHABET) for _ in range(rng.randint(0, 24)))
+            for _ in range(n)]
+
+
+#: Hand-built cancellations appended to the generated cases: a drop and an
+#: expansion in the same string cancel in total length while shifting every
+#: offset between them, which is the documented reason the identity map is
+#: guarded on 1 -> 1 and never on equal length.
+_EDGE_CASES = [
+    VS16 + "ﬁ", "ﬁ" + VS16, CGJ + "ﬁ" + HFILL,
+    VS16 + "١", "١" + CGJ + "१",
+    "SSN 1" + VS16 + "23-45-67" + CGJ + "89",
+    "SSN ١٢٣-٤٥-" + HFILL + "٦٧٨٩",
+    VS17 * 20, HFILL_HW * 20, (VS16 + "ﬁ") * 30,
+]
+
+
+@pytest.fixture(scope="module")
+def cases() -> list[str]:
+    """The fuzz corpus, built on demand and released with this module.
+
+    Deliberately a fixture and not a module-level constant. pytest imports
+    every test module during collection, so a module-level corpus is built
+    before the first test runs and stays reachable for the whole session --
+    and `tests/unit/test_normalize_offsets.py` already holds one of these.
+    A second 6 000-string corpus live for the session raises the cost of
+    every generation-2 GC pass after it, which is enough to push the ~6 ms
+    small side of `test_readback.py`'s scaling ratio over its tolerance.
+    That was measured: with this corpus at module level the full suite
+    failed `test_the_new_readings_do_not_backtrack` at 13.6x twice running,
+    while the same source change with this module absent passed 3672/3672.
+
+    The ReDoS tolerance itself is not the problem and was not touched.
+    """
+    return _fuzz_cases(20260727, 6000) + _EDGE_CASES
+
+
+def test_the_offset_map_holds_with_every_class_in_combination(cases):
+    for text in cases:
+        view = normalize(text)
+        length = len(view.text)
+        assert len(view.to_orig_start) == length, repr(text)
+        assert len(view.to_orig_end) == length, repr(text)
+        if not length:
+            continue
+        starts = view.to_orig_start
+        assert bool((starts[1:] >= starts[:-1]).all()), f"map not monotonic: {text!r}"
+        assert starts[0] >= 0 and starts[-1] < len(text), repr(text)
+        assert bool((view.to_orig_end == starts + 1).all()), repr(text)
+
+
+def test_the_derived_views_survive_the_new_classes_too(cases):
+    """Dictation and de-obfuscation compose on top of the new map."""
+    for text in cases:
+        std = normalize(text)
+        for view in (dictate(std), deobfuscate(dictate(std))):
+            length = len(view.text)
+            if not length:
+                continue
+            starts, ends = view.to_orig_start, view.to_orig_end
+            assert bool((starts[1:] >= starts[:-1]).all()), repr(text)
+            assert bool((ends[1:] >= ends[:-1]).all()), repr(text)
+            assert bool((ends > starts).all()), repr(text)
+            assert starts[0] >= 0 and ends[-1] <= len(text), repr(text)
+
+
+def test_an_invisible_mark_and_a_ligature_cancel_in_length_but_not_in_offsets():
+    """The documented trap, re-pinned with a member of the new class.
+
+    A guard written as `len(normalized) == len(original)` would hand back
+    `arange(2)` here and redact one character to the left of the value.
+    """
+    text = VS16 + "ﬁ"
+    view = normalize(text)
+    assert len(view.text) == len(text) == 2
+    assert view.text == "fi"
+    assert list(view.to_orig_start) == [1, 1], "not the identity map"
+    assert view.to_original(0, 2) == (1, 2)
+
+
+def test_every_finding_over_the_fuzz_corpus_slices_the_original_exactly(redactor, cases):
+    """`original[f.start:f.end] == f.matched_text`, which is the leak surface."""
+    checked = 0
+    for text in cases:
+        for f in redactor.analyze(text):
+            assert text[f.start:f.end] == f.matched_text, repr(text)
+            assert 0 <= f.start < f.end <= len(text)
+            checked += 1
+    assert checked > 200, f"only {checked} findings fuzzed; too weak to conclude"
+
+
+def test_the_normalizer_scales_linearly_on_a_document_of_invisible_marks(
+    assert_scales_linearly,
+):
+    """A ratio, not a wall clock -- see `conftest`."""
+    assert_scales_linearly(
+        normalize,
+        lambda n: (f"123-45-67{VS16}{CGJ}{HFILL}89 " * (n // 16)),
     )

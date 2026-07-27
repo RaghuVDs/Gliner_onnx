@@ -96,3 +96,53 @@ STRIP_CHARS: frozenset[str] = frozenset(
     "\u202a\u202b\u202c\u202d\u202e"  # bidi embedding/override controls
     "\u2066\u2067\u2068\u2069"        # bidi isolate controls
 )
+
+#: Characters that take up a position in the string and render as nothing, and
+#: that are NOT format characters (`Cf`), so the category test above misses
+#: them. `U+FE0F`, `U+034F` and `U+3164` inserted mid-value each defeated
+#: redaction while leaving the line pixel-identical to the reader.
+#:
+#: **Not a hand-picked list**: these are exactly the code points the Unicode
+#: character database names as a variation selector, the combining grapheme
+#: joiner, or a Hangul filler -- the assigned, non-`Cf` half of Unicode's
+#: `Default_Ignorable_Code_Point` property. The derivation is
+#:
+#:     name.startswith("VARIATION SELECTOR-")
+#:     or "FREE VARIATION SELECTOR" in name          # the Mongolian four
+#:     or name == "COMBINING GRAPHEME JOINER"
+#:     or ("HANGUL" in name and name.endswith("FILLER"))
+#:
+#: and `tests/adversarial/test_unicode_evasion.py` re-runs it against the live
+#: `unicodedata` on every test run and asserts it produces exactly this set. So
+#: the table cannot go stale silently: a Unicode upgrade that adds a member
+#: fails the suite instead of quietly leaving a hole. It is written out rather
+#: than derived at import because deriving it costs 142 ms of `unicodedata.name`
+#: calls against 51 us to build these ranges -- 2800x -- and this package
+#: promises that `import amex_pii_redactor` costs nothing.
+#:
+#: The `HANGUL` guard in that last clause is load-bearing, not decoration:
+#: `endswith("FILLER")` alone also matches DEVANAGARI GAP FILLER, NEWA GAP
+#: FILLER, KAWI PUNCTUATION SPACE FILLER and three more, which are visible
+#: characters.
+#:
+#: **Two broader predicates were rejected**, both with measured false
+#: positives, and both rejections are pinned as tests:
+#:   - every `Mn`/`Me` (1998 code points) turns decomposed `Jos\u00e9` into `Jose`
+#:     and mangles Thai, Devanagari, Arabic, Hebrew and Khmer prose;
+#:   - `Mn` with combining class 0 (1089 code points) spares Latin, Arabic and
+#:     Hebrew but still eats Thai vowel signs (`\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35\u0e04\u0e23\u0e31\u0e1a` -> `\u0e2a\u0e27\u0e2a\u0e14\u0e04\u0e23\u0e1a`),
+#:     the Devanagari `\u0940` matra and 20 Khmer marks.
+_INVISIBLE_RANGES: tuple[tuple[int, int], ...] = (
+    (0x034F, 0x034F),    # COMBINING GRAPHEME JOINER
+    (0x115F, 0x1160),    # HANGUL CHOSEONG FILLER, HANGUL JUNGSEONG FILLER
+    (0x180B, 0x180D),    # MONGOLIAN FREE VARIATION SELECTOR ONE..THREE
+    (0x180F, 0x180F),    # MONGOLIAN FREE VARIATION SELECTOR FOUR
+    (0x3164, 0x3164),    # HANGUL FILLER
+    (0xFE00, 0xFE0F),    # VARIATION SELECTOR-1..16
+    (0xFFA0, 0xFFA0),    # HALFWIDTH HANGUL FILLER
+    (0xE0100, 0xE01EF),  # VARIATION SELECTOR-17..256
+)
+
+INVISIBLE_MARKS: frozenset[str] = frozenset(
+    chr(cp) for lo, hi in _INVISIBLE_RANGES for cp in range(lo, hi + 1)
+)
