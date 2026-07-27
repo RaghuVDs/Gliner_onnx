@@ -130,9 +130,10 @@ gives up, how to choose, and the wrinkles below in full.
 > `surrogate` values are **deliberately invalid**: SSNs fail `ssn_valid`, cards
 > fail `luhn`, emails use `example.com`. That is what stops output being
 > mistaken for a real identity — and it is also why the shape arms re-detect
-> them if the same file is redacted twice. Five SDEs (`SDE_04`, `SDE_09`,
-> `SDE_12`, `SDE_13`, `SDE_25`) have no pool on purpose and fall back to the
-> placeholder; a plausible fake password is something a reader might try.
+> some of them if the same file is redacted twice. Six SDEs (`SDE_04`,
+> `SDE_09`, `SDE_12`, `SDE_13`, `SDE_25`, `SDE_36`) have no pool on purpose and
+> fall back to the placeholder: a plausible fake password is something a reader
+> might try, and a CVV has no checksum, so no fake one can be invalid.
 
 > `func` is an import string (`"module:qualname"`), not a live callable:
 > `RedactorConfig` is pickled into process-pool workers, and a lambda or

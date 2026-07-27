@@ -141,12 +141,22 @@ tell two mentions apart from two people.
   16 fakes. A surrogate does not promise two different fakes came from two
   different people — only that the same fake came from the same input. Use
   `hash` or `encrypt` when distinctness matters.
-- **Five SDEs have no pool on purpose** and fall back to the placeholder:
+- **Six SDEs have no pool on purpose** and fall back to the placeholder:
   `SDE_04` (security Q&A), `SDE_09` (password/PIN), `SDE_12` (track data),
-  `SDE_13` (biometric), `SDE_25` (health information). A plausible fake password
-  is something a reader might try and a plausible fake diagnosis is something a
-  reader might believe. `surrogates.NO_POOL` records the decision, and a test
-  fails if a new detectable SDE gets neither a pool nor an entry there.
+  `SDE_13` (biometric), `SDE_25` (health information), `SDE_36` (card security
+  code). A plausible fake password is something a reader might try and a
+  plausible fake diagnosis is something a reader might believe.
+  `surrogates.NO_POOL` records the decision, and a test fails if a new
+  detectable SDE gets neither a pool nor an entry there.
+- **`SDE_36` is the case that shows where the design runs out.** A CVV has no
+  checksum and no allocation rule, so there is no way to make a fake one
+  invalid — every three-digit string is somebody's live code, and a pool of
+  them is a pool of working credentials. "Deliberately invalid" is what makes a
+  surrogate safe; where an element cannot have that property, it gets a label.
+- **Re-redacting a surrogate refuses.** Feeding this module's own output back in
+  maps a value to itself for 31 of 181 pool entries (17%), and the guard cannot
+  tell "this was already a fake" from "the pool collided with a real value", so
+  it refuses. The error message names the cause.
 
 ---
 
