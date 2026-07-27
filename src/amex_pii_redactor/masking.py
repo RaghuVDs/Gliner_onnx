@@ -103,6 +103,38 @@ _BASE64URL = frozenset(
 _ENCODED_BODY = {MaskMode.HASH: _HEX, MaskMode.ENCRYPT: _BASE64URL}
 _MODE_PREFIX = {MaskMode.HASH: DIGEST_PREFIX, MaskMode.ENCRYPT: ENCRYPT_PREFIX}
 
+#: The :class:`MaskPolicy` fields each mode's ``render`` actually reads.
+#:
+#: Declared here rather than derived, because it cannot be derived: dataclass
+#: equality cannot tell "read" from "stored", and probing by render gives false
+#: answers for bound-shaped fields like ``fill_max``, where a value below the
+#: bound produces the same output as the default. It lives beside ``render``
+#: because that is the only function it describes, and a caller front-end that
+#: wants to reject an irrelevant keyword — ``mask="partial", fill_char="#"`` is
+#: relevant, ``mask="partial", fill_max=8`` is not — should import this rather
+#: than keep a second copy in step.
+#:
+#: ``mode`` and ``per_sde`` are excluded: every mode reads both, so naming them
+#: per mode says nothing. ``tests/unit/test_redaction_types.py`` proves each
+#: declared field changes that mode's output and that no undeclared one does.
+MODE_FIELDS: dict[MaskMode, frozenset[str]] = {
+    MaskMode.PLACEHOLDER: frozenset({"template"}),
+    MaskMode.FIXED: frozenset({"literal"}),
+    MaskMode.FILL: frozenset({"fill_char", "fill_max"}),
+    # PARTIAL fills with `fill_char` but has no width cap of its own: its output
+    # is always exactly as wide as the value, so `fill_max` would have nothing
+    # to bound.
+    MaskMode.PARTIAL: frozenset(
+        {"keep_first", "keep_last", "keep_separators", "fill_char"}
+    ),
+    MaskMode.HASH: frozenset({"hash_length", "salt", "salt_env"}),
+    MaskMode.ENCRYPT: frozenset({"key", "key_env"}),
+    # `template` is not a copy-paste slip: the six SDEs in `surrogates.NO_POOL`
+    # have no pool on purpose and fall back to rendering the placeholder.
+    MaskMode.SURROGATE: frozenset({"key", "key_env", "template"}),
+    MaskMode.CALLABLE: frozenset({"func"}),
+}
+
 
 _FUNC_CACHE: dict[str, Callable[[Finding], str]] = {}
 

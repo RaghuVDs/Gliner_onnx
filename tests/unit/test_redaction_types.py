@@ -43,7 +43,12 @@ from amex_pii_redactor.crypto import (
     resolve_secret,
 )
 from amex_pii_redactor.errors import ConfigError, MissingExtraError
-from amex_pii_redactor.masking import MaskMode, MaskPolicy, build_redacted
+from amex_pii_redactor.masking import (
+    MODE_FIELDS,
+    MaskMode,
+    MaskPolicy,
+    build_redacted,
+)
 from amex_pii_redactor.recognizers.validators import (
     ein_valid,
     expiry_plausible,
@@ -690,6 +695,150 @@ def test_a_policy_using_key_env_pickles_only_the_name(monkeypatch):
     blob = pickle.dumps(policy)
     assert b"leak-me-if-you-can" not in blob
     assert b"AMEX_PII_TEST_KEY" in blob
+
+
+# --------------------------------------------------- which fields each mode reads
+
+
+def upper_label(f: Finding) -> str:
+    return f"<<{f.mask.upper()}>>"
+
+
+def other_label(f: Finding) -> str:
+    return f"[[{f.mask.lower()}]]"
+
+
+#: A base policy per mode, and the findings that mode renders without refusing.
+#: SURROGATE needs **two**, and finding that out is why this is a test rather
+#: than a reading of the code: on an `SDE_09` finding the pool is `None`, so the
+#: `template` fallback fires and the key does not reach the output at all; on an
+#: `SDE_11` finding the key picks the fake and the template is never touched.
+#: One probe proves one of the two claims and silently fails the other.
+WIDE = finding(matched_text="1234 5678 9012 3456", start=0, end=19,
+               sde_id="SDE_03", mask="PAYMENT_CARD_NUMBER")
+NO_POOL_FINDING = finding(matched_text="Hunter2x", start=0, end=8,
+                          sde_id="SDE_09", mask="PASSWORD")
+
+BASE = {
+    MaskMode.PLACEHOLDER: (MaskPolicy(), [SSN]),
+    MaskMode.FIXED: (MaskPolicy(mode=MaskMode.FIXED, literal="[X]"), [SSN]),
+    MaskMode.FILL: (MaskPolicy(mode=MaskMode.FILL, fill_max=8), [WIDE]),
+    MaskMode.PARTIAL: (MaskPolicy(mode=MaskMode.PARTIAL), [SSN]),
+    MaskMode.HASH: (MaskPolicy(mode=MaskMode.HASH, salt=SALT), [SSN]),
+    MaskMode.ENCRYPT: (MaskPolicy(mode=MaskMode.ENCRYPT, key=KEY), [SSN]),
+    MaskMode.SURROGATE: (
+        MaskPolicy(mode=MaskMode.SURROGATE, key=KEY), [SSN, NO_POOL_FINDING]
+    ),
+    MaskMode.CALLABLE: (
+        MaskPolicy(mode=MaskMode.CALLABLE, func=f"{__name__}:upper_label"), [SSN]
+    ),
+}
+
+#: An alternative value per field, chosen so the difference is *observable* if
+#: the field is read at all. `fill_max=2` against a 19-character span is the
+#: case a naive probe gets wrong: the default 4096 is above the span, so any
+#: value above 19 renders identically and proves nothing.
+ALTERNATIVE = {
+    "template": {"template": "[[{mask}]]"},
+    "literal": {"literal": "YYYY"},
+    "fill_char": {"fill_char": "#"},
+    "fill_max": {"fill_max": 2},
+    "func": {"func": f"{__name__}:other_label"},
+    "keep_first": {"keep_first": 2},
+    "keep_last": {"keep_last": 2},
+    "keep_separators": {"keep_separators": False},
+    "hash_length": {"hash_length": 8},
+    "salt": {"salt": b"a different salt"},
+    # The env forms carry the *same* bytes as the raw alternatives above, so
+    # they are known to be observable and the pair also asserts the two forms
+    # are interchangeable. An arbitrary third secret is not good enough: the
+    # first draft used one, and under SURROGATE it picked the same entry from
+    # an eight-name pool as the base key did — the small-pool collision this
+    # file measures elsewhere, showing up as a false negative in a probe.
+    "salt_env": {"salt": None, "salt_env": "AMEX_PII_TEST_ALT_SALT"},
+    "key": {"key": b"a different key"},
+    "key_env": {"key": None, "key_env": "AMEX_PII_TEST_ALT_KEY"},
+}
+
+#: Fields every mode reads, so naming them per mode would say nothing.
+UNIVERSAL = {"mode", "per_sde"}
+
+
+def _all_fields() -> set[str]:
+    import dataclasses
+
+    return {f.name for f in dataclasses.fields(MaskPolicy)} - UNIVERSAL
+
+
+def test_mode_fields_names_every_mode_and_only_real_fields():
+    """The table a front-end imports to reject an irrelevant keyword. If a mode
+    is missing, that mode's keywords go unchecked."""
+    assert set(MODE_FIELDS) == set(MaskMode)
+    for mode, names in MODE_FIELDS.items():
+        assert names <= _all_fields(), (mode, names - _all_fields())
+        assert not (names & UNIVERSAL), mode
+
+
+@pytest.mark.parametrize(
+    "mode,field_name",
+    [
+        pytest.param(m, f, id=f"{m.value}-{f}",
+                     marks=[requires_crypto] if m is MaskMode.ENCRYPT else [])
+        for m, names in sorted(MODE_FIELDS.items(), key=lambda kv: kv[0].value)
+        for f in sorted(names)
+    ],
+)
+def test_every_declared_field_actually_changes_that_modes_output(
+    mode, field_name, monkeypatch
+):
+    """Proves the "reads" half of the claim, one pair at a time.
+
+    Deliberately not derived. Dataclass equality cannot tell "read" from
+    "stored", and a generic render probe answers wrongly for a bound-shaped
+    field — `fill_max` above the span renders identically to the default — so
+    each alternative below is chosen to be observable on its own probe finding.
+    """
+    monkeypatch.setenv("AMEX_PII_TEST_ALT_SALT", "a different salt")
+    monkeypatch.setenv("AMEX_PII_TEST_ALT_KEY", "a different key")
+    import dataclasses
+
+    base, probes = BASE[mode]
+    changed = dataclasses.replace(base, **ALTERNATIVE[field_name])
+    moved = [p for p in probes if base.render(p) != changed.render(p)]
+    assert moved, (
+        f"{mode.value} declares it reads {field_name}, but changing it changed "
+        f"nothing on any of {[p.matched_text for p in probes]}"
+    )
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        pytest.param(m, id=m.value,
+                     marks=[requires_crypto] if m is MaskMode.ENCRYPT else [])
+        for m in sorted(MaskMode, key=lambda m: m.value)
+    ],
+)
+def test_no_undeclared_field_changes_a_modes_output(mode, monkeypatch):
+    """The completeness half: a keyword a front-end lets through for this mode
+    is genuinely inert, so refusing it is honest rather than pedantic."""
+    monkeypatch.setenv("AMEX_PII_TEST_ALT_SALT", "a different salt")
+    monkeypatch.setenv("AMEX_PII_TEST_ALT_KEY", "a different key")
+    import dataclasses
+
+    base, probes = BASE[mode]
+    expected = [base.render(p) for p in probes]
+    for field_name in sorted(_all_fields() - MODE_FIELDS[mode]):
+        try:
+            changed = dataclasses.replace(base, **ALTERNATIVE[field_name])
+        except ConfigError:
+            # e.g. setting both `key` and `key_env`, which is refused outright
+            # and so cannot be a silently-ignored keyword either.
+            continue
+        assert [changed.render(p) for p in probes] == expected, (
+            f"{mode.value} is affected by {field_name}, which MODE_FIELDS does "
+            f"not declare; a front-end would reject a keyword that matters"
+        )
 
 
 # ------------------------------------------------------------------- crypto
