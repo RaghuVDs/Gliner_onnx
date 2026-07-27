@@ -148,7 +148,7 @@ class DataFrameAdapter:
     def units(self) -> UnitStream:
         pd = require("pandas", extra="dataframe", fmt="dataframe")
         frame = self.out.source_frame
-        plan = _ColumnPlan.build(pd, frame)
+        plan = _ColumnPlan.build(frame)
         index_levels = _index_levels(pd, frame, self.options.frame_scan_index)
 
         # column position -> row position -> replacement text. Bounded by the
@@ -185,9 +185,7 @@ class DataFrameAdapter:
                 target = levels if is_index else cells
                 target.setdefault(position, {})[row] = found.text
 
-        self.out.frame = _rebuild(
-            pd, frame, plan, index_levels, cells, levels, self.options
-        )
+        self.out.frame = _rebuild(pd, frame, plan, cells, levels, self.options)
 
     # ----------------------------------------------------------------- read
 
@@ -320,7 +318,7 @@ class _ColumnPlan:
     contexts: tuple[str, ...]
 
     @classmethod
-    def build(cls, pd: Any, frame: Any) -> _ColumnPlan:
+    def build(cls, frame: Any) -> _ColumnPlan:
         names = tuple(str(name) for name in frame.columns)
         seen: dict[str, int] = {}
         for name in names:
@@ -392,7 +390,6 @@ def _rebuild(
     pd: Any,
     frame: Any,
     plan: _ColumnPlan,
-    index_levels: Sequence[_IndexLevel],
     cells: Mapping[int, Mapping[int, str]],
     levels: Mapping[int, Mapping[int, str]],
     options: RedactOptions,
@@ -420,7 +417,7 @@ def _rebuild(
             ),
         )
     if levels:
-        out.index = _write_index(pd, frame.index, index_levels, levels, options)
+        out.index = _write_index(pd, frame.index, levels)
     return out
 
 
@@ -458,9 +455,7 @@ def _write_back(
 def _write_index(
     pd: Any,
     index: Any,
-    index_levels: Sequence[_IndexLevel],
     levels: Mapping[int, Mapping[int, str]],
-    options: RedactOptions,
 ) -> Any:
     """The index with its findings written back.
 
