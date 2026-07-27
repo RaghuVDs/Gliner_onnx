@@ -547,18 +547,19 @@ _EDGE_CASES = [
 def cases() -> list[str]:
     """The fuzz corpus, built on demand and released with this module.
 
-    Deliberately a fixture and not a module-level constant. pytest imports
-    every test module during collection, so a module-level corpus is built
-    before the first test runs and stays reachable for the whole session --
-    and `tests/unit/test_normalize_offsets.py` already holds one of these.
-    A second 6 000-string corpus live for the session raises the cost of
-    every generation-2 GC pass after it, which is enough to push the ~6 ms
-    small side of `test_readback.py`'s scaling ratio over its tolerance.
-    That was measured: with this corpus at module level the full suite
-    failed `test_the_new_readings_do_not_backtrack` at 13.6x twice running,
-    while the same source change with this module absent passed 3672/3672.
+    A fixture rather than a module-level constant only because pytest imports
+    every test module at collection, so a module-level corpus would be built
+    before the first test in the session runs and stay reachable until the
+    last one finishes. Six thousand short strings is not much, but there is
+    no reason to hold them for the whole session to use them in three tests.
 
-    The ReDoS tolerance itself is not the problem and was not touched.
+    That is the entire justification, and it is hygiene rather than a fix.
+    An earlier version of this docstring claimed the module-level form
+    inflated generation-2 GC cost enough to push `test_readback.py`'s
+    scaling ratio over tolerance. **That was measured afterwards and is
+    false**: holding an extra 6 010-string corpus live leaves the ratio at a
+    2.0x median with 0/9 failures, identical to holding nothing. See the
+    report for the flake's real status; it is not caused by this module.
     """
     return _fuzz_cases(20260727, 6000) + _EDGE_CASES
 
