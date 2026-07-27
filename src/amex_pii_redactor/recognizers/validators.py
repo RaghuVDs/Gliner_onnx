@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from datetime import date
 
 from .charset import canonicalize_digits
 
@@ -185,6 +186,142 @@ def expiry_plausible(month: int, year: int) -> bool:
     if year < 100:
         year += 2000
     return 2000 <= year <= 2099
+
+
+#: Month names as :mod:`.global_.dates` spells them — full, three-letter, and
+#: the four-letter ``sept``. Built from one ordered list so a name and its
+#: abbreviation cannot disagree about which month they mean.
+_MONTH_NAMES = (
+    "january", "february", "march", "april", "may", "june",
+    "july", "august", "september", "october", "november", "december",
+)
+_MONTH_NUMBERS: dict[str, int] = {
+    spelling: number
+    for number, name in enumerate(_MONTH_NAMES, start=1)
+    for spelling in (name, name[:3])
+}
+_MONTH_NUMBERS["sept"] = 9
+
+#: The three written forms the date patterns produce. ``\d`` deliberately, not
+#: ``[0-9]``: the pattern being validated uses ``\d`` too, so a normalized
+#: full-width digit reaches here, and :func:`int` reads every Unicode decimal
+#: digit. A parser stricter than the pattern it validates is a silent
+#: non-detection.
+_ISO_FORM = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})")
+_NUMERIC_FORM = re.compile(r"(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})")
+_MONTH_FIRST_FORM = re.compile(r"([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})")
+_DAY_FIRST_FORM = re.compile(r"(\d{1,2})\s+([A-Za-z]+)\.?,?\s+(\d{4})")
+
+
+def _calendar_date(year: int, month: int, day: int) -> date | None:
+    """``date(year, month, day)`` if those three numbers name a real day."""
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
+def parse_date_readings(text: str) -> tuple[date, ...]:
+    """Every real calendar date ``text`` can be read as; ``()`` if it is none.
+
+    This is the half of date validation a regex cannot do. The shipped patterns
+    already reject an impossible *field* — ``1984-13-45`` never becomes a
+    candidate, because month is bounded at 12 and day at 31 — but the fields
+    are independent alternations, so nothing there can reject `02/30/1985` or
+    `1900-02-29`. Completing that existing policy is all this function is: the
+    calendar decides, via :class:`datetime.date`, which is where leap years and
+    30-day months already live correctly.
+
+    **More than one reading is returned for the bare-numeric form, on purpose.**
+    ``NN/NN/YYYY`` is genuinely ambiguous — `04/11/1985` is 11 April to most of
+    the world and 4 November in the United States, and the token itself does not
+    say which. The recognizer's own pattern accepts 1-31 in both positions for
+    exactly that reason, so the validator returns both readings and the caller
+    accepts on either. Guessing a locale here would reject a real date roughly
+    half the time in whichever half of the world guessed wrong, and this is a
+    recall-costing direction on a P3 element whose only other gate is a context
+    word.
+    """
+    text = text.strip()
+    if (m := _ISO_FORM.fullmatch(text)) is not None:
+        d = _calendar_date(int(m[1]), int(m[2]), int(m[3]))
+        return (d,) if d is not None else ()
+    if (m := _NUMERIC_FORM.fullmatch(text)) is not None:
+        a, b, year = int(m[1]), int(m[2]), int(m[3])
+        readings = (_calendar_date(year, a, b), _calendar_date(year, b, a))
+        return tuple(dict.fromkeys(d for d in readings if d is not None))
+    for form, (name_at, day_at) in (
+        (_MONTH_FIRST_FORM, (1, 2)), (_DAY_FIRST_FORM, (2, 1))
+    ):
+        if (m := form.fullmatch(text)) is None:
+            continue
+        month = _MONTH_NUMBERS.get(m[name_at].lower())
+        if month is None:
+            return ()
+        d = _calendar_date(int(m[3]), month, int(m[day_at]))
+        return (d,) if d is not None else ()
+    return ()
+
+
+#: The oldest age this library will read as a date of birth.
+#:
+#: Chosen to be **inert**, not tight. The date patterns already floor the year
+#: at 1900 (`(?:19|20)\d{2}`), so against today's clock this cap has nine years
+#: of range to act in and rejects nothing inside it: the oldest people alive are
+#: 114-117, and the oldest ever verified was 122. 130 first refuses a
+#: pattern-reachable year in 2031, and no human has come within eight years of
+#: it. A tighter cap would buy no measurable precision — a 19xx date beside
+#: "born" is a birth date — and would spend recall on the people least able to
+#: afford it. The bound exists so the property is stated and tested rather than
+#: left to the pattern's year prefix, which is not where a lifespan rule
+#: belongs.
+MAX_BIRTH_AGE_YEARS = 130
+
+
+def birth_date_plausible(text: str, *, today: date | None = None) -> bool:
+    """Whether ``text`` can be somebody's date of birth.
+
+    Three conditions, and only the second is new policy:
+
+    - **A real calendar day.** See :func:`parse_date_readings`; this finishes
+      the rejection the pattern's own field bounds start.
+    - **Not in the future.** A person born tomorrow has not been born, so a
+      strictly future date is not a date of birth under any reading — this is a
+      fact rather than a heuristic, which is why it is a rejection and not a
+      score reduction. It is the DOB counterpart of :func:`expiry_plausible`,
+      which already bounds SDE_35's year window.
+    - **Inside a human lifespan.** See :data:`MAX_BIRTH_AGE_YEARS`, deliberately
+      loose enough to be inert today.
+
+    ``today`` is injectable so the behaviour is testable without freezing the
+    clock, and defaults to the local calendar day. That is the one wall-clock
+    dependency in this module, and it is unavoidable: any fixed cut-off year is
+    either in the past — where it rejects real newborns as soon as it is passed
+    — or in the future, where it does not answer the question at all.
+
+    The accepted cost is stated rather than hidden: rejecting `DOB: 2099-01-01`
+    leaves that text unredacted, and if the year is a typo for 1999 the month
+    and day survive in the clear. Two things bound it. The value that survives
+    is not the person's date of birth — it is a date that is wrong — and SDE_40
+    is the catalog's lowest tier (P3, PIA, not identity-bearing), so it does not
+    carry the "fifteen of sixteen correct digits is not anonymous" argument that
+    keeps the PAN and IBAN shape arms alive.
+    """
+    readings = parse_date_readings(text)
+    if not readings:
+        return False
+    # DTZ011: the local calendar day is exactly what is wanted. The comparison
+    # is date-to-date, so there is no naive/aware arithmetic to get wrong, and a
+    # UTC reference would call a newborn's birth date "tomorrow" east of the
+    # meridian. Same waiver the workbook adapters' fixed dates carry.
+    today = date.today() if today is None else today  # noqa: DTZ011
+    for d in readings:
+        if d > today:
+            continue
+        age = today.year - d.year - ((today.month, today.day) < (d.month, d.day))
+        if age <= MAX_BIRTH_AGE_YEARS:
+            return True
+    return False
 
 
 def geo_coords_valid(lat: float, lon: float) -> bool:

@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 from ..base import PatternDef, PatternRecognizer
+from ..validators import birth_date_plausible
 
 _I = re.IGNORECASE
 
@@ -49,3 +50,16 @@ class DateOfBirthRecognizer(PatternRecognizer):
             context_required=True,
             context_window=(48, 16),
         )
+
+    def validate(self, match: re.Match[str]) -> bool | float:
+        """A real calendar day, already lived through, inside a lifespan.
+
+        Reads ``match.group()`` rather than capture groups so the four patterns
+        above stay character-for-character what shipped: adding named groups to
+        them would change the spans nothing else asked to change, and
+        :func:`~..validators.parse_date_readings` can tell the three written
+        forms apart on its own. See that function and
+        :func:`~..validators.birth_date_plausible` for why the numeric form is
+        accepted on *either* day/month reading and why the age cap is loose.
+        """
+        return birth_date_plausible(match.group())
