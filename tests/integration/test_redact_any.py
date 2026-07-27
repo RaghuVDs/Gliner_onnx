@@ -16,6 +16,7 @@ the failure they prevent is.
 from __future__ import annotations
 
 import io
+import warnings
 import zipfile
 
 import pytest
@@ -110,6 +111,19 @@ def test_text_that_happens_to_name_a_file_warns(redactor, tmp_path, monkeypatch)
         result = redact_any(redactor, "cvv")
     assert result.format == "text"
     assert result.redacted_text == "ssn <SSN>"
+
+
+def test_an_explicit_kind_path_does_not_warn(redactor, tmp_path, monkeypatch):
+    """The caller already answered the question the warning asks.
+
+    Warning them anyway is how a warning stops being read, which costs it the
+    one case it exists for.
+    """
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "cvv").write_text(f"ssn {SSN}", encoding="utf-8")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", AmbiguousInputWarning)
+        assert redact_any(redactor, "cvv", kind="path").redacted_text == "ssn <SSN>"
 
 
 @pytest.mark.parametrize(

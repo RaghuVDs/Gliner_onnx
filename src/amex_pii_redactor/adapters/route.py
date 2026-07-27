@@ -140,13 +140,16 @@ def redact_any(
     ambiguity in both directions: ``kind="text"`` scans a string that looks
     like a filename, ``kind="path"`` opens one that does not.
     """
-    resolved = InputKind(kind)
-    if resolved is InputKind.AUTO:
-        resolved = classify(source)
+    declared = InputKind(kind)
+    resolved = classify(source) if declared is InputKind.AUTO else declared
     return _dispatch(
         redactor,
         source,
         resolved,
+        # A caller who wrote kind="path" has already answered the question the
+        # ambiguity warning asks. Warning them anyway is how a warning stops
+        # being read, which costs the one case it exists for.
+        declared=declared is not InputKind.AUTO,
         filename=filename,
         output_path=output_path,
         options=options,
@@ -279,6 +282,7 @@ def _dispatch(
     source: Any,
     kind: InputKind,
     *,
+    declared: bool,
     filename: str | Path | None,
     output_path: str | Path | None,
     options: RedactOptions,
@@ -286,8 +290,8 @@ def _dispatch(
 ) -> FileRedactionResult:
     if kind is InputKind.PATH:
         return _route_path(
-            redactor, source, output_path=output_path, options=options,
-            media_type=media_type,
+            redactor, source, declared=declared, output_path=output_path,
+            options=options, media_type=media_type,
         )
     if kind is InputKind.FRAME:
         if not is_pandas_frame(source):
@@ -333,6 +337,7 @@ def _route_path(
     redactor: Redactor,
     source: Any,
     *,
+    declared: bool = False,
     output_path: str | Path | None,
     options: RedactOptions,
     media_type: str | None,
@@ -358,16 +363,14 @@ def _route_path(
             f"that was supposed to write it did not. Pass "
             f"RedactOptions(allow_empty_input=True) if empty is expected."
         )
-    if isinstance(source, str):
-        warn = not looks_like_path(source)
-        if warn:
-            warnings.warn(
-                f"{source!r} does not look like a filename, but a file of that "
-                f"exact name exists and it was redacted as a file. Pass "
-                f"kind='text' if you meant the string itself.",
-                AmbiguousInputWarning,
-                stacklevel=4,
-            )
+    if not declared and isinstance(source, str) and not looks_like_path(source):
+        warnings.warn(
+            f"{source!r} does not look like a filename, but a file of that "
+            f"exact name exists and it was redacted as a file. Pass "
+            f"kind='text' if you meant the string itself.",
+            AmbiguousInputWarning,
+            stacklevel=4,
+        )
     return redact_path(
         redactor, path, output_path=output_path, options=options,
         media_type=media_type,
