@@ -174,6 +174,17 @@ def test_negatives_produce_almost_no_findings(pattern_redactor):
     generic identifier shapes removed both, so the floor is now zero: on
     documents chosen to contain nothing sensitive, any finding at all is
     over-redaction of clean text and should have to be argued for.
+
+    91 documents as of 2026-07-26, and the change of composition matters more
+    than the count. Sixty documents left, because they were not negatives: the
+    generator manufactured a near-miss PAN, routing number or SSN and wrote it
+    beside its own field label, which is a disclosure and is now gold in
+    `corpus_checksum_fail.jsonl`. Thirteen new ones arrived aimed squarely at
+    what replaced them — ordinary invoice, SKU, batch and version numbers
+    sitting *inside* a card, SSN or routing context window, joined by every
+    separator the checksum arms now tolerate. That is the only place a
+    context-gated shape arm or a widened separator run can do harm, so it is
+    the only place a negative was worth writing.
     """
     docs = load("corpus_negatives.jsonl")
     total = aggregate(score_docs(pattern_redactor, docs, "exact"))
@@ -210,6 +221,39 @@ def test_negatives_with_the_model_on(ml_redactor):
     )
 
 
+def test_checksum_fail_floor(pattern_redactor):
+    """Instruments that fail their own structural rule.
+
+    This corpus did not exist; **sixty of its documents were negatives**. The
+    generator manufactures them — it takes a valid Visa and corrupts the last
+    digit, builds an SSN with an impossible area — and then writes each one
+    beside its own field label and asserts that redacting it would be
+    over-redaction. A real 30 KB call-centre document lost roughly forty values
+    to exactly that belief, so they are gold now and the belief is a
+    measurement instead of an assumption. Same move as `3C:22:FB:8A:11:04` when
+    MAC detection landed.
+
+    Measured 2026-07-26 when the four shape arms landed: **exact P 1.000,
+    R 1.000, F1 1.000** (62 tp / 0 fp / 0 fn), every SDE at 1.000. Floored at
+    0.99 on both, not 0.65, because unlike `corpus_ocr_digit` nothing here is
+    unrecoverable by construction — every value is intact, only its check digit
+    disagrees, so a miss is a detector defect rather than a boundary.
+
+    The two families that are *not* here are the point of the split, and they
+    stayed in `corpus_negatives.jsonl`: a near-miss PAN under the neutral word
+    `Reference`, which the card shape arm is context-gated not to claim, and a
+    `9xx` SSN, which is ITIN-shaped under SSN wording and which neither arm
+    owns. Both are costs of the design and both are pinned where a corpus that
+    must measure zero findings will notice if they change.
+    """
+    tallies = score_docs(pattern_redactor, load("corpus_checksum_fail.jsonl"), "exact")
+    total = aggregate(tallies)
+    assert total.recall >= 0.99, f"checksum-fail recall {total.recall:.3f} < 0.99"
+    assert total.precision >= 0.99, f"checksum-fail precision {total.precision:.3f} < 0.99"
+    weak = {sde: round(t.recall, 3) for sde, t in tallies.items() if t.recall < 0.99}
+    assert weak == {}, f"checksum-fail SDEs below 0.99 recall: {weak}"
+
+
 def test_ocr_digit_confusion_floor(pattern_redactor):
     """OCR damage a checksum cannot see through.
 
@@ -219,15 +263,12 @@ def test_ocr_digit_confusion_floor(pattern_redactor):
     is the one OCR failure mode that leaves no trace: `5589...` is a perfectly
     well formed number that simply is not the one on the page.
 
-    It is unrecoverable **by construction**, and that is the point. The checksum
-    is what lets these recognizers cast a wide net safely; the same checksum
-    rejects a number whose digits were changed. Driving this corpus to 1.000
-    would mean removing the validator, which trades a recall gap for a
-    precision collapse.
+    It is unrecoverable **by the checksum**, and that was long read as
+    unrecoverable at all. Driving this corpus to 1.000 by deleting the
+    validator would still be a precision collapse, and that is still true.
 
     Measured 2026-07-25 at an 8% per-digit rate: P 0.985, R 0.722 (65 tp / 1 fp
-    / 25 fn on 90 gold). The split is the interesting part, and it follows the
-    validator exactly:
+    / 25 fn on 90 gold). The split followed the validator exactly:
 
         SDE_03 other PAN   0.444    Luhn
         SDE_01 Amex        0.500    Luhn
@@ -236,14 +277,36 @@ def test_ocr_digit_confusion_floor(pattern_redactor):
         SDE_11 SSN         1.000    allocation rules, no digit checksum
         SDE_81 tax id      1.000    prefix rules, no digit checksum
 
-    A drop here means the recognizers got narrower; a *rise* without a
-    corresponding validator change means one got looser and precision should be
-    checked before celebrating.
+    Re-measured 2026-07-26 after the four context-gated shape arms landed:
+    **P 0.988, R 0.933** (84 tp / 1 fp / 6 fn). This is the rise the docstring
+    above used to warn about, so here is the validator change that earns it:
+    no validator was weakened and no threshold moved. A second, weaker arm was
+    added beside each checksum, requiring a narrow context word the checksum
+    arms do not need, and carrying the strong arm's own IIN / prefix / area
+    guard as a value test. Precision rose alongside recall (0.985 -> 0.988,
+    the same single false positive over more true ones), and the negatives
+    corpus stayed at zero on both paths.
+
+        SDE_03 other PAN   0.444 -> 0.852   BIN and length survive; the digit
+        SDE_01 Amex        0.500 -> 0.900   confusion sometimes destroys them
+        SDE_02 routing     0.714 -> 1.000   Fed prefix survives
+        SDE_82 phone       0.933 -> 0.933   untouched, no shape arm
+        SDE_11 SSN         1.000 -> 1.000   already at the ceiling
+        SDE_81 tax id      1.000 -> 1.000   already at the ceiling
+
+    The residual is the honest part: `3` read as `8` in the *first two digits*
+    turns `34...` into `84...`, and no shape arm can know a BIN that is no
+    longer there. Six of ninety, and they are unreachable for the same reason
+    the other twenty-five were.
+
+    A drop here means the recognizers got narrower; a rise without a
+    corresponding change to a documented gate means one got looser and
+    precision should be checked before celebrating.
     """
     tallies = score_docs(pattern_redactor, load("corpus_ocr_digit.jsonl"), "exact")
     total = aggregate(tallies)
     assert total.precision >= 0.95, f"digit-OCR precision {total.precision:.3f} < 0.95"
-    assert total.recall >= 0.65, f"digit-OCR recall {total.recall:.3f} < 0.65"
+    assert total.recall >= 0.90, f"digit-OCR recall {total.recall:.3f} < 0.90"
     # The SDEs with no digit-level checksum must not degrade at all.
     for sde in ("SDE_11", "SDE_81"):
         if sde in tallies:

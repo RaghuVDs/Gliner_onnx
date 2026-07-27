@@ -60,63 +60,32 @@
 {"text": "The pin is... 10 21 30 are the retry windows the platform team logs.", "entities": []}
 {"text": "The pin is... \"3 attempts\" remain before the lockout takes effect here.", "entities": []}
 {"text": "The PIN is, uh, 30 days from today at the earliest for a reissue now.", "entities": []}
-{"text": "The card number the member read back, 4857118185838411, failed validation twice.", "entities": []}
+{"text": "Card terminal receipt: Invoice 1234, Order 5678, Batch 9012, Lot 3456.", "entities": []}
+{"text": "The card fee was $4,850.00 and the annual charge was $1,234.56 in total.", "entities": []}
+{"text": "Card reader firmware upgraded to version 1.2.3.4 during the night window.", "entities": []}
+{"text": "Card dispute intake: quantity 1234, SKU 5678, bin 9012, aisle 3456 checked.", "entities": []}
+{"text": "Credit card statement cycle: 1234 | 5678 | 9012 | 3456 are the batch ids.", "entities": []}
+{"text": "Card batch totals were 3782, 822463, 1005 and 4471 across the four tills.", "entities": []}
+{"text": "Card audit trail: run 1234 -- 5678 -- 9012 -- 3456 completed overnight.", "entities": []}
+{"text": "Card reconciliation ids 1234~5678~9012~3456 were cleared by the night job.", "entities": []}
+{"text": "Routing the SGZB shipment: crate 458213947 was logged, no wire was raised.", "entities": []}
+{"text": "Routing slip 12345678 and transit note 87654321 were filed by the courier.", "entities": []}
+{"text": "SSN verification is offline; ticket 123-45 and case 6789 remain open today.", "entities": []}
+{"text": "The social security office is at Suite 300, open 9:00-17:00 every weekday.", "entities": []}
+{"text": "ITIN guidance was reissued; see paragraph 4.2 and table 12 of the handbook.", "entities": []}
+{"text": "Tax id documentation covers forms 1040, 1099 and 8843 for the filing year.", "entities": []}
 {"text": "Reference 4505054604312588 was logged for audit and rejected by the gateway.", "entities": []}
-{"text": "Routing 014569758 failed the checksum, so the wire was returned.", "entities": []}
-{"text": "The bank rejected routing number 127361014 as structurally invalid.", "entities": []}
 {"text": "ssn 989-45-3844 was rejected: it violates the SSA allocation rules.", "entities": []}
-{"text": "The social security number 122-00-9224 on the form cannot exist.", "entities": []}
-{"text": "The card number the member read back, 4291395667786737, failed validation twice.", "entities": []}
 {"text": "Reference 4233362547311458 was logged for audit and rejected by the gateway.", "entities": []}
-{"text": "Routing 673103601 failed the checksum, so the wire was returned.", "entities": []}
-{"text": "The bank rejected routing number 015415507 as structurally invalid.", "entities": []}
-{"text": "ssn 893-53-0000 was rejected: it violates the SSA allocation rules.", "entities": []}
-{"text": "The social security number 649-31-0000 on the form cannot exist.", "entities": []}
-{"text": "The card number the member read back, 4631888617919677, failed validation twice.", "entities": []}
 {"text": "Reference 4324292684999864 was logged for audit and rejected by the gateway.", "entities": []}
-{"text": "Routing 711008711 failed the checksum, so the wire was returned.", "entities": []}
-{"text": "The bank rejected routing number 016836415 as structurally invalid.", "entities": []}
-{"text": "ssn 666-80-5432 was rejected: it violates the SSA allocation rules.", "entities": []}
-{"text": "The social security number 474-34-0000 on the form cannot exist.", "entities": []}
-{"text": "The card number the member read back, 4949680189570482, failed validation twice.", "entities": []}
 {"text": "Reference 4986235682358344 was logged for audit and rejected by the gateway.", "entities": []}
-{"text": "Routing 725674275 failed the checksum, so the wire was returned.", "entities": []}
-{"text": "The bank rejected routing number 224731763 as structurally invalid.", "entities": []}
-{"text": "ssn 000-51-7511 was rejected: it violates the SSA allocation rules.", "entities": []}
 {"text": "The social security number 977-16-0311 on the form cannot exist.", "entities": []}
-{"text": "The card number the member read back, 4545270195216439, failed validation twice.", "entities": []}
 {"text": "Reference 4129762537959666 was logged for audit and rejected by the gateway.", "entities": []}
-{"text": "Routing 723993741 failed the checksum, so the wire was returned.", "entities": []}
-{"text": "The bank rejected routing number 328659576 as structurally invalid.", "entities": []}
-{"text": "ssn 852-45-0000 was rejected: it violates the SSA allocation rules.", "entities": []}
-{"text": "The social security number 000-17-9634 on the form cannot exist.", "entities": []}
-{"text": "The card number the member read back, 4183566547818936, failed validation twice.", "entities": []}
 {"text": "Reference 4712768437464465 was logged for audit and rejected by the gateway.", "entities": []}
-{"text": "Routing 014575764 failed the checksum, so the wire was returned.", "entities": []}
-{"text": "The bank rejected routing number 272187588 as structurally invalid.", "entities": []}
-{"text": "ssn 095-34-0000 was rejected: it violates the SSA allocation rules.", "entities": []}
 {"text": "The social security number 971-46-8240 on the form cannot exist.", "entities": []}
-{"text": "The card number the member read back, 4240907326907614, failed validation twice.", "entities": []}
 {"text": "Reference 4344424178364837 was logged for audit and rejected by the gateway.", "entities": []}
-{"text": "Routing 097654382 failed the checksum, so the wire was returned.", "entities": []}
-{"text": "The bank rejected routing number 055870983 as structurally invalid.", "entities": []}
 {"text": "ssn 908-36-6346 was rejected: it violates the SSA allocation rules.", "entities": []}
-{"text": "The social security number 666-06-3511 on the form cannot exist.", "entities": []}
-{"text": "The card number the member read back, 4781544241450502, failed validation twice.", "entities": []}
 {"text": "Reference 4165285715009588 was logged for audit and rejected by the gateway.", "entities": []}
-{"text": "Routing 721496372 failed the checksum, so the wire was returned.", "entities": []}
-{"text": "The bank rejected routing number 278693539 as structurally invalid.", "entities": []}
-{"text": "ssn 000-96-8060 was rejected: it violates the SSA allocation rules.", "entities": []}
-{"text": "The social security number 292-00-1460 on the form cannot exist.", "entities": []}
-{"text": "The card number the member read back, 4975399592827642, failed validation twice.", "entities": []}
 {"text": "Reference 4325303018772783 was logged for audit and rejected by the gateway.", "entities": []}
-{"text": "Routing 325036558 failed the checksum, so the wire was returned.", "entities": []}
-{"text": "The bank rejected routing number 230174941 as structurally invalid.", "entities": []}
-{"text": "ssn 717-31-0000 was rejected: it violates the SSA allocation rules.", "entities": []}
 {"text": "The social security number 940-44-9148 on the form cannot exist.", "entities": []}
-{"text": "The card number the member read back, 4520000529830340, failed validation twice.", "entities": []}
 {"text": "Reference 4373546505976613 was logged for audit and rejected by the gateway.", "entities": []}
-{"text": "Routing 302655455 failed the checksum, so the wire was returned.", "entities": []}
-{"text": "The bank rejected routing number 220114724 as structurally invalid.", "entities": []}
-{"text": "ssn 666-37-6712 was rejected: it violates the SSA allocation rules.", "entities": []}
-{"text": "The social security number 617-89-0000 on the form cannot exist.", "entities": []}

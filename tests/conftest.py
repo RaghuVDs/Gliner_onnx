@@ -25,6 +25,7 @@ CORPORA = (
     "corpus_coverage.jsonl",
     "corpus_tabular.jsonl",
     "corpus_negatives.jsonl",
+    "corpus_checksum_fail.jsonl",
     "corpus_ocr_hard.jsonl",
     "corpus_multiwindow.jsonl",
     "corpus_ml_coverage.jsonl",

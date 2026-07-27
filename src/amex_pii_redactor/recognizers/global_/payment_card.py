@@ -14,7 +14,14 @@ from ..charset import (
     lookalikes_of,
     tail_lookalike,
 )
-from ..validators import expiry_plausible, is_amex_pan, is_other_network_pan, luhn
+from ..validators import (
+    amex_pan_shape,
+    expiry_plausible,
+    is_amex_pan,
+    is_other_network_pan,
+    luhn,
+    other_network_pan_shape,
+)
 
 #: Every first digit ``is_amex_pan`` or ``is_other_network_pan`` can accept:
 #: Amex 34/37, Visa 4, Mastercard 51-55 and 2221-2720, Discover 6011/65/644-649,
@@ -96,6 +103,25 @@ _CARD_CONTEXT = (
     "payment",
 )
 
+#: The shape arms' context list, and it is deliberately **not** `_CARD_CONTEXT`.
+#: The checksum arms need no context at all, so theirs is a scoring boost and
+#: can afford to be broad; the shape arms have nothing but this, so every term
+#: has to name a payment card rather than merely appear near one. Three come
+#: out:
+#:
+#: - `payment` — a payment reference, a payment date and a payment amount are
+#:   all "payment", and none of them is a card.
+#: - `account number` — that is SDE_02's wording, and `BankAccountRecognizer`
+#:   already owns a digit run under it. Leaving it here would let a bank
+#:   account be reported as a PAN whenever its digits happened to fit a BIN.
+#: - bare `credit` / `debit` — "credit posted", "debit memo", "credit balance".
+#:   `credit card` and `debit card` are kept, and `card` covers them anyway.
+_CARD_SHAPE_CONTEXT = (
+    "card", "card number", "card no", "card #", "cardnumber", "pan",
+    "credit card", "debit card", "amex", "american express", "visa",
+    "mastercard", "discover", "jcb",
+)
+
 
 class AmexPanRecognizer(PatternRecognizer):
     """SDE_01: American Express account number (15 digits, IIN 34/37).
@@ -149,6 +175,76 @@ class OtherPanRecognizer(PatternRecognizer):
     def validate(self, match: re.Match[str]) -> bool | float:
         digits = canonicalize_digits(match.group(), aggressive=self.ocr_aggressive)
         return digits is not None and is_other_network_pan(digits)
+
+
+#: The shape arms' candidate: character-for-character the checksum arms' strict
+#: pattern, so ``ScanInput.shared_pass`` recognises the two as one pass and the
+#: weak arm costs no scan at all. Deliberately *not* the edge-tolerant variant
+#: and deliberately not the dictation view — both exist to recover damage a
+#: checksum can then confirm, and neither has anything confirming it here.
+_PAN_SHAPE_CANDIDATE = _pan_candidate(aggressive=True)
+
+
+class _PanShapeRecognizer(PatternRecognizer):
+    """A PAN-shaped run that cannot pass Luhn — context required.
+
+    The weak half of a two-arm pair, built exactly like
+    :class:`~..bank_intl.IbanShapeRecognizer` and for exactly the same reason:
+    **an element gated on a validator alone leaks 100% when the validator says
+    no, not partially.** A transcribed PAN with one wrong digit, an OCR slip, a
+    keyed-in typo or synthetic test data all produce a number that fails Luhn,
+    and fifteen of sixteen correct digits is not anonymous.
+
+    Three things keep the weak arm honest, and each is the counterpart of
+    something the IBAN pair carries:
+
+    - **A value guard beyond the shape.** ``amex_pan_shape`` /
+      ``other_network_pan_shape`` are the strong arms' own IIN-and-length test,
+      called through the same function rather than copied, so the two arms
+      cannot drift apart. They reject roughly four of five arbitrary digit runs
+      of the right size — the job ``iban_country_exists`` does there.
+    - **It rejects anything the checksum arm accepts**, so a candidate has one
+      owner and a valid PAN can never be reported at the weak arm's score.
+    - **Context is mandatory and the list is narrow** (`_CARD_SHAPE_CONTEXT`).
+
+    Scored 0.45 + 0.40, the same numbers the IBAN shape arm uses: below
+    ``pattern_threshold`` on its own so only a context word promotes it, and
+    capped at 0.85 so it can never outrank the 0.90 checksum arm.
+    """
+
+    def __init__(self, sde_id: str) -> None:
+        super().__init__(
+            sde_id,
+            [PatternDef(_PAN_SHAPE_CANDIDATE, 0.45)],
+            context_words=_CARD_SHAPE_CONTEXT,
+            context_boost=0.40,
+            context_required=True,
+            context_window=(48, 12),
+            ocr_aggressive=True,
+            share_scan=True,
+        )
+
+
+class AmexPanShapeRecognizer(_PanShapeRecognizer):
+    """SDE_01: 15 digits, IIN 34/37, failing Luhn. See :class:`_PanShapeRecognizer`."""
+
+    def __init__(self) -> None:
+        super().__init__("SDE_01")
+
+    def validate(self, match: re.Match[str]) -> bool | float:
+        digits = canonicalize_digits(match.group(), aggressive=self.ocr_aggressive)
+        return digits is not None and amex_pan_shape(digits) and not luhn(digits)
+
+
+class OtherPanShapeRecognizer(_PanShapeRecognizer):
+    """SDE_03: a Visa/MC/Discover/JCB BIN and length, failing Luhn."""
+
+    def __init__(self) -> None:
+        super().__init__("SDE_03")
+
+    def validate(self, match: re.Match[str]) -> bool | float:
+        digits = canonicalize_digits(match.group(), aggressive=self.ocr_aggressive)
+        return digits is not None and other_network_pan_shape(digits) and not luhn(digits)
 
 
 class TrackDataRecognizer(PatternRecognizer):

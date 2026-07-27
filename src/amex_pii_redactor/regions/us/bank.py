@@ -19,7 +19,7 @@ from ...recognizers.charset import (
     lookalikes_of,
     tail_lookalike,
 )
-from ...recognizers.validators import aba_checksum, ipv4_valid
+from ...recognizers.validators import aba_checksum, aba_prefix_valid, ipv4_valid
 
 #: ``aba_checksum`` accepts the two-digit prefixes 00-12, 21-32, 61-72 and 80,
 #: so a routing number's first digit is one of 0 1 2 3 6 7 8. A leading OCR
@@ -91,6 +91,77 @@ class RoutingNumberRecognizer(PatternRecognizer):
     def validate(self, match: re.Match[str]) -> bool | float:
         digits = canonicalize_digits(match.group(), aggressive=self.ocr_aggressive)
         return digits is not None and aba_checksum(digits)
+
+
+#: The shape arm's context list, and it is a third of the checksum arm's.
+#: `bank`, `wire`, `ach` and `swift` come out. Every one of them is also
+#: `BankAccountRecognizer`'s territory — a nine-digit run beside the word
+#: "bank" is an account number at least as readily as a routing number, and
+#: that recognizer already claims it under the same SDE id. What is left names
+#: this element specifically, which is the whole precision budget a shape arm
+#: has.
+_ROUTING_SHAPE_CONTEXT = ("routing", "routing number", "aba", "aba number",
+                          "rtn", "transit number")
+
+
+class RoutingNumberShapeRecognizer(PatternRecognizer):
+    """Nine digits with a real Federal Reserve prefix, failing the weighted sum.
+
+    The weak half of the routing pair. `RoutingNumberRecognizer` is gated on
+    ``aba_checksum`` alone, so `routing number 021000022` — one digit away from
+    the Fed's own example — is emitted nowhere at all, and the account it
+    identifies leaves the document whole.
+
+    ``aba_prefix_valid`` is the value guard, and it is the strong arm's own
+    prefix test called through the same function: 38 of 100 two-digit prefixes
+    are assigned, so it rejects roughly three of five arbitrary nine-digit
+    runs.
+
+    **Nine unbroken digits, and that is measured rather than tidy.** The strong
+    arm tolerates a separator run between every digit because the weighted sum
+    re-confirms whatever the run collected; with the checksum gone, that same
+    tolerance is the wide net with nothing underneath it — the reason
+    ``IbanShapeRecognizer`` drops the grouped pattern. Built with
+    ``_routing_candidate()`` first, this arm produced exactly that, twice, on
+    the structured corpus:
+
+        Ticket ... ABA 271704847. logged in from 2.12.156.146.
+            -> `2.12.156.146` strips to 212156146, prefix 21, SDE_02 at 0.75
+        routing number 612588693.\\nEIN 31-8966233
+            -> `31-8966233` strips to 318966233, prefix 31, SDE_02 at 0.75
+
+    An IPv4 address reported as a routing number is `BankAccountRecognizer`'s
+    documented `10.50.2.11` failure in a second element, and an EIN reported as
+    one is a whole other SDE's value under the wrong label. A routing number is
+    printed as an unbroken MICR field, so requiring that costs nothing real and
+    removes both: every routing miss in ``corpus_ocr_digit`` is contiguous.
+
+    Strict edges and the standard view only. Edge tolerance and the dictation
+    view both exist to recover damage a checksum can then re-confirm, and there
+    is no checksum here to re-confirm it.
+
+    0.40 + 0.35 = 0.75, capped below the strong arm's 0.40 + 0.50 = 0.90.
+    """
+
+    def __init__(self) -> None:
+        d, b = digit_class(True), digit_class_body(True)
+        super().__init__(
+            "SDE_02",
+            [PatternDef(rf"(?<![{b}\-.]){d}{{9}}(?![{b}\-])(?!\.\d)", 0.40)],
+            context_words=_ROUTING_SHAPE_CONTEXT,
+            context_boost=0.35,
+            context_required=True,
+            ocr_aggressive=True,
+        )
+
+    def validate(self, match: re.Match[str]) -> bool | float:
+        digits = canonicalize_digits(match.group(), aggressive=self.ocr_aggressive)
+        # The checksum arm owns anything it can prove.
+        return (
+            digits is not None
+            and aba_prefix_valid(digits)
+            and not aba_checksum(digits)
+        )
 
 
 class BankAccountRecognizer(PatternRecognizer):

@@ -75,16 +75,22 @@ def test_pan_recognizers_hold_the_same_candidate_grammar(redactor):
 
 
 def test_shared_pass_is_computed_once_per_view(redactor):
-    """One memo entry per pattern, and the second recognizer adds none."""
+    """One memo entry per distinct pattern, however many recognizers hold it.
+
+    Four sharers now, not two: the two shape arms carry the strict PAN
+    candidate character-for-character, which is deliberate — the weak arms cost
+    no scan at all because the memo already holds their pass. The assertion is
+    therefore about distinct regex sources rather than about the count of
+    recognizers, which is what ``shared_pass`` is keyed on anyway.
+    """
     scan = ScanInput({STD_VIEW: normalize("card 4111111111111111 amex 378282246310005")})
     sharing = [rec for rec in redactor._recognizers if rec.share_scan]
-    assert len(sharing) == 2, "the PAN pair is what share_scan exists for"
-    calls = []
+    assert len(sharing) == 4, "the PAN checksum pair and the PAN shape pair"
+    distinct = {(p.pattern, p.flags) for rec in sharing for p in rec._compiled}
     for rec in sharing:
         rec.analyze(scan)
-        calls.append(len(scan._passes))
-    assert calls == [len(sharing[0].patterns)] * 2, (
-        "one memo entry per pattern, and the second recognizer must add none"
+    assert len(scan._passes) == len(distinct), (
+        "one memo entry per distinct pattern, and no recognizer may add a second"
     )
 
 

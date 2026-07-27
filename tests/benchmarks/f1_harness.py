@@ -64,6 +64,8 @@ PATTERN_CORPORA: tuple[CorpusSpec, ...] = (
     CorpusSpec("corpus_tabular.jsonl", modes=("exact", "overlap"),
                note="CSV / JSON / fixed-width field spellings"),
     CorpusSpec("corpus_negatives.jsonl", note="correct output is unchanged text"),
+    CorpusSpec("corpus_checksum_fail.jsonl", modes=("exact", "overlap"),
+               note="instruments that fail their own checksum"),
     CorpusSpec("corpus_ocr_hard.jsonl", modes=("exact", "overlap"),
                note="OCR corruption with no edge protection"),
 )

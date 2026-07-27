@@ -45,10 +45,8 @@ def test_evasions_caught(redactor, text, mask):
 @pytest.mark.parametrize(
     "text",
     [
-        "ref 4111111111111112 bad luhn",
-        "ssn 666-12-3456 invalid area",
-        "ssn 078-05-1120 known fake",
-        "routing 021000022 bad checksum",
+        "ref 4111111111111112 bad luhn",   # 'ref' names no payment instrument
+        "ssn 078-05-1120 known fake",      # nobody's SSN, excluded from both arms
         "version 10.2.31.4 released",
         "order total 1234.56 paid",
         "build 2024.01.15 deployed",
@@ -60,6 +58,25 @@ def test_evasions_caught(redactor, text, mask):
 def test_near_misses_ignored(redactor, text):
     fs = redactor.analyze(text)
     assert fs == [], [(f.sde_id, f.matched_text, f.score) for f in fs]
+
+
+@pytest.mark.parametrize(
+    ("text", "sde_id"),
+    [
+        ("ssn 666-12-3456 invalid area", "SDE_11"),
+        ("routing 021000022 bad checksum", "SDE_02"),
+    ],
+)
+def test_a_near_miss_beside_its_own_label_is_not_a_near_miss(redactor, text, sde_id):
+    """Both of these used to sit in the list above, and both were wrong.
+
+    An area of `666` is impossible and `021000022` is one digit off the Fed's
+    published example — which makes each of them a Social Security Number and a
+    routing number that somebody typed, transcribed or scanned incorrectly, not
+    a number that happens to look like one. The label is written beside it in
+    the same sentence. See `tests/adversarial/test_checksum_fail_shape.py`.
+    """
+    assert sde_id in {f.sde_id for f in redactor.analyze(text)}
 
 
 # ---------------- structure / boundary edge cases ----------------
@@ -146,16 +163,38 @@ def test_ocr_substitutions_caught(redactor, text, mask):
         "SKU 8ZZ463 restocked this morning",
         "routing the SGZB shipment to the depot",   # 'routing' context, still clean
         "the ZZBS module failed its self-test",
-        # edge tolerance must not let a neighbouring word donate a character
-        "card no 4111111111111112 was declined",    # bad luhn, 'no' beside it
+        # edge tolerance must not let a neighbouring word donate a character.
+        # `reference` and `invoice` name no payment instrument, so the card
+        # shape arm is context-gated out of both -- which is the point of
+        # keeping them here rather than beside the word `card`.
         "reference 4486140357607863 logged for audit",
         "SO the invoice 4486140357607863 lOOked wrong",
-        "routing 021000022 failed validation, ok",
     ],
 )
 def test_ocr_words_stay_clean(redactor, text):
     fs = redactor.analyze(text)
     assert fs == [], [(f.sde_id, f.matched_text) for f in fs]
+
+
+@pytest.mark.parametrize(
+    ("text", "sde_id"),
+    [
+        ("card no 4111111111111112 was declined", "SDE_03"),
+        ("routing 021000022 failed validation, ok", "SDE_02"),
+    ],
+)
+def test_a_lookalike_neighbour_does_not_hide_a_failed_instrument(redactor, text, sde_id):
+    """These two moved out of the list above when the shape arms landed.
+
+    The property the list defends is that a neighbouring word cannot donate a
+    character to a number. That is still asserted -- the span must be exactly
+    the instrument, with `no` and `ok` left in the clear -- but the finding
+    itself is now correct, because a card number one Luhn digit off is still
+    the member's card number.
+    """
+    found = [(f.sde_id, f.matched_text) for f in redactor.analyze(text)]
+    value = text.split()[2] if sde_id == "SDE_03" else text.split()[1]
+    assert found == [(sde_id, value)], found
 
 
 # ---------------- pathological inputs: no blowups ----------------

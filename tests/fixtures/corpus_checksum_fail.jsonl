@@ -1,0 +1,62 @@
+{"text": "SSN is 000-12-3403.", "entities": [{"sde_id": "SDE_11", "start": 7, "end": 18}]}
+{"text": "Social Security Number is 000-12-3406.", "entities": [{"sde_id": "SDE_11", "start": 26, "end": 37}]}
+{"text": "My tax ID ITIN is 900-12-3404", "entities": [{"sde_id": "SDE_81", "start": 18, "end": 29}]}
+{"text": "Visa 4000-1234-5678-9010", "entities": [{"sde_id": "SDE_03", "start": 5, "end": 24}]}
+{"text": "AMEX PAN 3787-000000-00010", "entities": [{"sde_id": "SDE_01", "start": 9, "end": 26}]}
+{"text": "Discover 6500-0000-0000-0009", "entities": [{"sde_id": "SDE_03", "start": 9, "end": 28}]}
+{"text": "MasterCard 5300-0000-0000-0016", "entities": [{"sde_id": "SDE_03", "start": 11, "end": 30}]}
+{"text": "The routing number on the wire form reads 021000022.", "entities": [{"sde_id": "SDE_02", "start": 42, "end": 51}]}
+{"text": "Card number: 4000-1234-5678-9010. The gateway declined it twice.", "entities": [{"sde_id": "SDE_03", "start": 13, "end": 32}]}
+{"text": "We reissued the plastic; the old amex number was 3787-000000-00010.", "entities": [{"sde_id": "SDE_01", "start": 49, "end": 66}]}
+{"text": "The ssn on the application reads 666-45-1234 and cannot be right.", "entities": [{"sde_id": "SDE_11", "start": 33, "end": 44}]}
+{"text": "Social security number 123-00-4567 was keyed in from the fax.", "entities": [{"sde_id": "SDE_11", "start": 23, "end": 34}]}
+{"text": "SSN 123-45-0000 came off the scanned intake form.", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
+{"text": "ITIN 912-93-4455 is what the preparer wrote on the return.", "entities": [{"sde_id": "SDE_81", "start": 5, "end": 16}]}
+{"text": "Routing number 021000023 was read back over the phone.", "entities": [{"sde_id": "SDE_02", "start": 15, "end": 24}]}
+{"text": "The card number is 5300 0000 0000 0016, spaced as printed.", "entities": [{"sde_id": "SDE_03", "start": 19, "end": 38}]}
+{"text": "Amex card 378282246310006 — one digit off the number on file.", "entities": [{"sde_id": "SDE_01", "start": 10, "end": 25}]}
+{"text": "The card number the member read back, 4857118185838411, failed validation twice.", "entities": [{"sde_id": "SDE_03", "start": 38, "end": 54}]}
+{"text": "Routing 014569758 failed the checksum, so the wire was returned.", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
+{"text": "The bank rejected routing number 127361014 as structurally invalid.", "entities": [{"sde_id": "SDE_02", "start": 33, "end": 42}]}
+{"text": "The social security number 122-00-9224 on the form cannot exist.", "entities": [{"sde_id": "SDE_11", "start": 27, "end": 38}]}
+{"text": "The card number the member read back, 4291395667786737, failed validation twice.", "entities": [{"sde_id": "SDE_03", "start": 38, "end": 54}]}
+{"text": "Routing 673103601 failed the checksum, so the wire was returned.", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
+{"text": "The bank rejected routing number 015415507 as structurally invalid.", "entities": [{"sde_id": "SDE_02", "start": 33, "end": 42}]}
+{"text": "ssn 893-53-0000 was rejected: it violates the SSA allocation rules.", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
+{"text": "The social security number 649-31-0000 on the form cannot exist.", "entities": [{"sde_id": "SDE_11", "start": 27, "end": 38}]}
+{"text": "The card number the member read back, 4631888617919677, failed validation twice.", "entities": [{"sde_id": "SDE_03", "start": 38, "end": 54}]}
+{"text": "Routing 711008711 failed the checksum, so the wire was returned.", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
+{"text": "The bank rejected routing number 016836415 as structurally invalid.", "entities": [{"sde_id": "SDE_02", "start": 33, "end": 42}]}
+{"text": "ssn 666-80-5432 was rejected: it violates the SSA allocation rules.", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
+{"text": "The social security number 474-34-0000 on the form cannot exist.", "entities": [{"sde_id": "SDE_11", "start": 27, "end": 38}]}
+{"text": "The card number the member read back, 4949680189570482, failed validation twice.", "entities": [{"sde_id": "SDE_03", "start": 38, "end": 54}]}
+{"text": "Routing 725674275 failed the checksum, so the wire was returned.", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
+{"text": "The bank rejected routing number 224731763 as structurally invalid.", "entities": [{"sde_id": "SDE_02", "start": 33, "end": 42}]}
+{"text": "ssn 000-51-7511 was rejected: it violates the SSA allocation rules.", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
+{"text": "The card number the member read back, 4545270195216439, failed validation twice.", "entities": [{"sde_id": "SDE_03", "start": 38, "end": 54}]}
+{"text": "Routing 723993741 failed the checksum, so the wire was returned.", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
+{"text": "The bank rejected routing number 328659576 as structurally invalid.", "entities": [{"sde_id": "SDE_02", "start": 33, "end": 42}]}
+{"text": "ssn 852-45-0000 was rejected: it violates the SSA allocation rules.", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
+{"text": "The social security number 000-17-9634 on the form cannot exist.", "entities": [{"sde_id": "SDE_11", "start": 27, "end": 38}]}
+{"text": "The card number the member read back, 4183566547818936, failed validation twice.", "entities": [{"sde_id": "SDE_03", "start": 38, "end": 54}]}
+{"text": "Routing 014575764 failed the checksum, so the wire was returned.", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
+{"text": "The bank rejected routing number 272187588 as structurally invalid.", "entities": [{"sde_id": "SDE_02", "start": 33, "end": 42}]}
+{"text": "ssn 095-34-0000 was rejected: it violates the SSA allocation rules.", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
+{"text": "The card number the member read back, 4240907326907614, failed validation twice.", "entities": [{"sde_id": "SDE_03", "start": 38, "end": 54}]}
+{"text": "Routing 097654382 failed the checksum, so the wire was returned.", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
+{"text": "The bank rejected routing number 055870983 as structurally invalid.", "entities": [{"sde_id": "SDE_02", "start": 33, "end": 42}]}
+{"text": "The social security number 666-06-3511 on the form cannot exist.", "entities": [{"sde_id": "SDE_11", "start": 27, "end": 38}]}
+{"text": "The card number the member read back, 4781544241450502, failed validation twice.", "entities": [{"sde_id": "SDE_03", "start": 38, "end": 54}]}
+{"text": "Routing 721496372 failed the checksum, so the wire was returned.", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
+{"text": "The bank rejected routing number 278693539 as structurally invalid.", "entities": [{"sde_id": "SDE_02", "start": 33, "end": 42}]}
+{"text": "ssn 000-96-8060 was rejected: it violates the SSA allocation rules.", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
+{"text": "The social security number 292-00-1460 on the form cannot exist.", "entities": [{"sde_id": "SDE_11", "start": 27, "end": 38}]}
+{"text": "The card number the member read back, 4975399592827642, failed validation twice.", "entities": [{"sde_id": "SDE_03", "start": 38, "end": 54}]}
+{"text": "Routing 325036558 failed the checksum, so the wire was returned.", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
+{"text": "The bank rejected routing number 230174941 as structurally invalid.", "entities": [{"sde_id": "SDE_02", "start": 33, "end": 42}]}
+{"text": "ssn 717-31-0000 was rejected: it violates the SSA allocation rules.", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
+{"text": "The card number the member read back, 4520000529830340, failed validation twice.", "entities": [{"sde_id": "SDE_03", "start": 38, "end": 54}]}
+{"text": "Routing 302655455 failed the checksum, so the wire was returned.", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
+{"text": "The bank rejected routing number 220114724 as structurally invalid.", "entities": [{"sde_id": "SDE_02", "start": 33, "end": 42}]}
+{"text": "ssn 666-37-6712 was rejected: it violates the SSA allocation rules.", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
+{"text": "The social security number 617-89-0000 on the form cannot exist.", "entities": [{"sde_id": "SDE_11", "start": 27, "end": 38}]}

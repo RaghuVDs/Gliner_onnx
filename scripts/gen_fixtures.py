@@ -176,7 +176,35 @@ def structured_docs(n: int = 120) -> list[dict]:
 
 
 def negative_docs(n: int = 40) -> list[dict]:
-    """Hard negatives: near-miss identifiers that must yield ZERO findings."""
+    """Near-miss identifiers, half of them hard negatives and half gold.
+
+    **The `ssn` and `aba` documents used to be labelled negative and are now
+    labelled gold. The text is byte-identical; only what the corpus claims
+    about it changed.** They read `ssn 000-44-1280 was rejected as invalid` and
+    `routing 646187656 failed validation` — a Social Security Number and a
+    routing number, each written beside its own field label, each failing its
+    structural rule. They were correct negatives only for as long as this
+    library believed a failed checksum meant a value was not sensitive; that
+    belief is the defect this corpus was asked to measure, and a real user
+    lost forty values to it. This is the same move made for
+    `3C:22:FB:8A:11:04` when MAC detection landed — see `_STATIC_NEGATIVES`.
+
+    Two families stay negative, and both are load-bearing rather than left
+    over:
+
+    - **`reference <near-miss Visa> logged for audit`.** Sixteen digits under a
+      word that names no payment instrument. `_PanShapeRecognizer` is
+      context-required precisely so this does not fire, so it pins the
+      precision half of that trade — if a future widening of the card context
+      list reaches `reference`, this document turns red.
+    - **`ssn 9xx-NN-NNNN was rejected as invalid`.** A `9xx` area is the
+      ITIN/ATIN range, not the SSA's, so `ssn_shape` holds it back for the ITIN
+      pair — and the ITIN pair needs ITIN wording, which this sentence does not
+      have. Neither arm claims it. That is a real, deliberate gap and it is
+      recorded here rather than in a comment nobody runs.
+
+    `version`, `order` and `price` are ordinary hard negatives throughout.
+    """
     def bad_luhn(pan: str) -> str:
         return pan[:-1] + str((int(pan[-1]) + rng.randint(1, 9)) % 10)
 
@@ -199,19 +227,28 @@ def negative_docs(n: int = 40) -> list[dict]:
     docs = []
     for _ in range(n):
         kind = rng.choice(["luhn", "ssn", "aba", "version", "order", "price"])
+        # Every branch below draws exactly the random numbers it drew before
+        # this function started labelling anything: the legacy corpora are
+        # regression locks and their text must regenerate byte-for-byte.
+        entities: list[dict] = []
         if kind == "luhn":
             text = f"reference {bad_luhn(gen_visa())} logged for audit"
         elif kind == "ssn":
-            text = f"ssn {bad_ssn()} was rejected as invalid"
+            value = bad_ssn()
+            text = f"ssn {value} was rejected as invalid"
+            if value[:3] < "900":
+                entities = [{"sde_id": "SDE_11", "start": 4, "end": 4 + len(value)}]
         elif kind == "aba":
-            text = f"routing {bad_routing()} failed validation"
+            value = bad_routing()
+            text = f"routing {value} failed validation"
+            entities = [{"sde_id": "SDE_02", "start": 8, "end": 8 + len(value)}]
         elif kind == "version":
             text = f"upgraded to version {rng.randint(1,9)}.{rng.randint(0,20)}.{rng.randint(0,20)}.{rng.randint(0,9)} today"
         elif kind == "order":
             text = f"order total was {rng.randint(100,999)}.{rng.randint(10,99)} last month"
         else:
             text = "the price moved 1.5, 2.7 percent this quarter"
-        docs.append({"text": text, "entities": []})
+        docs.append({"text": text, "entities": entities})
     return docs
 
 
@@ -1237,14 +1274,63 @@ _STATIC_NEGATIVES = [
     # gold data, so the sentence is not a negative this recognizer can pass.
     # Leaving it here would have meant a negatives corpus that no longer
     # measures zero; it is pinned as a known gap in test_credentials.py instead.
+    #
+    # ------------------------------------------------------------------
+    # The context-gated shape arms and the widened separator run. Every
+    # sentence here puts ordinary numbers *inside a card, SSN or routing
+    # context window* -- which is the only place either change can do harm,
+    # and therefore the only place a negative is worth writing. Added as
+    # literals rather than generated: `_STATIC_NEGATIVES` draws no random
+    # number, so this block cannot move the shared seed stream.
+    # An IPv4 address and a phone number are *detectable* elements (SDE_57,
+    # SDE_82), so neither can sit in a corpus that must measure zero findings
+    # however useful "an IP beside the word card" is as a case. The property
+    # that matters there is the SDE id, not the count, and it is asserted
+    # directly in tests/adversarial/test_checksum_fail_shape.py.
+    "Card terminal receipt: Invoice 1234, Order 5678, Batch 9012, Lot 3456.",
+    "The card fee was $4,850.00 and the annual charge was $1,234.56 in total.",
+    "Card reader firmware upgraded to version 1.2.3.4 during the night window.",
+    "Card dispute intake: quantity 1234, SKU 5678, bin 9012, aisle 3456 checked.",
+    "Credit card statement cycle: 1234 | 5678 | 9012 | 3456 are the batch ids.",
+    "Card batch totals were 3782, 822463, 1005 and 4471 across the four tills.",
+    "Card audit trail: run 1234 -- 5678 -- 9012 -- 3456 completed overnight.",
+    "Card reconciliation ids 1234~5678~9012~3456 were cleared by the night job.",
+    "Routing the SGZB shipment: crate 458213947 was logged, no wire was raised.",
+    "Routing slip 12345678 and transit note 87654321 were filed by the courier.",
+    "SSN verification is offline; ticket 123-45 and case 6789 remain open today.",
+    "The social security office is at Suite 300, open 9:00-17:00 every weekday.",
+    "ITIN guidance was reissued; see paragraph 4.2 and table 12 of the handbook.",
+    "Tax id documentation covers forms 1040, 1099 and 8843 for the filing year.",
 ]
 
 
-def real_negative_docs(n: int = 60) -> list[dict]:
-    """Documents whose correct output is the text, unchanged.
+def real_negative_docs(n: int = 60) -> tuple[list[dict], list[dict]]:
+    """Split one generated document set into negatives and checksum-fail gold.
 
     Precision is the half nobody checks: with no negatives a detector that
     fires on everything still scores 1.000 recall and looks fine.
+
+    **Sixty of these documents were negatives and are now gold**, returned as
+    the second list and written to ``corpus_checksum_fail.jsonl``. They are not
+    edge cases the corpus happened to contain — the generator *manufactures*
+    them: ``bad_luhn_16`` takes a valid Visa and corrupts its last digit,
+    ``bad_aba`` does the same to a routing number, and ``bad_ssn`` builds an
+    area of `000`, an area of `666` or a group of `00`. Then it writes each one
+    beside its own field label ("The card number the member read back, {v},
+    failed validation twice") and asserts that redacting it would be
+    over-redaction.
+
+    That is the defect, stated as a measurement. A card number a member read
+    back with one digit wrong is a card number; fifteen of sixteen correct
+    digits is not anonymous. So these move, and the RNG draws stay exactly
+    where they were — the generated text is byte-identical, only the file it
+    lands in and the labels it carries have changed. Same move as
+    `3C:22:FB:8A:11:04`; see `_STATIC_NEGATIVES`.
+
+    Two families stay negative, for the reasons given in :func:`negative_docs`:
+    a near-miss PAN under the neutral word `Reference`, which the card shape
+    arm is context-gated *not* to claim, and a `9xx` SSN, which is an
+    ITIN-shaped token under SSN wording that neither arm owns.
     """
     def bad_luhn_16() -> str:
         pan = gen_visa()
@@ -1270,18 +1356,76 @@ def real_negative_docs(n: int = 60) -> list[dict]:
             return f"{rng.randint(1, 899):03d}-00-{rng.randint(1, 9999):04d}"
         return f"{rng.randint(1, 899):03d}-{rng.randint(1, 99):02d}-0000"
 
-    templates = [
-        (bad_luhn_16, "The card number the member read back, {v}, failed validation twice."),
-        (bad_luhn_16, "Reference {v} was logged for audit and rejected by the gateway."),
-        (bad_aba, "Routing {v} failed the checksum, so the wire was returned."),
-        (bad_aba, "The bank rejected routing number {v} as structurally invalid."),
-        (bad_ssn, "ssn {v} was rejected: it violates the SSA allocation rules."),
-        (bad_ssn, "The social security number {v} on the form cannot exist."),
+    #: ``sde_id`` is ``None`` where the document stays a negative.
+    templates: list[tuple[Callable[[], str], str, str | None]] = [
+        (bad_luhn_16, "The card number the member read back, {v}, failed validation twice.", "SDE_03"),
+        (bad_luhn_16, "Reference {v} was logged for audit and rejected by the gateway.", None),
+        (bad_aba, "Routing {v} failed the checksum, so the wire was returned.", "SDE_02"),
+        (bad_aba, "The bank rejected routing number {v} as structurally invalid.", "SDE_02"),
+        (bad_ssn, "ssn {v} was rejected: it violates the SSA allocation rules.", "SDE_11"),
+        (bad_ssn, "The social security number {v} on the form cannot exist.", "SDE_11"),
     ]
-    docs = [{"text": t, "entities": []} for t in _STATIC_NEGATIVES]
+    negatives = [{"text": t, "entities": []} for t in _STATIC_NEGATIVES]
+    gold: list[dict] = []
     for i in range(n):
-        make, template = templates[i % len(templates)]
-        docs.append({"text": template.replace("{v}", make()), "entities": []})
+        make, template, sde_id = templates[i % len(templates)]
+        value = make()
+        text = template.replace("{v}", value)
+        # A 9xx area is the ITIN range, not the SSA's; see the docstring.
+        if sde_id == "SDE_11" and value[:3] >= "900":
+            sde_id = None
+        if sde_id is None:
+            negatives.append({"text": text, "entities": []})
+            continue
+        start = text.index(value)
+        gold.append({
+            "text": text,
+            "entities": [{"sde_id": sde_id, "start": start, "end": start + len(value)}],
+        })
+    return negatives, gold
+
+
+#: The instruments a real 30 KB call-centre document leaked whole, transcribed
+#: from the defect report rather than generated, and cycled by
+#: :func:`checksum_fail_reference_docs` so **no random number is drawn**. Every
+#: value fails its own structural rule: the SSNs on the SSA area rules, the
+#: ITIN on the group table, the four PANs on Luhn, the routing number on the
+#: ABA weighted sum. Written as literals because a generator that produced them
+#: would be a second implementation of the rule they are supposed to break, and
+#: because these exact strings are what the user lost.
+_CHECKSUM_FAIL_REFERENCE: tuple[tuple[str, str, str], ...] = (
+    ("SDE_11", "000-12-3403", "SSN is {v}."),
+    ("SDE_11", "000-12-3406", "Social Security Number is {v}."),
+    ("SDE_81", "900-12-3404", "My tax ID ITIN is {v}"),
+    ("SDE_03", "4000-1234-5678-9010", "Visa {v}"),
+    ("SDE_01", "3787-000000-00010", "AMEX PAN {v}"),
+    ("SDE_03", "6500-0000-0000-0009", "Discover {v}"),
+    ("SDE_03", "5300-0000-0000-0016", "MasterCard {v}"),
+    ("SDE_02", "021000022", "The routing number on the wire form reads {v}."),
+    # The same values in the phrasings a servicing note uses, so the corpus
+    # measures the context window and not only the adjacency of one label.
+    ("SDE_03", "4000-1234-5678-9010", "Card number: {v}. The gateway declined it twice."),
+    ("SDE_01", "3787-000000-00010", "We reissued the plastic; the old amex number was {v}."),
+    ("SDE_11", "666-45-1234", "The ssn on the application reads {v} and cannot be right."),
+    ("SDE_11", "123-00-4567", "Social security number {v} was keyed in from the fax."),
+    ("SDE_11", "123-45-0000", "SSN {v} came off the scanned intake form."),
+    ("SDE_81", "912-93-4455", "ITIN {v} is what the preparer wrote on the return."),
+    ("SDE_02", "021000023", "Routing number {v} was read back over the phone."),
+    ("SDE_03", "5300 0000 0000 0016", "The card number is {v}, spaced as printed."),
+    ("SDE_01", "378282246310006", "Amex card {v} — one digit off the number on file."),
+)
+
+
+def checksum_fail_reference_docs() -> list[dict]:
+    """The reported leaks, offsets by construction, zero random numbers."""
+    docs = []
+    for sde_id, value, template in _CHECKSUM_FAIL_REFERENCE:
+        text = template.replace("{v}", value)
+        start = text.index(value)
+        docs.append({
+            "text": text,
+            "entities": [{"sde_id": sde_id, "start": start, "end": start + len(value)}],
+        })
     return docs
 
 
@@ -1607,7 +1751,13 @@ def main() -> None:
     _write("corpus_coverage.jsonl",
            coverage_docs() + mixed_docs() + spoken_credential_docs())
     _write("corpus_tabular.jsonl", tabular_docs())
-    _write("corpus_negatives.jsonl", real_negative_docs())
+    # One generated set, split two ways. `real_negative_docs` draws exactly the
+    # random numbers it always drew and in the same order, so everything
+    # written below it is byte-identical to before the split.
+    negatives, checksum_fail = real_negative_docs()
+    _write("corpus_negatives.jsonl", negatives)
+    _write("corpus_checksum_fail.jsonl",
+           checksum_fail_reference_docs() + checksum_fail)
     _write("corpus_ocr_hard.jsonl", ocr_docs(90, protect_edges=False))
     _write("corpus_ml_coverage.jsonl", ml_coverage_docs())
     _write("corpus_multiwindow.jsonl", multiwindow_docs())

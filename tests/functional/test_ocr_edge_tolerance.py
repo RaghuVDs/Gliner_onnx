@@ -206,9 +206,13 @@ def test_no_letter_can_head_an_amex_pan(redactor):
         "routing the SGZB shipment to the depot",
         "the ZZBS module failed its self-test",
         "GOOSE and MOOSE grazed by the lake",
-        # bad checksums, with a lookalike-rich word on each side
+        # Bad checksums with a lookalike-rich word on each side. `reference`
+        # and `order` name no payment instrument, so the context-gated card
+        # shape arm declines them; `routing 021000022 failed validation` used
+        # to be here and is not a negative -- a routing number one digit off
+        # the Fed's example is a routing number. It is asserted as a finding in
+        # tests/adversarial/test_checksum_fail_shape.py instead.
         "reference 4486140357607863 logged for audit",
-        "routing 021000022 failed validation",
         "SO the order 4486140357607863 lOOked wrong",
         "upgraded to version 1.20.15.3 today",
         "order total was 123.45 last month",
@@ -217,6 +221,13 @@ def test_no_letter_can_head_an_amex_pan(redactor):
 def test_edge_tolerance_adds_no_findings_to_clean_text(redactor, text):
     fs = redactor.analyze(text)
     assert fs == [], [(f.sde_id, f.matched_text) for f in fs]
+
+
+def test_edge_tolerance_is_still_what_finds_a_damaged_instrument(redactor):
+    """The shape arms take strict edges only, so this stays the tolerant
+    pattern's job and the two changes cannot be confused for each other."""
+    fs = redactor.analyze("routing number GS844O1ZZ today")
+    assert [(f.sde_id, f.matched_text) for f in fs] == [("SDE_02", "GS844O1ZZ")]
 
 
 def test_the_ocr_hard_negatives_survive_a_banking_context(redactor):

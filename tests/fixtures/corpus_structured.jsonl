@@ -120,42 +120,42 @@
 {"text": "Ticket resolved by agent. ABA 627604012. gps -14.3811, 174.1480. Case updated. ", "entities": [{"sde_id": "SDE_02", "start": 30, "end": 39}, {"sde_id": "SDE_10", "start": 45, "end": 63}]}
 {"text": "reference 4486140357607863 logged for audit", "entities": []}
 {"text": "reference 4688397819896361 logged for audit", "entities": []}
-{"text": "routing 646187656 failed validation", "entities": []}
-{"text": "ssn 854-80-0000 was rejected as invalid", "entities": []}
+{"text": "routing 646187656 failed validation", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
+{"text": "ssn 854-80-0000 was rejected as invalid", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
 {"text": "reference 4423921996732086 logged for audit", "entities": []}
-{"text": "ssn 260-00-3931 was rejected as invalid", "entities": []}
+{"text": "ssn 260-00-3931 was rejected as invalid", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
 {"text": "upgraded to version 8.14.14.1 today", "entities": []}
 {"text": "the price moved 1.5, 2.7 percent this quarter", "entities": []}
 {"text": "order total was 271.82 last month", "entities": []}
-{"text": "routing 632712255 failed validation", "entities": []}
+{"text": "routing 632712255 failed validation", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
 {"text": "reference 4516240639902019 logged for audit", "entities": []}
-{"text": "ssn 128-00-8411 was rejected as invalid", "entities": []}
+{"text": "ssn 128-00-8411 was rejected as invalid", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
 {"text": "reference 4703861341251169 logged for audit", "entities": []}
-{"text": "ssn 402-00-0142 was rejected as invalid", "entities": []}
+{"text": "ssn 402-00-0142 was rejected as invalid", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
 {"text": "order total was 497.79 last month", "entities": []}
 {"text": "order total was 655.46 last month", "entities": []}
 {"text": "reference 4821128502528259 logged for audit", "entities": []}
 {"text": "upgraded to version 9.16.14.5 today", "entities": []}
 {"text": "reference 4541564280343399 logged for audit", "entities": []}
 {"text": "order total was 529.98 last month", "entities": []}
-{"text": "routing 289334208 failed validation", "entities": []}
+{"text": "routing 289334208 failed validation", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
 {"text": "reference 4669097712919306 logged for audit", "entities": []}
-{"text": "routing 619873344 failed validation", "entities": []}
+{"text": "routing 619873344 failed validation", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
 {"text": "upgraded to version 9.2.12.1 today", "entities": []}
-{"text": "routing 320338084 failed validation", "entities": []}
-{"text": "routing 218661989 failed validation", "entities": []}
+{"text": "routing 320338084 failed validation", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
+{"text": "routing 218661989 failed validation", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
 {"text": "reference 4539556993391692 logged for audit", "entities": []}
 {"text": "reference 4991152805971439 logged for audit", "entities": []}
-{"text": "ssn 666-32-2777 was rejected as invalid", "entities": []}
+{"text": "ssn 666-32-2777 was rejected as invalid", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
 {"text": "reference 4173278431196741 logged for audit", "entities": []}
 {"text": "upgraded to version 4.0.15.7 today", "entities": []}
 {"text": "reference 4766303826257145 logged for audit", "entities": []}
-{"text": "ssn 000-44-1280 was rejected as invalid", "entities": []}
+{"text": "ssn 000-44-1280 was rejected as invalid", "entities": [{"sde_id": "SDE_11", "start": 4, "end": 15}]}
 {"text": "order total was 467.12 last month", "entities": []}
-{"text": "routing 099102357 failed validation", "entities": []}
+{"text": "routing 099102357 failed validation", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
 {"text": "reference 4821410807336009 logged for audit", "entities": []}
 {"text": "reference 4987167866818027 logged for audit", "entities": []}
-{"text": "routing 113429841 failed validation", "entities": []}
+{"text": "routing 113429841 failed validation", "entities": [{"sde_id": "SDE_02", "start": 8, "end": 17}]}
 {"text": "order total was 223.30 last month", "entities": []}
 {"text": "reference 4170487455521457 logged for audit", "entities": []}
 {"text": "the GLASSES on the shelf were dusty", "entities": []}

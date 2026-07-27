@@ -10,13 +10,22 @@ from ...recognizers.charset import (
     digit_class,
     digit_class_body,
 )
-from ...recognizers.validators import ssn_valid
+from ...recognizers.validators import ssn_shape, ssn_valid
 
 _I = re.IGNORECASE
 
 _SSN_CONTEXT = (
     "ssn", "ss#", "ss #", "social security", "soc sec", "socsec",
     "taxpayer id", "tin",
+)
+
+#: The shape arm's context list. `taxpayer id` and `tin` come out: they are
+#: also `EinRecognizer`'s and `ItinShapeRecognizer`'s wording, and a weak arm
+#: that fires on another element's label is how one number ends up reported
+#: under two SDE ids. What is left names this element and nothing else.
+_SSN_SHAPE_CONTEXT = (
+    "ssn", "ss#", "ss #", "social security", "social security number",
+    "soc sec", "socsec",
 )
 
 
@@ -61,6 +70,55 @@ class SsnRecognizer(PatternRecognizer):
         # aggressive map is a superset of, so this is correct for all arms.
         digits = canonicalize_digits(match.group(), aggressive=self.ocr_aggressive)
         return digits is not None and ssn_valid(digits)
+
+
+class SsnShapeRecognizer(PatternRecognizer):
+    """An SSN-shaped token the SSA allocation rules refuse — context required.
+
+    The weak half of the SSN pair, built like
+    :class:`~...recognizers.global_.bank_intl.IbanShapeRecognizer`. Gated on a
+    validator alone, `SsnRecognizer` leaks `000-12-3403` **whole**: an area of
+    `000` is impossible, so the number is certainly not allocated, and it is
+    just as certainly somebody's Social Security Number as it was typed,
+    transcribed or scanned.
+
+    **Only the canonical 3-2-4 arm.** The strong recognizer also carries a
+    fully-spaced arm and a bare-nine-digit arm; neither may appear here. The
+    bare arm is nine digits with no structure at all — under a required context
+    word it would claim every nine-digit run in a document that says "SSN"
+    once, which includes the routing numbers, the passport numbers and the
+    account numbers. The spaced arm is the same wide net with separators. The
+    required separators of the 3-2-4 form are the shape, and the shape is all
+    this arm has.
+
+    ``ssn_shape`` is the value guard: it holds the 9xx range back for the ITIN
+    pair and keeps the published fake SSNs out, so what reaches a finding is
+    the structurally impossible set — area `000`, area `666`, group `00`,
+    serial `0000`.
+
+    0.45 + 0.30: below ``pattern_threshold`` alone, and capped at 0.75, which
+    is the strong arm's *un-boosted* score. A valid SSN always outranks one
+    that is only shaped like one.
+    """
+
+    def __init__(self) -> None:
+        da, ba = digit_class(True), digit_class_body(True)
+        super().__init__(
+            "SDE_11",
+            [PatternDef(
+                rf"(?<![{ba}\-]){da}{{3}}{SEP_REQ}{da}{{2}}{SEP_REQ}{da}{{4}}(?![{ba}\-])",
+                0.45,
+            )],
+            context_words=_SSN_SHAPE_CONTEXT,
+            context_boost=0.30,
+            context_required=True,
+            ocr_aggressive=True,
+        )
+
+    def validate(self, match: re.Match[str]) -> bool | float:
+        digits = canonicalize_digits(match.group(), aggressive=self.ocr_aggressive)
+        # The strong arm owns anything the allocation rules accept.
+        return digits is not None and ssn_shape(digits) and not ssn_valid(digits)
 
 
 class SsnPartialRecognizer(PatternRecognizer):
