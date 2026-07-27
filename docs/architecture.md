@@ -51,7 +51,9 @@ CPython's `re` holds the GIL, so threading it buys nothing.
 | `resolution.py` | Risk-hierarchy overlap resolution (sort + sweep, O(n log n)) |
 | `propagate.py` | Every other occurrence of a confirmed value — verbatim, and spelled out in the dictation view |
 | `readback.py` | A confirmed value dictated aloud (`Capital T, r, zero`; `triple zero, twelve, thirty-four`) |
-| `masking.py` | `MaskPolicy` render modes + single-pass segment-join builder |
+| `masking.py` | `MaskPolicy` render modes + single-pass segment-join builder (`docs/redaction-types.md`) |
+| `crypto.py` | The package's one hashing scheme, deterministic AES-SIV, and the single path to secret material |
+| `surrogates/` | Per-SDE pools of deliberately invalid stand-ins + the keyed selection |
 | `engine.py` | `Redactor` facade orchestrating all of the above |
 | `parallel.py` | Lazy spawn-context process pool for large batches |
 | `adapters/` | File formats: dispatch, decode, the unit model, the findings report (`docs/formats.md`) |
