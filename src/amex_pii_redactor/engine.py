@@ -267,6 +267,26 @@ class Redactor:
             media_type=media_type,
         )
 
+    def redact_dataframe(
+        self,
+        frame,
+        *,
+        options: RedactOptions | None = None,
+    ) -> FileRedactionResult:
+        """Redact an in-memory pandas ``DataFrame``.
+
+        The redacted frame is ``result.redacted_frame``; the input is never
+        modified. Every column is scanned by its rendered value — an account
+        number held as ``int64`` is still an account number — and the column
+        name supplies the ambient context that makes a bare digit run
+        recognisable at all. See :mod:`adapters.dataframe` for what happens to
+        a column whose dtype cannot hold a mask.
+        """
+        from .adapters.options import RedactOptions as _Options
+        from .adapters.redact import redact_frame
+
+        return redact_frame(self, frame, options=options or _Options())
+
     # ------------------------------------------------------------- internals
 
     @property

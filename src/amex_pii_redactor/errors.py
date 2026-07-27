@@ -72,6 +72,41 @@ class MalformedDocumentError(FormatError):
     """The document is not well-formed for its declared format."""
 
 
+class EmptyInputError(FormatError):
+    """There was nothing to scan, and that is reported rather than passed.
+
+    A zero-byte file, a dataframe with no cells and a stream already at EOF
+    all redact perfectly: no findings, no errors, a result that looks exactly
+    like a clean run over real data. When the input was meant to carry
+    something, that is the one outcome no downstream check can distinguish
+    from success. ``RedactOptions.allow_empty_input`` accepts it deliberately.
+    """
+
+
+class UnsupportedInputError(FormatError):
+    """This object is dataframe-shaped (or otherwise structured) but is not a
+    type this library has an implementation and tests for.
+
+    Named separately from :class:`UnknownFormatError` because the action is
+    different: there is no format to declare and no extra to install, only a
+    conversion the caller has to make — and make knowingly, since converting
+    is where a value's type, and therefore whether it is scanned at all, can
+    change.
+    """
+
+
+class TypedColumnError(FormatError):
+    """A finding landed in a column whose dtype cannot hold a mask, and the
+    configured write-back policy is to refuse.
+
+    ``<SSN>`` is not an ``int64``. Writing it needs the column retyped;
+    keeping the dtype needs the value nulled. Both are losses a caller may
+    reasonably decline, so ``frame_typed_writeback="refuse"`` exists — and it
+    raises rather than skipping the cell, because skipping it would leave the
+    account number in the frame with a report claiming it was found.
+    """
+
+
 class UnsafeDocumentError(FormatError):
     """The document uses a construct we refuse to process.
 

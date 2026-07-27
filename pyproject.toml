@@ -25,6 +25,7 @@ xlsx = ["openpyxl>=3.1"]
 xls = ["xlrd>=2.0"]
 arrow = ["pyarrow>=14"]          # parquet and orc
 avro = ["fastavro>=1.9"]
+dataframe = ["pandas>=2"]        # in-memory DataFrame in, redacted DataFrame out
 charset = ["charset-normalizer>=3"]  # encoding detection past strict UTF-8
 formats = [
     "PyYAML>=6",
@@ -32,6 +33,7 @@ formats = [
     "xlrd>=2.0",
     "pyarrow>=14",
     "fastavro>=1.9",
+    "pandas>=2",
     "charset-normalizer>=3",
 ]
 dev = [

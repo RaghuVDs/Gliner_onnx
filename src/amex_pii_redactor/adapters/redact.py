@@ -1,4 +1,4 @@
-"""The one entry point that turns a path into a redacted file plus a report.
+"""The entry points that turn an input into a redacted output plus a report.
 
 The order of operations is the security-relevant part: cap the size, identify
 the format, *then* decide the encoding, *then* let an adapter see the bytes.
@@ -8,6 +8,12 @@ the file unredacted.
 
 Format before encoding specifically: probing a zip archive for a text encoding
 answers "undecodable" when the useful answer is "this is not a CSV".
+
+Three sources, one machine. :func:`redact_path` reads a file, :func:`redact_bytes`
+reads a document already in memory, and :func:`redact_frame` reads a dataframe.
+They differ only in how the :class:`Source` and the :class:`AdapterSpec` are
+obtained; from there they share :func:`_run`, so a sink guarantee or a newline
+policy cannot come to mean one thing for a path and another for bytes.
 """
 from __future__ import annotations
 
@@ -15,7 +21,7 @@ import dataclasses
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 
-from ..errors import ReadOnlyFormatError
+from ..errors import EmptyInputError, ReadOnlyFormatError, UnsupportedInputError
 from . import registry
 from .base import BINARY_ENCODING, HEAD_BYTES, Source
 from .driver import FileRedactionResult, drive
@@ -58,15 +64,127 @@ def redact_path(
     source = Source.from_path(
         src, encoding=options.encoding, limits=options.limits, binary=spec.binary
     )
-    if spec.name == "text" and options.format is None and _is_table(source, options):
-        # A fixed-width table wears `.txt` like any other text file, so the
-        # extension cannot tell them apart and nothing before this point has
-        # seen the bytes. The sniff is deliberately hard to satisfy: guessing
-        # wrong attributes one column's name to another column's values, and
-        # re-cutting a document changes which borderline entities the model
-        # finds. Prose that merely happens to line up stays prose.
-        spec = registry.get("fixedwidth")
+    spec = _maybe_fixedwidth(spec, source, options)
+    return _run(redactor, source, spec, options, output_path=output_path)
 
+
+def redact_bytes(
+    redactor: Redactor,
+    data: bytes,
+    *,
+    filename: str | Path | None = None,
+    output_path: str | Path | None = None,
+    options: RedactOptions = DEFAULT_OPTIONS,
+    media_type: str | None = None,
+) -> FileRedactionResult:
+    """Redact a document already in memory.
+
+    ``filename`` is a *hint*, not a path: nothing is opened, and the file need
+    not exist. It exists because bytes carry no extension, and an extension is
+    the only thing that separates a `.csv` from a `.tsv` — two formats with
+    identical magic bytes and different delimiters. It is still checked against
+    the content: bytes that declare themselves a zip under the name `x.csv`
+    raise :class:`FormatMismatchError` exactly as the file would, because the
+    reason for that refusal (a zip parses as CSV, finds nothing, and ships) has
+    nothing to do with where the bytes came from.
+    """
+    origin = str(filename) if filename is not None else "<bytes>"
+    check_size(len(data), options.limits, origin=origin)
+    spec = registry.resolve(
+        path=filename,
+        head=data[:HEAD_BYTES],
+        fmt=options.format,
+        media_type=media_type,
+        trust_extension=options.trust_extension,
+    )
+    source = Source.from_bytes(
+        data,
+        origin=origin,
+        encoding=options.encoding,
+        errors=options.errors,
+        limits=options.limits,
+        binary=spec.binary,
+    )
+    spec = _maybe_fixedwidth(spec, source, options)
+    return _run(redactor, source, spec, options, output_path=output_path)
+
+
+def redact_frame(
+    redactor: Redactor,
+    frame: Any,
+    *,
+    options: RedactOptions = DEFAULT_OPTIONS,
+) -> FileRedactionResult:
+    """Redact an in-memory dataframe; the redacted frame is ``redacted_frame``.
+
+    The input frame is never modified, and a column nothing was found in comes
+    back as the same array it went in as. See :mod:`adapters.dataframe` for
+    what happens to a column whose dtype cannot hold a mask.
+    """
+    from .dataframe import FrameCarrier, describe_frame, frame_source, is_pandas_frame
+
+    if not is_pandas_frame(frame):
+        raise UnsupportedInputError(
+            f"redact_frame needs a pandas DataFrame; got {describe_frame(frame)}. "
+            f"Other dataframe libraries expose a compatible protocol and would "
+            f"very likely work, but this library does not test them and will not "
+            f"claim support it has not measured — a conversion is where a "
+            f"column's type, and therefore whether it is scanned at all, "
+            f"changes. Convert explicitly (polars and pyarrow both offer "
+            f".to_pandas()) so that conversion is yours."
+        )
+    if not options.allow_empty_input and not (len(frame.index) and len(frame.columns)):
+        raise EmptyInputError(
+            f"the dataframe has no cells ({len(frame.index)} rows x "
+            f"{len(frame.columns)} columns). Redacting it would report zero "
+            f"findings and return successfully, which is indistinguishable "
+            f"from a clean pass over real data. Pass "
+            f"RedactOptions(allow_empty_input=True) if an empty frame is "
+            f"expected here."
+        )
+
+    # No sink: a frame is neither a byte stream nor a character stream, so
+    # there is no temp-file-then-replace guarantee to make and nothing to
+    # collect. The carrier holds the input on the way in and the redacted
+    # frame on the way out, and it is only published once `units()` returns —
+    # the same "publish on clean exit" rule the collecting sinks follow, so a
+    # failure part-way through hands back `None` rather than half a frame.
+    carrier = FrameCarrier(source_frame=frame)
+    source = frame_source(frame)
+    adapter = registry.get("dataframe").build(source, carrier, options)
+    result = drive(redactor, adapter, source, options)
+    return dataclasses.replace(result, redacted_frame=carrier.frame)
+
+
+# ------------------------------------------------------------------ shared
+
+
+def _maybe_fixedwidth(
+    spec: registry.AdapterSpec, source: Source, options: RedactOptions
+) -> registry.AdapterSpec:
+    """Hand a `text` document over to `fixedwidth` when its alignment says so.
+
+    A fixed-width table wears `.txt` like any other text file, so the
+    extension cannot tell them apart and nothing before this point has seen
+    the bytes. The sniff is deliberately hard to satisfy: guessing wrong
+    attributes one column's name to another column's values, and re-cutting a
+    document changes which borderline entities the model finds. Prose that
+    merely happens to line up stays prose.
+    """
+    if spec.name == "text" and options.format is None and _is_table(source, options):
+        return registry.get("fixedwidth")
+    return spec
+
+
+def _run(
+    redactor: Redactor,
+    source: Source,
+    spec: registry.AdapterSpec,
+    options: RedactOptions,
+    *,
+    output_path: str | Path | None,
+) -> FileRedactionResult:
+    """Build the sink, build the adapter, drive it, publish the output."""
     # A read-only format writes nothing unless the caller says what to write
     # it as. `binary` then follows the *target*, not the input: converting an
     # .xls to csv needs a text sink even though the input is a binary blob.
@@ -74,8 +192,8 @@ def redact_path(
     analyze_only = spec.read_only and options.convert_to is None
     if analyze_only and output_path is not None:
         raise ReadOnlyFormatError(
-            f"{src}: the {spec.name!r} format can be read but not written — "
-            f"there is no writer for it. Pass convert_to='xlsx' or "
+            f"{source.origin}: the {spec.name!r} format can be read but not "
+            f"written — there is no writer for it. Pass convert_to='xlsx' or "
             f"convert_to='csv' to write the redacted data in a format that "
             f"can be written, or drop output_path to analyze and report only."
         )

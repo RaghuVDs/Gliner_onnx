@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..errors import ConfigError
+from .dataframe import TypedWriteBack
 from .io.limits import Limits
 from .io.newline import NewlinePolicy
 
@@ -97,6 +98,22 @@ class RedactOptions:
     html_attributes: frozenset[str] = DEFAULT_HTML_ATTRIBUTES
     xml_scan_attributes: bool = True
 
+    frame_typed_writeback: TypedWriteBack = TypedWriteBack.RETYPE
+    """What to do when a finding lands in a dataframe column whose dtype
+    cannot hold a mask. See :mod:`adapters.dataframe` for why ``retype`` is
+    the default and what the other two cost. Never "skip": leaving the value
+    in place while the report says it was found is the one answer that is
+    wrong in both directions at once."""
+    frame_scan_index: bool | None = None
+    """Scan the dataframe's index. ``None`` scans any index the caller
+    supplied and skips a generated ``RangeIndex``, which cannot hold data."""
+
+    allow_empty_input: bool = False
+    """Accept an input with nothing in it. Off by default in
+    :func:`redact_any`: a zero-byte file, an empty frame and a stream at EOF
+    all produce a flawless zero-finding run, which is indistinguishable from a
+    clean pass over real data and is usually a pipeline that lost its input."""
+
     def __post_init__(self) -> None:
         if self.batch_units < 1:
             raise ConfigError(f"batch_units must be >= 1, got {self.batch_units}")
@@ -112,6 +129,19 @@ class RedactOptions:
             )
         if not isinstance(self.newline, NewlinePolicy):
             object.__setattr__(self, "newline", NewlinePolicy(self.newline))
+        if not isinstance(self.frame_typed_writeback, TypedWriteBack):
+            try:
+                object.__setattr__(
+                    self,
+                    "frame_typed_writeback",
+                    TypedWriteBack(self.frame_typed_writeback),
+                )
+            except ValueError as exc:
+                raise ConfigError(
+                    f"frame_typed_writeback must be one of "
+                    f"{[p.value for p in TypedWriteBack]}, got "
+                    f"{self.frame_typed_writeback!r}"
+                ) from exc
         for name in ("html_skip_tags", "html_attributes"):
             value = getattr(self, name)
             if not isinstance(value, frozenset):

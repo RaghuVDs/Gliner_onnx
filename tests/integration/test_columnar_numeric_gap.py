@@ -15,6 +15,38 @@ is not an `int64`, so a finding in a numeric column forces a choice —
 All three are defensible and none should be picked by accident, so the current
 behaviour is to scan strings only and say so. The test below asserts the gap
 exists; when it is closed, this fails and the decision gets written down.
+
+## Why the dataframe adapter's answer does not close this one
+
+`adapters/dataframe.py` faces the identical question — an account number held
+as `int64` is still an account number — and answers it: scan every column by
+its rendered value, and let `RedactOptions.frame_typed_writeback` pick between
+exactly the three options above, defaulting to `retype`. So the *decision* now
+has a precedent, and this file is no longer the only place it is written down.
+
+The gap below is nevertheless still open, deliberately, because the two
+formats do not have the same escape hatch:
+
+* pandas has an `object` dtype. Retyping an `int64` column to `object` writes
+  the mask and leaves every untouched value as the Python `int` it already
+  was, so the loss is confined to the column's declared type.
+* Arrow has no `object`. Retyping means `int64 -> string`, and every untouched
+  value in that column becomes the *text* of a number for every consumer
+  downstream — a Spark job, a Snowflake external table, a Parquet reader in
+  another language. That is a schema change published to readers this library
+  will never see, and `test_the_schema_is_preserved_exactly_today` below is
+  the promise it would break.
+
+The measurement that decided the pandas default also does not transfer.
+`null` was rejected there because nulling one cell of a numpy `int64` upcasts
+the whole column to `float64` (pinned in
+`tests/integration/test_dataframe_typed_columns.py`). Arrow has a real null
+for every type, so `null` there costs exactly what its name says and is
+probably the right answer — a different answer, from the same reasoning,
+because the substrate is different.
+
+So the `xfail` stays strict. Closing it is a separate piece of work with a
+separate write-up, and it should read the pandas one first.
 """
 from __future__ import annotations
 
@@ -81,3 +113,27 @@ def test_the_schema_is_preserved_exactly_today(redactor, tmp_path):
         warnings.simplefilter("ignore")
         redactor.redact_file(src, output_path=dst)
     assert pq.read_table(dst).schema == original.schema
+
+
+def test_the_dataframe_adapter_does_not_have_this_gap(redactor):
+    """The counterpart, asserted here so the two cannot drift apart silently.
+
+    The same nine digits, the same `ssn` label, the same `int64` — found in a
+    frame and not in a Parquet file. That difference is a decision (see this
+    module's docstring), and a decision nobody can see is indistinguishable
+    from an oversight. If someone closes the columnar gap, the `xfail` above
+    fires; if someone re-opens the dataframe one, this fires.
+    """
+    pd = pytest.importorskip("pandas")
+    from amex_pii_redactor.adapters.options import RedactOptions
+
+    # The same two values the Parquet fixture above writes. Only the first is
+    # a valid SSN — the SSA never issued area 987 — so the assertion is the
+    # same one the xfail makes: that value must not survive.
+    frame = pd.DataFrame({"ssn": [123456789, 987654321]})
+    assert frame["ssn"].dtype == "int64"
+    result = redactor.redact_dataframe(
+        frame, options=RedactOptions(warn_on_zero_findings=False)
+    )
+    assert result.findings_total >= 1
+    assert 123456789 not in result.redacted_frame["ssn"].tolist()

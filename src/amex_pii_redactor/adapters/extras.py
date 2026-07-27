@@ -21,6 +21,7 @@ EXTRAS: dict[str, str] = {
     "xls": "pip install 'amex-pii-redactor[xls]'",
     "arrow": "pip install 'amex-pii-redactor[arrow]'",
     "avro": "pip install 'amex-pii-redactor[avro]'",
+    "dataframe": "pip install 'amex-pii-redactor[dataframe]'",
     "charset": "pip install 'amex-pii-redactor[charset]'",
     "formats": "pip install 'amex-pii-redactor[formats]'",
 }

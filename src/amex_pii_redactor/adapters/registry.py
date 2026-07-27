@@ -261,6 +261,21 @@ SPECS: tuple[AdapterSpec, ...] = (
         binary=True,
         streaming=True,
     ),
+    AdapterSpec(
+        # No extensions, no magic, no media type: a dataframe is never on
+        # disk, so nothing here can ever be reached by dispatching over a
+        # file. It is registered so that `format="dataframe"` resolves, so
+        # `describe()` lists it beside the formats that *are* files, and above
+        # all so the missing-extra gate answers "install the dataframe extra"
+        # in the one voice every other format uses. `redact_frame` is the
+        # entry point; `redact_any` routes a frame to it.
+        name="dataframe",
+        extensions=(),
+        extra="dataframe",
+        modules=("pandas",),
+        factory=f"{_PKG}.dataframe:DataFrameAdapter",
+        fidelity=Fidelity.SEMANTIC,
+    ),
 )
 
 #: Signatures that identify a *binary container* whatever the extension says.

@@ -115,6 +115,14 @@ class FileRedactionResult:
     output_path: str | None = None
     redacted_bytes: bytes | None = None
     """The redacted document for a binary format, when it was collected."""
+    redacted_frame: object | None = None
+    """The redacted dataframe, for a dataframe source. A third attribute
+    rather than a union with the two above, for the reason those two are
+    separate from each other: a caller reaching for the wrong one gets
+    ``None`` and knows it, where a coerced value would look like it worked.
+    A frame has no `str` form worth returning — ``repr`` truncates, and a
+    truncated document that reads as complete is the failure this whole file
+    is arranged to avoid."""
 
     def __bool__(self) -> bool:
         return True
@@ -162,7 +170,8 @@ def drive(
     )
     if options.warn_on_zero_findings and source.size and not report.findings_total:
         warnings.warn(
-            f"{source.origin}: {source.size} bytes produced no findings at all. "
+            f"{source.origin}: {source.size} {source.size_unit} produced no "
+            f"findings at all. "
             f"If that is unexpected, check the format ({adapter.name}) and the "
             f"encoding ({source.encoding}) — a misparse looks exactly like a "
             f"clean file.",

@@ -140,6 +140,11 @@ class Source:
     data: bytes | None = None
     """Set only for in-memory sources; a path-backed source leaves it None so
     the whole file is never resident by accident."""
+    size_unit: str = "bytes"
+    """What ``size`` counts. Every document format counts bytes; a dataframe
+    has none and counts cells instead. Carried on the source rather than
+    hardcoded in the message, because a warning that says "300000 bytes" about
+    an object that has no bytes is a warning an operator stops reading."""
 
     @classmethod
     def from_path(
