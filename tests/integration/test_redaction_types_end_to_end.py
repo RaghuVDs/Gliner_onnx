@@ -27,6 +27,7 @@ import pytest
 from amex_pii_redactor import RedactorConfig
 from amex_pii_redactor.crypto import ENCRYPT_PREFIX, decrypt, digest, encrypt
 from amex_pii_redactor.engine import Redactor
+from amex_pii_redactor.errors import ConfigError
 from amex_pii_redactor.masking import MaskMode, MaskPolicy
 from amex_pii_redactor.parallel import MIN_TOTAL_CHARS
 from amex_pii_redactor.surrogates import POOLS
@@ -108,6 +109,34 @@ def test_findings_keep_the_semantic_sde_token_whatever_the_mode():
 def test_the_default_is_untouched():
     with Redactor(RedactorConfig.pattern_only()) as r:
         assert "<SSN>" in r.redact(TEXT).redacted_text
+
+
+def test_a_fixed_literal_equal_to_the_secret_no_longer_redacts_to_itself():
+    """The reported one-liner, through a real engine run.
+
+    Before the guard covered every mode this produced
+    `'Her SSN is 123-45-6789.'` and reported success — the mask "redacted" the
+    secret to itself and nothing anywhere said so. It became a realistic
+    accident rather than a theoretical one when `redact_any` gained a `mask`
+    argument, because `literal=` is now one keyword on the public front door
+    instead of two objects constructed by hand.
+
+    `FIXED` was not one of the four modes this work adds. It is covered because
+    the guard is now per-*policy* rather than per-mode, which is the only
+    version of it that closes the hole rather than moving it.
+    """
+    text = "Her SSN is 123-45-6789."
+    # The reported form, and the one that merely *contains* the secret, which
+    # is the same failure with a decoration around it.
+    for literal in ("123-45-6789", "[REDACTED 123-45-6789]"):
+        policy = MaskPolicy(mode=MaskMode.FIXED, literal=literal)
+        with Redactor(RedactorConfig.pattern_only(mask=policy)) as r, \
+                pytest.raises(ConfigError, match="echoed"):
+            r.redact(text)
+    # And an ordinary literal is untouched by the guard.
+    ordinary = MaskPolicy(mode=MaskMode.FIXED, literal="[REDACTED]")
+    with Redactor(RedactorConfig.pattern_only(mask=ordinary)) as r:
+        assert r.redact(text).redacted_text == "Her SSN is [REDACTED]."
 
 
 # ---------------------------------------------------------------- determinism
