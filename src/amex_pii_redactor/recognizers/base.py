@@ -344,9 +344,9 @@ class PatternRecognizer(Recognizer):
                     score = pat_def.base_score if verdict is True else float(verdict)
                     source = DetectionSource.PATTERN
                     o_start, o_end = view.to_original(s, e)
-                    if has_context(view, s, e, self._context_re, before, after) or (
-                        ambient and self._ambient_hit(ambient, o_start, o_end)
-                    ):
+                    if has_context(
+                        view, s, e, self._context_re, before, after, bridge=True
+                    ) or (ambient and self._ambient_hit(ambient, o_start, o_end)):
                         score = min(1.0, score + self.context_boost)
                         source = DetectionSource.PATTERN_CONTEXT
                     elif self.context_required:

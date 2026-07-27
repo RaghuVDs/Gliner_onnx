@@ -663,3 +663,24 @@
 {"text": "The PIN was reset to... hold on... \"8830\" this morning.", "entities": [{"sde_id": "SDE_09", "start": 36, "end": 40}]}
 {"text": "pin number is, uh, \"12 34 56\" on the file copy.", "entities": [{"sde_id": "SDE_09", "start": 20, "end": 28}]}
 {"text": "The PIN is… sorry … \"442282\" and it was mailed separately.", "entities": [{"sde_id": "SDE_09", "start": 21, "end": 27}]}
+{"text": "And my Social Security is... hang on, let me grab my wallet... okay, it's 000-12-3401.", "entities": [{"sde_id": "SDE_11", "start": 74, "end": 85}]}
+{"text": "CALLER: the ssn is... hold on... one second... let me see... it's 000-12-3403, read back twice.", "entities": [{"sde_id": "SDE_11", "start": 66, "end": 77}]}
+{"text": "My itin is... um... hold on... one moment... it's 900-12-3404 on the return.", "entities": [{"sde_id": "SDE_81", "start": 50, "end": 61}]}
+{"text": "The routing number is... hang on... let me grab my statement... it's 021000022 for the wire.", "entities": [{"sde_id": "SDE_02", "start": 69, "end": 78}]}
+{"text": "Account number is... uh... hold on... one second... that is 65556727487 on the statement.", "entities": [{"sde_id": "SDE_02", "start": 60, "end": 71}]}
+{"text": "Iban is... hold on... one second... let me check... it's US33CHEM00000012345678 for the transfer.", "entities": [{"sde_id": "SDE_02", "start": 57, "end": 79}]}
+{"text": "The card number is... hang on, let me get my wallet... okay, it's 3787-000000-00010.", "entities": [{"sde_id": "SDE_01", "start": 66, "end": 83}]}
+{"text": "Card number... um... hold on... one moment... it's 4000-1234-5678-9010 on the file.", "entities": [{"sde_id": "SDE_03", "start": 51, "end": 70}]}
+{"text": "The cvv is... uh... hold on... let me grab my card... it's 5300.", "entities": [{"sde_id": "SDE_36", "start": 59, "end": 63}]}
+{"text": "Driver's license is... hang on... let me find my wallet... it's D1447190.", "entities": [{"sde_id": "SDE_05", "start": 64, "end": 72}]}
+{"text": "Passport is... hold on... one second... let me see... it's 487440021 on the booking.", "entities": [{"sde_id": "SDE_08", "start": 59, "end": 68}]}
+{"text": "Green card is... um... hold on... let me get my folder... it's LIN8067668975.", "entities": [{"sde_id": "SDE_06", "start": 63, "end": 76}]}
+{"text": "National id is... hold on... one moment... let me see... it's NID-44719021.", "entities": [{"sde_id": "SDE_07", "start": 62, "end": 74}]}
+{"text": "My dob is... uh... hang on... let me look... it's 06/18/1956, same as the form.", "entities": [{"sde_id": "SDE_40", "start": 50, "end": 60}]}
+{"text": "The policy number is... hold on... one second... let me see... it's AB736885 on the card.", "entities": [{"sde_id": "SDE_56", "start": 68, "end": 76}]}
+{"text": "Employee id is... um... hold on... one moment... it's E4471902 on the badge.", "entities": [{"sde_id": "SDE_48", "start": 54, "end": 62}]}
+{"text": "Membership rewards is... hang on... let me grab my statement... it's 021000022 even.", "entities": [{"sde_id": "SDE_62", "start": 69, "end": 78}]}
+{"text": "Frequent flyer is... hold on... one second... let me see... it's AA4471902.", "entities": [{"sde_id": "SDE_68", "start": 65, "end": 74}]}
+{"text": "Record locator is... uh... hold on... let me get my paperwork... it's XR7QP2.", "entities": [{"sde_id": "SDE_83", "start": 70, "end": 76}]}
+{"text": "Merchant id is... um... hold on... one moment... it's MID-4471902 on the receipt.", "entities": [{"sde_id": "SDE_84", "start": 54, "end": 65}]}
+{"text": "Session id is... hold on... one second... let me see... it's a4f9c2e8b7d10356 in the log.", "entities": [{"sde_id": "SDE_23", "start": 61, "end": 77}]}

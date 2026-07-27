@@ -65,6 +65,7 @@ from amex_pii_redactor.errors import (
 )
 from amex_pii_redactor.masking import DEFAULT_MASK_POLICY
 from amex_pii_redactor.recognizers import build_recognizers
+from amex_pii_redactor.recognizers.context import BRIDGE_REACH
 from amex_pii_redactor.result import DetectionSource, Finding
 
 # --------------------------------------------------------------- dispatch
@@ -634,10 +635,17 @@ def test_group_separator_blocks_forward_context():
 
 
 def test_carry_covers_every_backward_context_window():
-    """Otherwise a value at a batch boundary would score differently."""
+    """Otherwise a value at a batch boundary would score differently.
+
+    The hesitation bridge is part of the backward reach, not an extra on top of
+    it: a context word `BRIDGE_REACH` characters beyond a recognizer's own
+    window still counts when only a stall separates the two. A carry sized to
+    the window alone would drop exactly those, and the value's score would once
+    again depend on where the batch happened to be cut.
+    """
     recognizers = build_recognizers(RedactorConfig.pattern_only())
     widest_before = max(r.context_window[0] for r in recognizers)
-    assert CONTEXT_CARRY >= widest_before
+    assert CONTEXT_CARRY >= widest_before + BRIDGE_REACH
 
 
 def test_carry_is_prepended_and_owns_no_unit():

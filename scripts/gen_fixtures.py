@@ -1096,6 +1096,84 @@ def spoken_credential_docs() -> list[dict]:
     return [doc_from(t, (v, "SDE_09")) for t, v in _SPOKEN_CREDENTIALS]
 
 
+# ------------------------------------------ spoken identifiers (zero RNG)
+#
+# The same hesitation, one layer down. SDE_09 reads its keyword *inside* the
+# match; every element below is found by a `context_required` recognizer, which
+# reads its label through a character window instead -- and a caller who stalls
+# pushes the value out of that window. The first entry is the transcript that
+# leaked: `And my Social Security is... hang on, let me grab my wallet... okay,
+# it's 000-12-3401.` was in the clear while `My Social Security is 000-12-3401`
+# was redacted.
+#
+# One document per context-required recognizer, so the corpus measures the
+# distance rule across the whole blast radius rather than on the one element
+# that reported it. Values are the corpora's own -- each is a shape that arm
+# already fires on adjacent to its label. Fixed strings paired with fixed
+# values, so this factory draws **no** random numbers.
+
+_SPOKEN_IDENTIFIERS: list[tuple[str, str, str]] = [
+    ("SDE_11", "000-12-3401",
+     "And my Social Security is... hang on, let me grab my wallet... okay, "
+     "it's {v}."),
+    ("SDE_11", "000-12-3403",
+     "CALLER: the ssn is... hold on... one second... let me see... it's {v}, "
+     "read back twice."),
+    ("SDE_81", "900-12-3404",
+     "My itin is... um... hold on... one moment... it's {v} on the return."),
+    ("SDE_02", "021000022",
+     "The routing number is... hang on... let me grab my statement... it's "
+     "{v} for the wire."),
+    ("SDE_02", "65556727487",
+     "Account number is... uh... hold on... one second... that is {v} on the "
+     "statement."),
+    ("SDE_02", "US33CHEM00000012345678",
+     "Iban is... hold on... one second... let me check... it's {v} for the "
+     "transfer."),
+    ("SDE_01", "3787-000000-00010",
+     "The card number is... hang on, let me get my wallet... okay, it's {v}."),
+    ("SDE_03", "4000-1234-5678-9010",
+     "Card number... um... hold on... one moment... it's {v} on the file."),
+    ("SDE_36", "5300",
+     "The cvv is... uh... hold on... let me grab my card... it's {v}."),
+    ("SDE_05", "D1447190",
+     "Driver's license is... hang on... let me find my wallet... it's {v}."),
+    ("SDE_08", "487440021",
+     "Passport is... hold on... one second... let me see... it's {v} on the "
+     "booking."),
+    ("SDE_06", "LIN8067668975",
+     "Green card is... um... hold on... let me get my folder... it's {v}."),
+    ("SDE_07", "NID-44719021",
+     "National id is... hold on... one moment... let me see... it's {v}."),
+    ("SDE_40", "06/18/1956",
+     "My dob is... uh... hang on... let me look... it's {v}, same as the form."),
+    ("SDE_56", "AB736885",
+     "The policy number is... hold on... one second... let me see... it's "
+     "{v} on the card."),
+    ("SDE_48", "E4471902",
+     "Employee id is... um... hold on... one moment... it's {v} on the badge."),
+    ("SDE_62", "021000022",
+     "Membership rewards is... hang on... let me grab my statement... it's "
+     "{v} even."),
+    ("SDE_68", "AA4471902",
+     "Frequent flyer is... hold on... one second... let me see... it's {v}."),
+    ("SDE_83", "XR7QP2",
+     "Record locator is... uh... hold on... let me get my paperwork... it's "
+     "{v}."),
+    ("SDE_84", "MID-4471902",
+     "Merchant id is... um... hold on... one moment... it's {v} on the "
+     "receipt."),
+    ("SDE_23", "a4f9c2e8b7d10356",
+     "Session id is... hold on... one second... let me see... it's {v} in "
+     "the log."),
+]
+
+
+def spoken_identifier_docs() -> list[dict]:
+    """Gold identifiers whose label is a hesitation away from the value."""
+    return [doc_from(t, (v, sde)) for sde, v, t in _SPOKEN_IDENTIFIERS]
+
+
 # ------------------------------------------------------- tabular / key-value
 
 _ACCT_KEYS = ["account_number", "accountNumber", "ACCOUNT-NUMBER", "acct.no",
@@ -1307,6 +1385,47 @@ _STATIC_NEGATIVES = [
     "The social security office is at Suite 300, open 9:00-17:00 every weekday.",
     "ITIN guidance was reissued; see paragraph 4.2 and table 12 of the handbook.",
     "Tax id documentation covers forms 1040, 1099 and 8843 for the filing year.",
+    # ------------------------------------------------------------------
+    # The hesitation bridge. A stall between a label and a value no longer
+    # counts as distance, which means a *label* can now reach further than the
+    # window says -- so every sentence here puts an ordinary number that far
+    # from a label, with something other than a stall in between. Literals, so
+    # this block draws no random number either.
+    #
+    # Every value below is a shape its arm really claims -- the same sentence
+    # with the gap replaced by a stall *is* a finding, which is what makes the
+    # refusal evidence rather than a sentence that happens to be long.
+    #
+    # The first four are the shape the change invites: a context word, a
+    # sentence about something else, and a number belonging to the something
+    # else. The window alone misses them by a handful of characters, which is
+    # exactly where a rule that reached further would start claiming them.
+    "The routing number checked out and the wire was released on Tuesday. "
+    "Crate 021000029 shipped the same week.",
+    "The ssn on the account file was verified on Tuesday afternoon. Crate "
+    "000-21-3947 shipped the same week.",
+    "The passport was returned and the folder was refiled in the cabinet "
+    "upstairs. Crate 487440021 shipped out.",
+    "Employee id verification finished on Monday, and the parts order was "
+    "cancelled and re-raised at 985412300 flat.",
+    # ...and the same sentences *ending* in a hesitation, which is what a rule
+    # that discounted only the filler run adjacent to the value would cross.
+    "The iban was confirmed and the compressor replaced on Tuesday, and "
+    "-- um -- pallet 304829175 shipped.",
+    "The account number was verified. Separately, hold on, one second, "
+    "985412300 was the meter reading.",
+    "Membership rewards confirmed. A different matter entirely... let me "
+    "see... it's pallet 985412300 shipping.",
+    # A retrieval clause that names a new subject. `let me grab my wallet` is
+    # filler; `let me check the invoice total` introduces the thing the number
+    # belongs to, and the closed set is what tells them apart.
+    "The policy number... um... hold on... let me check the invoice total, "
+    "4850.00 flat, before the call ended.",
+    # A full stop is not a pause mark, and a blank line is not one newline.
+    "The itin question was closed on Tuesday afternoon. Pallet 900-21-3947 "
+    "shipped the following day.",
+    "The cvv line on the form was left blank by the member.\n\n... hold on... "
+    "one second... 1234 units were counted.",
 ]
 
 
@@ -1752,10 +1871,12 @@ def main() -> None:
         _write(name, docs)
 
     rng.seed(V2_SEED)
-    # `spoken_credential_docs` is appended last and draws no random numbers, so
-    # every corpus written below it regenerates byte-identically.
+    # `spoken_credential_docs` and `spoken_identifier_docs` are appended last
+    # and draw no random numbers, so every corpus written below regenerates
+    # byte-identically.
     _write("corpus_coverage.jsonl",
-           coverage_docs() + mixed_docs() + spoken_credential_docs())
+           coverage_docs() + mixed_docs() + spoken_credential_docs()
+           + spoken_identifier_docs())
     _write("corpus_tabular.jsonl", tabular_docs())
     # One generated set, split two ways. `real_negative_docs` draws exactly the
     # random numbers it always drew and in the same order, so everything

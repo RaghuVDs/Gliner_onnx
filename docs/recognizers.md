@@ -53,6 +53,78 @@ costs about twice a plain lowercase search. It is selected per *document* from
 `NormalizedText.has_camel_hump`, computed in one scan during normalization, so
 prose pays ~2% and only field-name-dense data pays the rest.
 
+### A hesitation is not distance
+
+A caller who stalls before reading a number has not changed the subject, but
+the character count says otherwise:
+
+```
+My Social Security is 000-12-3401.                                -> <SSN>
+And my Social Security is... hang on, let me grab my wallet...
+okay, it's 000-12-3401.                                           -> leaked
+```
+
+Both are the same sentence with the same label. The second failed because
+`SsnShapeRecognizer` — the half of the SSN pair with **no checksum**, which
+fires only when context is present — reads its label through a 48-character
+window, and the stall is 52 characters long.
+
+So a context word up to `BRIDGE_REACH` (32) characters *beyond* a recognizer's
+own window still counts, on one condition: **everything between it and the
+candidate has to be filler**. A connector (`is`, `was`, `:`), then at most
+eight atoms, each a pause mark or one closed-set discourse filler, optionally
+closed by a restating copula (`it's`, `that's`). The atoms are the ones
+`recognizers/hesitation.py` already defines for the spoken-credential grammar.
+
+The whole-gap requirement is the design, not a detail. Two weaker rules were
+built and measured against 820,800 generated `context phrase × connector × gap
+× ordinary number` documents and 1,408 gold values that a spoken stall really
+does push out of reach. New findings are counted only where a *real sentence*
+stands between the context word and the number — the rest of the cross-product
+is a label introducing a number, which is what these recognizers are for:
+
+| rule | gold recovered | new findings across a real sentence |
+|---|---|---|
+| widen the window to 56 | 1,056 | 853 |
+| widen the window to 64 | 1,225 | 7,926 |
+| widen the window to 72 | 1,317 | 25,038 |
+| widen the window to 80 | 1,362 | 44,983 |
+| discount the filler run *adjacent* to the value | 1,309 | 4,938 |
+| **require the whole gap to be filler** | **864** | **0** |
+
+Widening is the obvious fix and it is the wrong one: every `context_required`
+recognizer then fires on more distant, weaker evidence, and those arms are the
+ones with no validator behind them. 72 is the smallest window that reaches the
+transcript above, and at 72 the corpora themselves move — a phone number's span
+splits in two and 22 labeled documents change answer. The bridge changes none.
+
+The discount rule is the naive reading of "filler should not count", and it is
+subtly wrong: it credits the filler run *adjacent* to the value without ever
+looking at what came before it, so `Iban. The engineer replaced the compressor,
+and — um — 985412300` gets the credit. Requiring the whole gap to be filler is
+what refuses that, and it is why the bridge recovers less than the alternatives
+and is still the one that ships.
+
+Two departures from the credential filler set, each measured rather than
+argued:
+
+- **`okay` / `ok` / `alright` count here.** `credentials.py` excludes ordinary
+  sentence adverbs because its bridge reaches a *value*: whatever follows is
+  reported as the secret. Nothing here reports anything — the context word must
+  already be in the catalog and the candidate must already match a shape — so
+  the adverb can only shorten a distance, never invent a finding.
+- **`let me grab my wallet` counts; `let me check the invoice total` does
+  not.** The object is a closed set of things a caller physically holds. A
+  general `let me <any four words>` recovers more and is rejected: the number
+  after `the invoice total` belongs to the invoice, and no regex can tell the
+  two apart.
+
+Refused by construction: a bare full stop (not a pause mark), a blank line (the
+bridge crosses one newline, never two), and the *forward* direction, which is
+unchanged so that a record separator still isolates a CSV row from the row
+below it. The backward channel is positive-only — a suppressing context word
+gets no extra reach, because a longer negative reach removes findings.
+
 ### Ambient context (structured input)
 
 Widening how a context word is *spelled* does not help when it is simply too

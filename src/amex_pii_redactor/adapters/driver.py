@@ -70,8 +70,10 @@ GROUP_SEP = "\n" * 25
 #: reach across a record boundary (as it would if the same bytes were scanned
 #: as plain text), so without the carry a value's score would depend on whether
 #: it happened to land at the start of a batch. Must be >= the widest backward
-#: window; `test_carry_covers_every_context_window` pins it to the recognizers.
-CONTEXT_CARRY = 64
+#: window *plus* `context.BRIDGE_REACH`, which is how much further back a
+#: context word counts when only a hesitation separates it;
+#: `test_carry_covers_every_backward_context_window` pins it to the recognizers.
+CONTEXT_CARRY = 96
 
 
 class ZeroFindingsWarning(UserWarning):
