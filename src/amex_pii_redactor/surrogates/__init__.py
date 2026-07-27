@@ -1,0 +1,55 @@
+"""Deterministic synthetic replacement: the same value always gets the same fake.
+
+`Sarah Jenkins` must be one consistent person across a document, or the
+redacted text stops being readable as a narrative and a reviewer cannot tell
+whether two mentions were the same customer. So the choice is a pure function
+of the value:
+
+    HMAC(key, sde_id || value) mod len(pool)
+
+Keyed, so the mapping cannot be reproduced by anyone without the key — an
+unkeyed hash over a pool of sixteen names is a lookup table anyone can build.
+Per-SDE, so the same digits appearing as a card number and as a reference id do
+not collapse to one fake.
+
+**The pool is small and that is a disclosure.** With sixteen names, two
+distinct people collide about 6% of the time in a document with three of them
+and essentially always in a document with twenty. A surrogate is therefore a
+*readable* redaction, not a *distinguishing* one: it does not promise that two
+different fakes came from two different people, only that the same fake came
+from the same input. Use `hash` or `encrypt` when distinctness matters.
+
+**Surrogates are re-detected.** The fakes are deliberately invalid, and the
+recognizers now carry context-gated *shape* arms beside their checksum arms
+precisely so that an instrument failing its own checksum still gets redacted.
+A `666-14-2837` written into a file by this module is caught by
+`SsnShapeRecognizer` if that file is redacted a second time. That is the shape
+arms working as designed, not a defect here; `docs/redaction-types.md` records
+which pools are affected.
+"""
+from __future__ import annotations
+
+from ..crypto import hmac_index
+from ._pools import NO_POOL, POOLS
+
+__all__ = ["NO_POOL", "POOLS", "has_pool", "surrogate"]
+
+
+def has_pool(sde_id: str) -> bool:
+    """Whether ``sde_id`` has a surrogate pool at all."""
+    return sde_id in POOLS
+
+
+def surrogate(key: bytes, sde_id: str, value: str) -> str | None:
+    """The fake standing in for ``value``, or ``None`` if this SDE has no pool.
+
+    ``None`` rather than an exception or an invented value: five detectable
+    SDEs (see :data:`_pools.NO_POOL`) deliberately have no pool, and a run over
+    a real document must not die halfway through because one password turned
+    up. The caller renders the placeholder instead, which is a redaction either
+    way.
+    """
+    pool = POOLS.get(sde_id)
+    if pool is None:
+        return None
+    return pool[hmac_index(key, sde_id, value, modulus=len(pool))]
