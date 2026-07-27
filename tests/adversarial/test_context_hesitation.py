@@ -241,21 +241,43 @@ def test_a_label_already_at_the_edge_still_falls_out(redactor):
     assert spans(redactor, far, "SDE_11") == []
 
 
-def test_a_stall_longer_than_the_ceiling_is_a_miss(redactor):
+def test_a_stall_of_more_than_eight_atoms_is_a_miss(redactor):
     """The atom bound is a stated ceiling, not a tuned optimum.
 
-    Eight atoms is one above the seven the transcript this exists for uses.
-    What buys the safety is that the *whole* gap has to be filler, not how many
-    pieces it comes in — so this is a documented cost rather than a guard.
+    Eight is one above the seven the transcript this exists for uses. What buys
+    the safety is that the *whole* gap has to be filler, not how many pieces it
+    arrives in — so this is a documented cost rather than a guard.
+
+    A pause mark is an atom too, so `... um... erm... hm... bear with me` is
+    eight and adding one ellipsis makes it nine. Both gaps clear the ordinary
+    window and both sit inside :data:`BRIDGE_REACH`, so the *only* difference
+    between the two lines is the atom count.
     """
-    nine = "... um... erm... hm... uh... um... erm... hm... uh... um... "
+    eight = "... um... erm... hm... bear with me "
+    nine = "... um... erm... hm... bear with me... "
+    assert spans(redactor, f"social security is{eight}000-12-3403.", "SDE_11") == [
+        "000-12-3403"
+    ]
     assert spans(redactor, f"social security is{nine}000-12-3403.", "SDE_11") == []
 
 
 def test_beyond_the_reach_is_a_miss(redactor):
-    """`BRIDGE_REACH` is the ceiling on how far a stall may carry a label."""
-    pad = "..." + " ." * ((BRIDGE_REACH + 48) // 2)
-    assert spans(redactor, f"social security is {pad} 000-12-3403.", "SDE_11") == []
+    """`BRIDGE_REACH` is the ceiling on how far a stall may carry a label.
+
+    Both gaps here are legal filler well inside the atom cap; only the length
+    differs, so the refusal is the reach and nothing else.
+    """
+    near = "... bear with me... give me a moment... it's "
+    far = ("... bear with me... give me a moment... bear with me... "
+           "give me a moment ")
+    reached = f"social security is{near}000-12-3403."
+    unreached = f"social security is{far}000-12-3403."
+    # The reach is measured from where the label *starts*, so that is what has
+    # to straddle the bound for these two lines to bracket it.
+    assert reached.index("000-12-3403") <= 48 + BRIDGE_REACH
+    assert unreached.index("000-12-3403") > 48 + BRIDGE_REACH
+    assert spans(redactor, reached, "SDE_11") == ["000-12-3403"]
+    assert spans(redactor, unreached, "SDE_11") == []
 
 
 def test_the_bridge_does_not_run_backwards(redactor):
