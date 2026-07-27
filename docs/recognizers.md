@@ -342,6 +342,208 @@ The grouped pattern is confined to the checksum arm. Without MOD-97 to reject
 the wrong spans it collects, a candidate allowed to cross grouping spaces is
 the wide net with nothing underneath it.
 
+### An instrument that fails its checksum leaks whole
+
+The IBAN pair was the first place this shape was needed. It was not the only
+one, and the four elements that also needed it were the four largest leaks in
+the library.
+
+A real 30 KB call-centre document lost roughly **forty values across twenty
+records**. PAN, SSN, ITIN and ABA routing were each gated on a validator alone,
+so a value that fails its rule was emitted *nowhere at all* rather than at a
+lower confidence:
+
+    SSN is 000-12-3403.                    ssn_valid  False   area 000
+    My tax ID ITIN is 900-12-3404          itin_valid False   group 12
+    Visa 4000-1234-5678-9010               luhn       False
+    AMEX PAN 3787-000000-00010             luhn       False
+    Discover 6500-0000-0000-0009           luhn       False
+    MasterCard 5300-0000-0000-0016         luhn       False
+    routing number 021000022               aba        False
+
+**Failing a checksum is not evidence that a value is not sensitive.** It is
+evidence that the value was transcribed, scanned or typed imperfectly, and
+fifteen of sixteen correct digits is not anonymous. So each of the four now
+carries a second arm built exactly like `IbanShapeRecognizer`:
+
+| element | strong arm gate | shape arm's value guard | context |
+|---|---|---|---|
+| SDE_01 Amex PAN | Luhn + IIN 34/37 + len 15 | `amex_pan_shape` | narrow card list |
+| SDE_03 other PAN | Luhn + BIN + length | `other_network_pan_shape` | narrow card list |
+| SDE_11 SSN | SSA allocation rules | `ssn_shape` (area < 900, not a published fake) | `ssn`, `social security` |
+| SDE_81 ITIN | group table 70-88/90-92/94-99 | `itin_shape` (leading 9) | `itin`, `tax id` |
+| SDE_02 routing | ABA weighted sum | `aba_prefix_valid` (38 of 100 prefixes) | `routing`, `aba`, `rtn` |
+
+Three properties carry every one of them, and none is decorative.
+
+**The value guard is the strong arm's own test, reached through the same
+function.** `is_amex_pan` is now literally `amex_pan_shape(d) and luhn(d)`, and
+the shape arm calls `amex_pan_shape`. A hand-copied IIN table in a weak arm
+would drift from the real one on the first BIN-range update, and the drift
+would be invisible — the weak arm would quietly start claiming a class of value
+nobody chose. `test_a_strong_validator_is_exactly_its_shape_half_and_its_
+checksum` pins the relationship.
+
+**The shape arm rejects anything the checksum arm accepts.** One candidate, one
+owner, one score — otherwise a valid PAN could be reported twice and the audit
+trail would carry two different confidences for one disclosure. Scores cap
+below the strong arm in every pair (PAN 0.85 vs 0.90+, the other three 0.75 vs
+0.90+).
+
+**Context is mandatory and the list is narrower than the strong arm's.** This
+is the whole precision budget. The checksum arms can afford a broad list
+because context is only a boost there; the shape arms have nothing else, so
+`payment`, `account number` and bare `credit`/`debit` come off the card list
+and `bank`, `wire`, `ach` and `swift` come off the routing list. All four of
+those are `BankAccountRecognizer`'s territory under the same SDE id, and a weak
+arm firing on another recognizer's label is how one number ends up reported as
+two different things.
+
+**What it measured.** `corpus_ocr_digit` is the corpus built to sit on this
+boundary, and it moved from recall 0.722 to **0.933** with precision *rising*
+(0.985 to 0.988 — the same single false positive over nineteen more true ones).
+Routing 0.714 -> 1.000, Amex 0.500 -> 0.900, other PAN 0.444 -> 0.852. No
+finding was lost on any of the ten corpora, and `corpus_negatives.jsonl` stayed
+at zero findings on both paths.
+
+The six that remain are unreachable for a stated reason: digit-to-digit
+confusion in the *first two* characters turns `34...` into `84...`, and no
+shape arm can recognise a BIN that is no longer there.
+
+**Two false positives were measured and designed out, not argued away.** Built
+with the checksum arm's separator tolerance, the routing shape arm reported
+`2.12.156.146` — an IPv4 address, which strips to 212156146 — and `31-8966233`
+— an EIN — as SDE_02. The first is `BankAccountRecognizer`'s documented
+`10.50.2.11` failure appearing in a second element; the second is a whole other
+SDE's value under the wrong label. Both go away by requiring **nine unbroken
+digits**: a routing number is printed as a single MICR field, and every routing
+miss in `corpus_ocr_digit` is contiguous, so the restriction costs nothing.
+More generally the shape arms take strict edges and the standard view only —
+edge tolerance and the dictation view exist to recover damage a checksum can
+then re-confirm, and there is no checksum here to re-confirm it.
+
+### The corpora believed the defect, and two of them had to be corrected
+
+This change could not be measured without first fixing what was measuring it.
+
+`corpus_negatives.jsonl` did not merely happen to contain near-miss
+instruments; `gen_fixtures.py` **manufactures** them. `bad_luhn_16` takes a
+valid Visa and corrupts its last digit — which is the report's "a transcribed
+PAN with one wrong digit", exactly — `bad_aba` does the same to a routing
+number, and `bad_ssn` builds an area of `000` or a group of `00`. Each is then
+written beside its own field label ("The card number the member read back,
+`{v}`, failed validation twice") and asserted to be text whose correct output
+is unchanged.
+
+Sixty such documents move to `corpus_checksum_fail.jsonl` as gold, and fourteen
+in the frozen structured corpus are relabelled where they sit. **The generated
+text is byte-identical in both cases and no random draw moved**, so the other
+eight corpora regenerate unchanged and the frozen locks still lock the same
+documents. This is the move already made for `3C:22:FB:8A:11:04` when MAC
+detection landed: it was a correct negative only because nothing detected the
+element, and the string was always a real one.
+
+Two families deliberately stay negative, and both are costs rather than
+oversights:
+
+- **`Reference <near-miss Visa> logged for audit`** — sixteen digits under a
+  word that names no payment instrument. The card shape arm is context-gated
+  not to claim it, so this document pins the precision half of that trade: if
+  the card context list ever widens to reach `reference`, it turns red.
+- **`ssn 9xx-NN-NNNN was rejected as invalid`** — `ssn_shape` holds area 9xx
+  back for the ITIN pair, and the ITIN pair needs ITIN wording, which that
+  sentence does not have. Neither arm claims it. A real, deliberate gap,
+  recorded where a test will notice if it changes.
+
+Thirteen new hard negatives were added in exchange, all of them ordinary
+invoice, SKU, batch, quantity and version numbers sitting *inside* a card, SSN
+or routing context window — the only place a context-gated shape arm can do
+harm, and therefore the only place a negative is worth writing.
+
+### Separators between digit groups, and the one that could not be made safe
+
+`SEP_RUN` is `[ \t.\-_/\\!]{0,3}`, and three of the four renderings reported
+against it reached the recognizers as unrelated numbers:
+
+    3782 -- 822463 -- 10005     four characters; the bound was three
+    3782 | 822463 | 10005       the pipe is not in the class
+    3782~822463~10005           nor is the tilde
+    3782... 822463... 10005     already worked, via the dictation view
+
+The last one is worth stating because it was verified before anything changed:
+it goes through the dictation view's rejoining rule, so the separator work is
+not credited with it.
+
+`SEP_RUN_WIDE` is `[ \t.\-_/\\!|~]{0,4}` and is **confined to the checksum-gated
+arms**, as a third `PatternDef` after the two that shipped — so the widening is
+additive by the same argument edge tolerance uses, and `_pan_patterns()[0]` is
+still character-for-character the pattern that shipped before. No context-only
+shape arm receives it, because a wider class buys recall by letting a candidate
+reach further, which is the same thing as letting it reach into the *next*
+number. Luhn is what rejects a wrong join; where there is no checksum, a wrong
+join is a false positive with nothing behind it.
+
+**The comma was implemented, measured and refused.** `3782, 822463, 10005` was
+reported with the other three and is not fixed. In the data that contains
+commas most, the comma is not a group separator at all — it is the field
+delimiter — so joining across it merges adjacent columns, and the merged
+candidate then wins the overlap contest on span length and **deletes** the
+correct finding. On `corpus_tabular.jsonl`, exact mode:
+
+| | tp | fp | fn | P | R |
+|---|---:|---:|---:|---:|---:|
+| comma admitted | 479 | 11 | 212 | 0.978 | 0.693 |
+| comma refused | 487 | 3 | 204 | 0.994 | 0.705 |
+
+    4063222519459677,584     a PAN glued to the next CSV column: 19 digits, a
+                             valid Visa length, valid Luhn, and it swallowed
+                             the correct 16-digit finding
+    533-7126,267-97-4646     a phone tail glued across the delimiter to an SSN,
+                             and reported as SDE_03
+    -40-3012                 what was left of that SSN
+
+The checksum is not sufficient here, and the number says why: **4327 of 200 000
+sampled random sixteen-digit runs satisfy a real BIN, a real length and Luhn
+together** — about one in forty-six — and a column boundary offers far more
+than forty-six candidates per file. Every other widening left all ten corpora
+unchanged; this one did not, so it is not shipped, and
+`test_separator_widening.py` asserts its absence so that re-admitting it turns
+a test red rather than turning up in a differential.
+
+Measuring that also exposed a **pre-existing** false positive, now fixed:
+`Card batch 4 850.00 / 1 234.56 / 9 012.34 / 5 678.90` collapses to nineteen
+digits beginning with 4 and passes Luhn, and the *shipped* `SEP_RUN` already
+matched it, because space, dot and slash were always in the class.
+`is_amount_list` refuses a run containing a two-digit decimal group — a card is
+printed in groups of four, five or six, never two — and it costs no recall on
+any of the ten corpora.
+
+### `555` is not why those two numbers leaked
+
+Reported as: "`555-019-2831` and `555-018-3721` leak; the recognizer rejects
+area code 555, which is correct for real NANP data but means every
+fictional/test number leaks."
+
+`NanpPhoneRecognizer` has no rule about area code 555. `555-867-5309` and
+`555-555-5555` are both redacted today. What rejects those two numbers is the
+**exchange**: a NANP central-office code must begin 2-9, `019` and `018` begin
+with `0`, and `validate` refuses on `digits[3] < "2"`. The controlled
+experiment settles it — `415-019-2831` and `212-018-3721` leak identically, so
+the area code is not the variable. `212-555-0123`, which is the form NANP
+actually reserves for fiction (exchange 555, line `01XX`), is redacted.
+
+**The rejection stays.** Relaxing the exchange rule would weaken an existing
+validator, and it is the rule doing the most work: it is the only thing keeping
+`call log ref 300-019-2831` and `part 415-012-3456` out of SDE_82.
+
+The residual is real. A phone number with an impossible exchange is still
+somebody's phone number as it was typed, exactly as an SSN with an impossible
+area is, and the two-arm treatment above would fix it. It was not applied
+because `NNN-NNN-NNNN` beside the word `call` is a far weaker shape than any of
+the four that were: no checksum, no issuer table, no allocation table to serve
+as a value guard. A shape arm with nothing behind it is precisely the thing
+that starts firing on ordinary numbers.
+
 ### The MAC address, and the recognizer it does not compete with
 
 Six colon-separated octet pairs is a strong enough shape to need no context
@@ -667,28 +869,36 @@ After edge tolerance landed, `corpus_ocr_hard` moved from recall 0.778 to
 model that corrupts every eligible character still measures 0.978. That corpus
 is now a regression lock rather than a gradient.
 
-**Digit-to-digit confusion is not recoverable, by construction.** A `3` read as
+**Digit-to-digit confusion is not recoverable by the checksum.** A `3` read as
 an `8`, a `5` as a `6`: `5589736149465062` is a perfectly well formed card
 number that simply is not the one on the page. Nothing in the text says it was
 damaged.
 
 The checksum is what lets these recognizers cast a wide net safely — and the
 same checksum is what rejects a number whose digits changed. `corpus_ocr_digit`
-measures where that boundary sits, and the result follows the validator exactly:
+measures where that boundary sits, and the result followed the validator
+exactly:
 
-| SDE | recall | what validates it |
-|---|---:|---|
-| SDE_03 other PAN | 0.444 | Luhn |
-| SDE_01 Amex | 0.500 | Luhn |
-| SDE_02 routing | 0.714 | ABA weighted checksum |
-| SDE_82 phone | 0.933 | area/exchange range rules |
-| SDE_11 SSN | 1.000 | allocation rules, no digit checksum |
-| SDE_81 tax id | 1.000 | prefix rules, no digit checksum |
+| SDE | recall | after the shape arms | what validates it |
+|---|---:|---:|---|
+| SDE_03 other PAN | 0.444 | **0.852** | Luhn |
+| SDE_01 Amex | 0.500 | **0.900** | Luhn |
+| SDE_02 routing | 0.714 | **1.000** | ABA weighted checksum |
+| SDE_82 phone | 0.933 | 0.933 | area/exchange range rules |
+| SDE_11 SSN | 1.000 | 1.000 | allocation rules, no digit checksum |
+| SDE_81 tax id | 1.000 | 1.000 | prefix rules, no digit checksum |
 
-Driving that corpus to 1.000 would mean removing the validators, trading a
-recall gap for a precision collapse. It is floored at 0.65 recall / 0.95
-precision so it can move, and so that a *rise* without a corresponding
-validator change gets looked at rather than celebrated.
+Driving that corpus to 1.000 by removing the validators would still trade a
+recall gap for a precision collapse, and that is still not what happened. The
+second column is what a *context-gated second arm* recovers — see "An
+instrument that fails its checksum leaks whole" — with no validator weakened,
+no threshold lowered, and precision rising from 0.985 to 0.988 alongside it.
+
+The floor moved 0.65 -> 0.90 recall to lock the gain, and precision stays at
+0.95, so a *rise* without a corresponding documented change still gets looked
+at rather than celebrated. The residual six of ninety are unreachable for a
+stated reason: digit confusion in the first two characters turns `34...` into
+`84...`, and no shape arm can recognise a BIN that is no longer there.
 
 ## Identity propagates; detection does not
 
