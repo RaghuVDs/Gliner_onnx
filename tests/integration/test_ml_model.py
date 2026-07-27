@@ -94,3 +94,52 @@ def test_ml_threshold_config_respected():
 def test_empty_and_whitespace(ml_model):
     assert ml_model.predict(normalize("")) == []
     assert ml_model.predict(normalize("   \n\t  ")) == []
+
+
+# --------------------------------------------------------------------------
+# The export's IO contract.
+#
+# `ml/prompt.py` builds six named tensors and `ml/decode.py` reads a rank-4
+# span matrix [batch, words, max_width, classes]. That is a property of the
+# *checkpoint*, not of GLiNER: the same vendor's `gliner-pii-edge-v1.0`,
+# `-small-` and `-large-` are `span_mode: token_level` exports that take four
+# tensors and return [batch, words, classes, 3] (start/end/inside scores).
+#
+# They are a realistic mix-up rather than a hypothetical one, because they
+# present the *identical* directory layout `resolve_model_files` looks for --
+# same vendor, same `onnx/model_quint8.onnx`, same `tokenizer.json`. Pointing
+# `AMEX_PII_MODEL_DIR` at one loads without complaint and then fails at the
+# first inference with ORT's `Invalid input name: span_mask`, which names a
+# tensor rather than the problem.
+#
+# These two assertions are what makes "the vendor's other checkpoints are not
+# drop-in artifacts" a fact the tree checks rather than a sentence in
+# docs/performance.md. See that file for the measurements that settled it.
+
+
+def test_the_export_presents_the_six_inputs_prompt_builds(ml_model):
+    from amex_pii_redactor.ml.prompt import build_batch_inputs
+
+    session = ml_model._get_session()
+    declared = {i.name for i in session.get_inputs()}
+    built = set(build_batch_inputs(ml_model._tokenizer, [["hello"]], ml_model._labels))
+    assert declared == built, (
+        f"model declares {sorted(declared)} but prompt.py builds {sorted(built)}; "
+        "a token_level checkpoint takes four tensors and needs a different decoder"
+    )
+
+
+def test_the_export_returns_a_span_matrix_not_token_level_logits(ml_model):
+    """Rank 4, and the third axis is `max_width` -- not a 3-wide start/end/inside."""
+    from amex_pii_redactor.ml.prompt import MAX_WIDTH, build_batch_inputs
+
+    words = ["Cardmember", "Priya", "Raghunathan", "called", "today"]
+    inputs = build_batch_inputs(ml_model._tokenizer, [words], ml_model._labels)
+    (logits,) = ml_model._get_session().run(None, inputs)
+    assert logits.ndim == 4, logits.shape
+    assert logits.shape[:2] == (1, len(words)), logits.shape
+    assert logits.shape[2] == MAX_WIDTH, (
+        f"axis 2 is {logits.shape[2]}, expected max_width={MAX_WIDTH}; "
+        "a token_level export puts num_classes here and 3 on the last axis"
+    )
+    assert logits.shape[3] == len(ml_model._labels), logits.shape
