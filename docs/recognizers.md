@@ -114,10 +114,16 @@ argued:
   already be in the catalog and the candidate must already match a shape — so
   the adverb can only shorten a distance, never invent a finding.
 - **`let me grab my wallet` counts; `let me check the invoice total` does
-  not.** The object is a closed set of things a caller physically holds. A
-  general `let me <any four words>` recovers more and is rejected: the number
-  after `the invoice total` belongs to the invoice, and no regex can tell the
-  two apart.
+  not.** The object is a closed set of things a caller physically holds. The
+  general `let me <any four words>` was built, recovers **not one value more**,
+  doubles the new findings, and is rejected: the number after `the invoice
+  total` belongs to the invoice, and no regex tells that from a caller fetching
+  the thing the number is written on.
+
+The two additions only pay together — 438 gold values recovered with the
+credential set alone, 441 with the adverbs, 438 with the retrieval clause, 864
+with both — because the transcript is `hang on, let me grab my wallet... okay,
+it's` and one atom outside the set breaks the whole gap.
 
 Refused by construction: a bare full stop (not a pause mark), a blank line (the
 bridge crosses one newline, never two), and the *forward* direction, which is
