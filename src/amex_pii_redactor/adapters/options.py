@@ -1,14 +1,33 @@
-"""RedactOptions: everything about *reading and writing a file*, in one object.
+"""RedactOptions: everything about *one call*, in one object.
 
 Kept separate from :class:`RedactorConfig` on purpose. That object configures
 detection and is shipped to process-pool workers; this one configures a single
-file operation and has no business travelling with a Redactor.
+operation and has no business travelling with a Redactor.
+
+## Why the mask policy is here too
+
+Until 0.3 this object was "everything about *reading and writing a file*", and
+``mask`` was on :class:`RedactorConfig` only. That made choosing a redaction
+style a *construction* step — build a config, build a Redactor, then call —
+and there was no way to redact the same document two ways without loading the
+model twice.
+
+The split that survives is not file-vs-rendering, it is **per-Redactor vs
+per-call**. A mask policy is per-call: it decides nothing about detection, it
+never reaches a pool worker, and two calls on one Redactor may legitimately
+want different ones. So it lives with the other per-call settings, and the
+config's ``mask`` becomes the default for calls that do not state one.
+
+There is exactly one reader — :func:`driver.drive` — and it prefers this field
+over ``redactor.config.mask_policy``. ``None`` means "no per-call policy", so
+every call written before 0.3 renders through the config policy byte for byte.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
 from ..errors import ConfigError
+from ..masking import MaskPolicy
 from .dataframe import TypedWriteBack
 from .io.limits import Limits
 from .io.newline import NewlinePolicy
@@ -114,6 +133,17 @@ class RedactOptions:
     all produce a flawless zero-finding run, which is indistinguishable from a
     clean pass over real data and is usually a pipeline that lost its input."""
 
+    mask: MaskPolicy | None = None
+    """How this one call renders its findings. ``None`` — the default — uses
+    the redactor's ``config.mask_policy``, which is what every call written
+    before this field existed keeps doing.
+
+    A :class:`MaskPolicy` and nothing else. :func:`route.redact_any` accepts a
+    mode string, a ``"module:qualname"`` and mode-specific keywords and turns
+    them into one of these; a string reaching *here* would have to be resolved
+    somewhere with no view of which parameters the caller also passed, which
+    is where a mask parameter goes quietly missing."""
+
     def __post_init__(self) -> None:
         if self.batch_units < 1:
             raise ConfigError(f"batch_units must be >= 1, got {self.batch_units}")
@@ -146,6 +176,12 @@ class RedactOptions:
             value = getattr(self, name)
             if not isinstance(value, frozenset):
                 object.__setattr__(self, name, frozenset(value))
+        if self.mask is not None and not isinstance(self.mask, MaskPolicy):
+            raise ConfigError(
+                f"mask must be a MaskPolicy, got {type(self.mask).__name__}. "
+                f"redact_any(source, mask='fill', ...) accepts a mode name and "
+                f"its parameters and builds one; this field is the built policy."
+            )
 
 
 #: Used whenever a caller does not pass options.
