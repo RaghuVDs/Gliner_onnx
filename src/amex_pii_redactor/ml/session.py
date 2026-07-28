@@ -40,16 +40,34 @@ def _cached_copy(src: Path, dst: Path) -> Path:
     return dst
 
 
-def create_session(onnx_path: Path, config: RedactorConfig):
+def create_session(
+    onnx_path: Path,
+    config: RedactorConfig,
+    *,
+    threads: int | None = None,
+    concurrent: bool | None = None,
+):
+    """Build the inference session. Thread policy comes from the core budget.
+
+    ``threads``/``concurrent`` override that policy and exist for one caller:
+    :mod:`amex_pii_redactor.calibration`, whose whole job is to *choose* the
+    concurrency the budget would otherwise dictate. It goes through this
+    function rather than building its own options so that a ramp can never end
+    up measuring a session the library does not ship — a calibration run under
+    a different thread policy calibrates a configuration nothing uses.
+    """
     import onnxruntime as ort
 
     so = ort.SessionOptions()
     so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-    budget = config.core_budget()
+    if threads is None or concurrent is None:
+        budget = config.core_budget()
+        threads = budget.ml_threads if threads is None else threads
+        concurrent = budget.ml_concurrency > 1 if concurrent is None else concurrent
     # Always explicit and always positive. ORT's "0 means every core"
     # default is what let a cores=2 config spawn 24 threads.
-    so.intra_op_num_threads = budget.ml_threads
-    if budget.ml_concurrency > 1:
+    so.intra_op_num_threads = max(1, int(threads))
+    if concurrent:
         # Spinning threads burn cores other concurrent windows need.
         so.add_session_config_entry("session.intra_op.allow_spinning", "0")
     so.inter_op_num_threads = 1

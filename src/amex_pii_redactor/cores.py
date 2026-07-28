@@ -24,9 +24,15 @@ which decreases monotonically. **One thread per window, many windows at once.**
 Past ~8 concurrent inferences the shared memory bus and L3 are saturated: each
 window slows in proportion, so total throughput flattens and then falls. 24-way
 concurrency is strictly worse than 8-way — it burns 16 extra cores to go slower.
-Concurrency is therefore capped at a **saturation point**, not at `cores`, and
-that cap is a property of the machine and the model, so it is measured (see
-`calibrate_saturation`) rather than assumed.
+Concurrency is therefore capped at a **saturation point**, not at `cores`.
+
+That cap is a property of the machine's memory bus and the model's size, not of
+this box, so :func:`calibrate_saturation` measures it where the library will
+actually run — a wider server may knee far higher and a single-channel VM
+lower. It is never run implicitly: `DEFAULT_SATURATION` is what an
+uncalibrated machine gets, and `RedactorConfig(saturation="auto")` is what
+picks a measured value up. See :mod:`amex_pii_redactor.calibration` for the
+ramp, the cache key and why auto-calibration on first use was rejected.
 
 The cap is global to the process tree, not per process: three pool workers each
 running eight windows would put 24 inferences on the same bus. `for_pool_worker`
@@ -48,9 +54,12 @@ DEFAULT_CORES = 2
 #: keep one. This is what makes the ceiling ``cpu_count - 1``.
 RESERVED_CORES = 1
 
-#: Concurrent inferences before the memory bus saturates. Conservative default
-#: matching the measured knee; :func:`calibrate_saturation` replaces it with a
-#: measured value for this machine and model.
+#: Concurrent inferences before the memory bus saturates. The knee measured on
+#: the reference box, and what an uncalibrated machine gets.
+#: :func:`calibrate_saturation` measures the real one for this machine and
+#: model; ``RedactorConfig(saturation="auto")`` uses it once it has been
+#: measured. Neither happens on its own — see
+#: :mod:`amex_pii_redactor.calibration`.
 DEFAULT_SATURATION = 8
 
 
@@ -260,3 +269,21 @@ class CoreBudget:
             + (" [latency_mode]" if self.latency_mode else "")
             + ("" if self.ml else " [pattern-only]")
         )
+
+
+#: Names this module promises but whose implementation lives elsewhere.
+#: :func:`calibrate_saturation` is documented here — beside the constant it
+#: measures — but implemented in :mod:`amex_pii_redactor.calibration`, which
+#: imports this module. Resolving it lazily is what keeps that from being an
+#: import cycle, and keeps a catalog-only user from paying for a ramp they will
+#: never run. Same idiom as the package root's lazy exports.
+_LAZY = {"calibrate_saturation": "amex_pii_redactor.calibration"}
+
+
+def __getattr__(name: str):
+    target = _LAZY.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from importlib import import_module
+
+    return getattr(import_module(target), name)
