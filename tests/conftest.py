@@ -157,16 +157,34 @@ def _assert_scales_linearly(run, build, *, base: int = 20_000, tolerance: float 
     orders of magnitude longer, so a generous tolerance still catches it while
     leaving normal variance alone.
 
-    The small measurement is floored before the ratio, because dividing by a
-    near-zero timing turns scheduler noise into a failure.
+    **Each side is the minimum of several runs, not a single sample.** The
+    ratio is immune to a *uniformly* slow machine, but not to a one-off stall
+    landing on one side of a division: this assertion failed at 15.4x on a
+    5.9ms baseline where the large side measured 91ms, which is a garbage
+    collection or a scheduler preemption, not backtracking. Minimum is the
+    right estimator because interference only ever *adds* time -- the fastest
+    observed run is the one least contaminated by it, and no amount of load can
+    make a run finish faster than the code allows.
+
+    The floor on the small side survives as a second guard, but it was never
+    sufficient on its own: it protects against dividing by a near-zero timing,
+    and the failure above divided by 5.9ms -- comfortably above any floor -- so
+    the floor never engaged. Repetition is what fixes it.
+
+    The build is hoisted out of the timed region for the same reason: it is not
+    the thing under test, and on a 40 000-character adversarial payload it is
+    not free.
     """
     import time
 
-    def measure(size: int) -> float:
+    def measure(size: int, rounds: int = 5) -> float:
         payload = build(size)
-        start = time.perf_counter()
-        run(payload)
-        return time.perf_counter() - start
+        best = float("inf")
+        for _ in range(rounds):
+            start = time.perf_counter()
+            run(payload)
+            best = min(best, time.perf_counter() - start)
+        return best
 
     small = max(measure(base), 1e-3)
     large = measure(base * 2)
