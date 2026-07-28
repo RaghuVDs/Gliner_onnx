@@ -1,14 +1,24 @@
 """Measuring the memory-bus saturation point on the machine that will run.
 
 `cores.DEFAULT_SATURATION` is 8 because 8 is where a 24-core WSL2 workstation
-with a 197 MB quantized model stopped going faster. That number is a property
-of a *memory bus*, not of a core count: a dual-socket server with eight
-populated channels and a much larger L3 plausibly knees far higher, and a
-single-channel cloud VM plausibly lower. Shipping 8 everywhere either leaves a
-multiple on the table or oversubscribes a bus that never had the bandwidth.
+with a 197 MB quantized model stopped going faster *at ~141-word windows*. That
+number is a property of a **memory bus** and of how much compute one window does
+against it — not of a core count: a dual-socket server with eight populated
+channels and a much larger L3 plausibly knees far higher, a single-channel cloud
+VM lower, and a wider window higher again.
 
-So this module measures it, on the machine and the model that will actually
-run, and caches the answer.
+That last clause is not hypothetical, and it is why this module exists in the
+shape it does. Re-measured under the shipping chunk configuration, where the
+464-token budget binds and windows run ~290 words rather than ~141, **the same
+workstation knees at 16** — 6.89 win/s against 6.49 at 8-way on an 80 KB
+document, 7.20 s against 7.53 s end to end. The historical measurement was
+sound; it was taken at a window size the library no longer defaults to. So even
+the machine the constant was measured on has been running the wrong constant.
+
+Shipping one box's number everywhere either leaves a multiple on the table or
+oversubscribes a bus that never had the bandwidth. So this module measures it,
+on the machine, the model *and* the window size that will actually run, and
+caches the answer.
 
 ## The ramp
 
@@ -35,10 +45,15 @@ A ramp that climbs to 127 on a 128-core box, three rungs past the knee, would
 spend minutes proving something the second rung past the knee already showed.
 So the climb stops at whichever comes first:
 
-1. the ceiling (``detect_cpus() - RESERVED_CORES``);
+1. the ceiling (``detect_cpus() - RESERVED_CORES``) — so a 1- or 2-core machine
+   runs a one-rung ramp, never a fixed 1/2/4/8/16;
 2. two consecutive rungs more than `NOISE_MARGIN` below the best throughput
    seen — the knee is behind us and every further rung is slower *and* longer;
-3. a wall-clock budget (`RAMP_BUDGET_S`), checked between rungs.
+3. a wall-clock budget (`RAMP_BUDGET_S`), checked **before** each rung against
+   an estimate of what that rung will cost. Checking only afterwards bounds the
+   ramp at "budget plus one rung", and the last rung is the expensive one — on a
+   128-core box that is the difference between half a minute and several. A ramp
+   the budget cut short reports itself as a floor on the knee, not the knee.
 
 ## Picking the knee, not the maximum
 
