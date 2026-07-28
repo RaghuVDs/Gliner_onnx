@@ -84,9 +84,9 @@ class _WindowWatch:
         model._run_window = wrapped
 
 
-def _analyze_all(texts, concurrency: int, **kwargs):
+def _analyze_all(texts, concurrency: int):
     """Findings for every text at exactly ``concurrency``, plus what really ran."""
-    config = RedactorConfig(cores=concurrency, saturation=concurrency, **kwargs)
+    config = RedactorConfig(cores=concurrency, saturation=concurrency)
     with Redactor(config) as r:
         assert r._budget.ml_concurrency == concurrency, r._budget.describe()
         watch = _WindowWatch(r._ml_model())
@@ -135,9 +135,16 @@ def test_one_packed_document_alone_fills_an_eight_way_pool(multiwindow_texts):
     )
 
 
+@pytest.fixture(scope="module")
+def sequential_batch(multiwindow_batch):
+    """The batch redacted one document at a time, one window at a time."""
+    findings, _ = _analyze_all(multiwindow_batch, 1)
+    return findings
+
+
 @pytest.mark.parametrize("saturation", [1, 4])
 def test_the_pool_path_agrees_with_the_sequential_one(
-    monkeypatch, multiwindow_batch, saturation
+    monkeypatch, multiwindow_batch, sequential_batch, saturation
 ):
     """The second path. Each worker runs its own concurrency inside its own
     process, so "concurrency is a performance knob" has to hold there too.
@@ -152,15 +159,11 @@ def test_the_pool_path_agrees_with_the_sequential_one(
     monkeypatch.setattr(parallel_mod, "MIN_TOTAL_CHARS", 1)
     monkeypatch.setattr(parallel_mod, "MIN_TEXTS_PER_WORKER", 1)
 
-    with Redactor(RedactorConfig(cores=1, saturation=1)) as r:
-        expected = [_fingerprint(r.analyze(t)) for t in multiwindow_batch]
-
-    config = RedactorConfig(cores=16, saturation=saturation)
-    with Redactor(config) as r:
+    with Redactor(RedactorConfig(cores=16, saturation=saturation)) as r:
         results = r.redact_batch(multiwindow_batch, workers=2)
         spawned = r._pool is not None and r._pool._executor is not None
     assert spawned, "the batch never reached the pool; this measured nothing"
-    assert [_fingerprint(res.findings) for res in results] == expected
+    assert [_fingerprint(res.findings) for res in results] == sequential_batch
 
 
 def test_a_calibrated_saturation_changes_no_answer(tmp_path, multiwindow_texts, serial):

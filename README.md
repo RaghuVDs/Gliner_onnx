@@ -42,6 +42,7 @@ from amex_pii_redactor import MaskMode, MaskPolicy, Redactor, RedactorConfig
 cfg = RedactorConfig(
     model_dir="/path/to/gliner-pii-base",   # or env AMEX_PII_MODEL_DIR
     cores=2,                    # every parallel stage; default 2, max cpu_count-1
+    saturation="auto",          # concurrency knee measured for this machine (see below)
     latency_mode=False,         # True: all cores on one window (single-window docs)
     ml_threshold=0.30,          # global ML confidence floor
     pattern_threshold=0.50,     # pattern findings below this are dropped

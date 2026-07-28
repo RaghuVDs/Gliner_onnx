@@ -701,6 +701,11 @@ saturation point in the table further down, and honouring it is what keeps
 24-way concurrency from being *slower* than 8-way. If you have cores to spare,
 spend them on more documents (`redact_batch`), not on one.
 
+Note the flatness above 8 in this table is the *cap*, not the hardware: with
+`saturation=16` this machine runs an 80 KB document in **7.20 s** against 7.53 s
+at 8 (see [Calibrating the saturation point](#calibrating-the-saturation-point-on-the-machine-that-will-run)).
+The default declines to assume that, which is the point of measuring it.
+
 Scaling is close to linear up to the knee: 1 → 8 cores is 3.2x on 30 KB and
 3.3x on 80 KB.
 

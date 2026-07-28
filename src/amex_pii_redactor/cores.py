@@ -54,11 +54,19 @@ DEFAULT_CORES = 2
 #: keep one. This is what makes the ceiling ``cpu_count - 1``.
 RESERVED_CORES = 1
 
-#: Concurrent inferences before the memory bus saturates. The knee measured on
-#: the reference box, and what an uncalibrated machine gets.
-#: :func:`calibrate_saturation` measures the real one for this machine and
-#: model; ``RedactorConfig(saturation="auto")`` uses it once it has been
-#: measured. Neither happens on its own — see
+#: Concurrent inferences before the memory bus saturates, and what an
+#: uncalibrated machine gets.
+#:
+#: **A conservative floor, not this machine's knee.** 8 is what the reference
+#: box measured at ~141-word windows; under the shipping chunk configuration
+#: the same box measures **16** (`docs/performance.md`). It stays 8 because a
+#: default that is too low costs unclaimed throughput on one machine, while one
+#: raised to another machine's number oversubscribes every narrower bus — and
+#: the honest fix for either is to measure, not to pick a better guess.
+#:
+#: :func:`calibrate_saturation` measures the real one for this machine, model
+#: and window size; ``RedactorConfig(saturation="auto")`` uses it once it has
+#: been measured. Neither happens on its own — see
 #: :mod:`amex_pii_redactor.calibration`.
 DEFAULT_SATURATION = 8
 
