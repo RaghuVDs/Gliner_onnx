@@ -19,7 +19,7 @@ from ..config import RedactorConfig
 from ..normalize import NormalizedText
 from ..recognizers.base import RawFinding
 from ..result import DetectionSource
-from .chunking import boundary_words, chunk_words
+from .chunking import chunk_words
 from .decode import decode_logits
 from .labels import ML_DEFAULT_THRESHOLDS, ML_LABELS
 from .prompt import MAX_SEQ_LEN, build_batch_inputs, build_prompt
@@ -138,8 +138,6 @@ class GlinerOnnxModel:
                 self._budget,
                 self.config.chunk_overlap_words,
                 self.config.max_chunk_words,
-                boundaries=self._boundaries(words, norm.text),
-                snap_words=self.config.chunk_snap_words,
             )
             # a single word larger than the whole budget is an unsplittable
             # blob (base64 etc.) — the model cannot span it; skip
@@ -166,18 +164,6 @@ class GlinerOnnxModel:
             if near:
                 per_window.append(self._rescore(near, counts, words, norm))
         return per_window
-
-    def _boundaries(self, words: Sequence[Word], text: str) -> frozenset[int] | None:
-        """Sentence/paragraph starts for the snapping strategies, or ``None``.
-
-        ``None`` when no strategy is configured, so the chunker takes the
-        unsnapped path and pays nothing for a feature nobody asked for.
-        """
-        if self.config.chunk_snap is None or self.config.chunk_snap_words <= 0:
-            return None
-        return boundary_words(
-            words, text, paragraphs_only=self.config.chunk_snap == "paragraph"
-        )
 
     def close(self) -> None:
         """Release the window executor. The session is dropped with the model."""

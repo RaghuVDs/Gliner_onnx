@@ -348,6 +348,99 @@ knob. Settling it needs the multi-window evaluation corpus: no labeled document
 today exceeds 242 characters, so every one is a single window and this entire
 effect is invisible to the gates.
 
+### Sentence- and paragraph-aware boundaries: rejected, and the premise with them
+
+The two strategies the chunker does not implement. Both were built behind a
+`chunk_snap` knob, measured on all twelve corpora on both paths, and removed.
+Nothing here ships; what follows is why, and why the motivating measurement was
+wrong before the strategies were.
+
+**The premise was that the loss is at the edges. It is not.** The brief for this
+work reported, over `corpus_multiwindow` (10 documents, 280 gold entities),
+0.982 detection within 300 characters of a window edge against 1.000 well
+inside one. Re-measured on the shipping configuration, under both readings of
+"near an edge" — the best framing any containing window gives an entity, and
+the raw distance to the nearest cut — the gap is not there:
+
+| bucketing | near an edge | well inside |
+|---|---|---|
+| best framing over containing windows | 74/77 = **0.961** | 199/203 = **0.980** |
+| distance to the nearest interior cut | 70/73 = **0.959** | 203/207 = **0.981** |
+
+There are seven misses, not three, and the interior is not clean. More to the
+point, **three of the seven are not misses**: `SDE_82` phone numbers returned at
+byte-identical offsets under `SDE_80`, so the characters are redacted and the
+harness is counting a label disagreement. A fourth is `Elena Duarte` returned as
+`Elena` — 7 characters, and the only real leak in the set.
+
+The remaining three are the `SDE_49` employer names the brief names, and they
+sit **979, 1019 and 1099 characters from the nearest cut** — as deep inside a
+window as this corpus gets. Scored in isolation they are 0.872 and 0.812 against
+a 0.45 threshold. So the mechanism is long-context dilution, which is what
+`rescore_floor` already documents, and *not* a ragged edge. No boundary strategy
+can reach them, because moving a cut a few words does not change where they sit.
+
+**Measured anyway.** `boundary_words` finds sentence and paragraph starts;
+`chunk_words` pulls each cut backwards onto one within `chunk_snap_words`.
+Backwards only, so an overlap can grow but never shrink and containment holds by
+construction. Tolerance is not a guess: in `corpus_multiwindow` the mean gap
+between sentence starts is 11 words and the maximum is 15, so 32 always finds a
+boundary and windows shrink by single-digit words.
+
+| variant | `SDE_49` recall | chars in the clear, per-call | chars in the clear, packed | multiwindow P / R / F1 | 30 KB | 80 KB |
+|---|---:|---:|---:|---|---:|---:|
+| **shipped (no snap)** | 0.850 | – | – | 0.986 / 0.975 / 0.980 | **1.00x** | **1.00x** |
+| sentence, 32 words | **0.800** | **45** | **205** | 0.982 / 0.971 / 0.977 | 1.03x | 0.96x |
+| paragraph, 32 words | 0.850 | 0 | **147** | 0.986 / 0.975 / 0.980 | 1.02x | 1.01x |
+| `rescore_floor=0.55` | **1.000** | 0 | 0 | 0.767 / 0.989 / 0.864 | 0.30x | 0.46x |
+
+"Chars in the clear" is the metric the rejections above use — characters the
+shipped scan redacts that the variant leaves readable — and it is computed by
+*coverage*, not by span identity, so a value returned under a different SDE id
+or at a wider span does not count as lost. That distinction turns out to decide
+the table: every one of `rescore_floor`'s five apparently-dropped spans is a
+relabel at identical offsets (`SDE_84` → `SDE_13`, `SDE_68` → `SDE_13`) or a
+widening (`Elena` → `Elena Duarte`), and the three that really do vanish are
+false positives (`agent` as a person name, the literal word `Iban`).
+
+**Sentence-aware loses the entities it was built to recover.** It recovers one
+of the three `SDE_49` names and breaks two others that the shipped chunker
+finds, taking `SDE_49` recall from 0.850 **down** to 0.800 and leaving 45
+characters of employer name in the clear on the per-call path. This is the
+`max_chunk_words` result exactly: a re-cut moves borderline scores in both
+directions, and one of those directions is a leak.
+
+**Latency is not the objection.** Both strategies are inside noise end-to-end —
+the snap costs one extra window on 80 KB — so the brief's second concern does
+not materialise. The objection is entirely the first one.
+
+**The packed-adapter path is where it does real damage, for the opposite reason
+to the one expected.** The brief anticipated that packed tabular data has no
+sentence boundaries and asked that the strategy degrade gracefully. It has the
+opposite problem: `driver.UNIT_SEP` is a newline and `GROUP_SEP` is twenty-five
+of them, so packed data is boundary-**saturated**, every cell is a paragraph
+start, and snapping re-cuts every window in the batch. Paragraph mode is
+completely inert on the per-call corpora — zero findings changed across all
+twelve — and still leaves 147 characters in the clear once packed, including
+`Bank of America`, `Bramble & Vine Catering`, `t.bergstrom` and
+`Halcyon Dental Group`. Sentence mode leaves 205. Both are worse than the 152
+characters that made `max_chunk_words` off-by-default and comparable to the 444
+that deleted the per-cell cache.
+
+**Against the alternative, it is not close.** `rescore_floor=0.55` takes
+`SDE_49` recall to 1.000, recovers the `Elena Duarte` widening, and leaks
+**nothing** on any corpus on either path — because it never re-cuts the primary
+pass, which is the structural property the whole section above is about. Its
+price is precision and time, both larger than previously recorded:
+`corpus_multiwindow` precision falls 0.986 → 0.767 on 81 new `SDE_66`
+occupation findings (`compliance reviewer`, `team lead`), and it costs **3.3x**
+on 30 KB and **2.2x** on 80 KB, not the "one extra inference per near-miss" its
+docstring implies. It remains off by default and remains the right tool for this
+gap.
+
+So: no boundary strategy ships. The `SDE_49` gap is real, it is a long-context
+dilution problem, and `rescore_floor` is the lever that addresses it.
+
 ### Quantization: four exports measured, the shipped one wins
 
 With re-cutting ruled out (see "Why this keeps happening") and `max_width`
