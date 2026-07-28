@@ -74,10 +74,28 @@ def test_every_reported_leak_really_does_fail_its_own_validator(line, _sde, valu
 
 
 def test_the_routing_number_that_fails_its_weighted_sum(redactor):
-    """One digit off the Federal Reserve's own published example."""
+    """One digit off the Federal Reserve's own published example.
+
+    **0.66, not the weak arm's 0.75, and the difference is a distance.** The
+    label in this sentence sits 24 characters from the value — `routing number`
+    then `on the wire form reads` — which `context_tier` grades MEDIUM, so the
+    arm's 0.35 boost is worth 0.75 of itself. The same near-miss with the label
+    adjacent still reports 0.75; `VALID_AND_INVALID` below covers that shape and
+    is unchanged.
+
+    Nothing operational moved: 0.66 clears `pattern_threshold` as comfortably as
+    0.75 did, the value is still redacted and still under SDE_02. What the
+    number now says is that the evidence was a label a clause away rather than a
+    label beside the value, which is what this arm has instead of a checksum.
+    """
     assert not v.aba_checksum("021000022")
-    found = _find(redactor, "The routing number on the wire form reads 021000022.")
-    assert ("SDE_02", "021000022", 0.75) in found
+    line = "The routing number on the wire form reads 021000022."
+    found = _find(redactor, line)
+    assert ("SDE_02", "021000022", 0.66) in found
+    # The invariant the exact score is a lock on: a shape arm never reaches its
+    # strong arm's confidence, and a graded boost can only widen that gap.
+    assert found[0][2] < 0.9
+    assert "021000022" not in redactor.redact(line).redacted_text
 
 
 # ------------------------------------------------ one candidate, one owner
