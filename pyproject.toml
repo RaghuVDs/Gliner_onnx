@@ -16,8 +16,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Format adapters that need more than the standard library. Every one of these
-# is imported inside the function that uses it, never at module import time, so
+# Everything the library can use and does not require. Every one of these is
+# imported inside the function that uses it, never at module import time, so
 # `import amex_pii_redactor` works with none of them installed — and
 # tests/unit/test_runtime_dependencies.py asserts exactly that.
 yaml = ["PyYAML>=6"]
@@ -27,6 +27,14 @@ arrow = ["pyarrow>=14"]          # parquet and orc
 avro = ["fastavro>=1.9"]
 dataframe = ["pandas>=2"]        # in-memory DataFrame in, redacted DataFrame out
 charset = ["charset-normalizer>=3"]  # encoding detection past strict UTF-8
+# Not a format adapter: the only thing that imports it is MaskMode.ENCRYPT.
+# 42 is the floor because AESSIV — deterministic authenticated encryption, the
+# mode that makes "equal inputs give equal tokens" a defined operation instead
+# of a nonce-reuse bug — landed in cryptography 42.0.
+crypto = ["cryptography>=42"]
+# The aggregate: `pip install [formats]` means every optional dependency, not
+# only the format ones, and test_the_aggregate_formats_extra_covers_every_other_one
+# holds it to that. Kept under the old name because callers already write it.
 formats = [
     "PyYAML>=6",
     "openpyxl>=3.1",
@@ -35,6 +43,7 @@ formats = [
     "fastavro>=1.9",
     "pandas>=2",
     "charset-normalizer>=3",
+    "cryptography>=42",
 ]
 dev = [
     "pytest>=8",

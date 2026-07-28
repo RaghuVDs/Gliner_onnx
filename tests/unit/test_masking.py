@@ -1,8 +1,15 @@
-"""MaskPolicy rendering: the four modes, their guards, and their edge cases.
+"""MaskPolicy rendering: the modes, their guards, and their edge cases.
 
 The adversarial cases here all target one question: can a mask policy be
 configured, by accident or on purpose, so that the "redacted" output still
 contains the secret? Every path that could answer yes is closed and tested.
+
+The four modes added after ``callable`` — ``partial``, ``hash``, ``encrypt``
+and ``surrogate`` — have their own file, ``test_redaction_types.py``, because
+each answers that question in a different way and the reasoning is longer than
+the tests. ``tests/adversarial/test_mask_echo.py`` is where the attacks live.
+What stays here is the shared machinery every mode has to satisfy: pickling,
+freezing, per-SDE dispatch, and the whole-output leak check.
 """
 from __future__ import annotations
 
@@ -213,10 +220,20 @@ def test_policy_is_frozen():
         MaskPolicy(mode=MaskMode.FILL, fill_char="#", fill_max=32),
         MaskPolicy(mode=MaskMode.CALLABLE, func="tests.unit.test_masking:upper_label"),
         MaskPolicy(per_sde={"SDE_11": MaskPolicy(mode=MaskMode.FILL)}),
+        MaskPolicy(mode=MaskMode.PARTIAL, keep_first=2, keep_last=2),
+        MaskPolicy(mode=MaskMode.HASH, salt=b"a salt", hash_length=12),
+        MaskPolicy(mode=MaskMode.ENCRYPT, key=b"a key"),
+        MaskPolicy(mode=MaskMode.SURROGATE, key=b"a key"),
+        MaskPolicy(per_sde={"SDE_36": MaskPolicy(mode=MaskMode.HASH, salt=b"s")}),
     ],
 )
 def test_every_policy_shape_is_picklable(policy):
-    """The pool ships policies to spawned workers; a live callable could not go."""
+    """The pool ships policies to spawned workers; a live callable could not go.
+
+    The secret-carrying shapes are here for a second reason: bytes pickle, an
+    environment variable *name* pickles, and nothing else on this dataclass is
+    allowed to be the thing that only fails at spawn time.
+    """
     assert pickle.loads(pickle.dumps(policy)) == policy
 
 
@@ -280,6 +297,10 @@ def test_overlapping_findings_are_rejected():
         MaskPolicy(mode=MaskMode.FIXED, literal="[REDACTED]"),
         MaskPolicy(mode=MaskMode.FILL),
         MaskPolicy(mode=MaskMode.CALLABLE, func=f"{__name__}:upper_label"),
+        MaskPolicy(mode=MaskMode.PARTIAL),
+        MaskPolicy(mode=MaskMode.HASH, salt=b"a salt"),
+        MaskPolicy(mode=MaskMode.ENCRYPT, key=b"a key"),
+        MaskPolicy(mode=MaskMode.SURROGATE, key=b"a key"),
     ],
 )
 def test_no_mode_ever_leaves_the_secret_in_the_output(policy):

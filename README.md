@@ -87,16 +87,21 @@ print(budget.describe())
 `Finding.mask` always stays the semantic SDE token (`SSN`) so the audit trail
 keeps its meaning; the policy decides only how that token is *rendered*.
 
-| mode | config | `SSN 123-45-6789` becomes |
-|---|---|---|
-| `placeholder` (default) | `MaskPolicy()` | `SSN <SSN>` |
-| `fixed` | `MaskPolicy(mode=MaskMode.FIXED, literal="****")` | `SSN ****` |
-| `fill` | `MaskPolicy(mode=MaskMode.FILL, fill_char="*")` | `SSN ***********` |
-| `callable` | `MaskPolicy(mode=MaskMode.CALLABLE, func="mypkg.masks:render")` | whatever you return |
+| mode | config | `SSN 123-45-6789` becomes | reversible | where the secret lives |
+|---|---|---|---|---|
+| `placeholder` (default) | `MaskPolicy()` | `SSN <SSN>` | no | nowhere |
+| `fixed` | `MaskPolicy(mode=MaskMode.FIXED, literal="****")` | `SSN ****` | no | nowhere |
+| `fill` | `MaskPolicy(mode=MaskMode.FILL, fill_char="*")` | `SSN ***********` | no | the span width |
+| `partial` | `MaskPolicy(mode=MaskMode.PARTIAL, keep_last=4)` | `SSN ***-**-6789` | no | **in the output, on purpose** |
+| `hash` | `MaskPolicy(mode=MaskMode.HASH, salt_env="AMEX_PII_SALT")` | `SSN sha256:9f2a…c41b` | no | the salt |
+| `encrypt` | `MaskPolicy(mode=MaskMode.ENCRYPT, key_env="AMEX_PII_KEY")` | `SSN enc:kR9dMvQx7TnAa2Lp` | **yes** | the key |
+| `surrogate` | `MaskPolicy(mode=MaskMode.SURROGATE, key_env="AMEX_PII_KEY")` | `SSN 666-14-2837` | no | the key + the pool |
+| `callable` | `MaskPolicy(mode=MaskMode.CALLABLE, func="mypkg.masks:render")` | whatever you return | up to you | up to you |
 
 `per_sde={"SDE_11": MaskPolicy(mode=MaskMode.FILL)}` mixes styles in one
 document. `mask_template="[{mask}]"` remains a shorthand for a placeholder
-policy.
+policy. **`docs/redaction-types.md` is the long version** — what each mode
+gives up, how to choose, and the wrinkles below in full.
 
 **A style can also be chosen per call**, without building a config:
 
@@ -126,11 +131,41 @@ a string, so a mode added to `MaskPolicy` later needs no change at the door.
 > recognisably an SSN and a 16-character fill a card number — the shape of the
 > secret survives even though its value does not. `fill_max` caps the width.
 
+> `partial` keeps part of the secret **by design**, so it refuses rather than
+> renders when the window covers the whole value: `keep_last=4` is the PCI
+> convention for a card and is the entirety of a four-digit security code.
+> Measured over the twelve corpora, a bare `keep_last=4` refuses 60 of 2340
+> findings (SDE_36, SDE_35, SDE_01, SDE_11, SDE_03, SDE_09 — all 3–5
+> characters). It is a per-element policy, not a whole-document one; give the
+> short elements a `per_sde` entry.
+
+> `hash` and `encrypt` need a secret, and it is required rather than generated:
+> a fresh salt would make the same document render differently on every run.
+> Prefer `salt_env` / `key_env`, which hold a variable **name** resolved inside
+> each process — raw `salt=` / `key=` bytes are pickled into every spawned pool
+> worker. Setting both forms is refused. Neither ever appears in `repr`.
+
+> `encrypt` is reversible on purpose: the secret has not gone away, it has
+> moved into the key. `crypto.decrypt(key, token)` recovers it. The token also
+> reveals the plaintext's byte length exactly, since nothing pads it — a
+> non-issue for an SSN and a real leak for a name.
+
+> `surrogate` values are **deliberately invalid**: SSNs fail `ssn_valid`, cards
+> fail `luhn`, emails use `example.com`. That is what stops output being
+> mistaken for a real identity — and it is also why the shape arms re-detect
+> some of them if the same file is redacted twice. Six SDEs (`SDE_04`,
+> `SDE_09`, `SDE_12`, `SDE_13`, `SDE_25`, `SDE_36`) have no pool on purpose and
+> fall back to the placeholder: a plausible fake password is something a reader
+> might try, and a CVV has no checksum, so no fake one can be invalid.
+
 > `func` is an import string (`"module:qualname"`), not a live callable:
 > `RedactorConfig` is pickled into process-pool workers, and a lambda or
 > closure would fail at spawn time rather than at configuration time. The
 > return value is rejected if it is not a string or if it echoes the matched
 > text back into the output.
+
+> `encrypt` is the only mode with a dependency: `pip install
+> 'amex-pii-redactor[crypto]'`. The other three need nothing.
 
 ### ML detection is always on
 
@@ -334,6 +369,8 @@ at least one gold entity somewhere, so coverage cannot silently rot.
 ## Documentation
 
 - `docs/architecture.md` — pipeline, modules, offset-mapping design
+- `docs/redaction-types.md` — the eight mask modes: what each gives up, which
+  are reversible, where the secret lives, and the re-detection wrinkle
 - `docs/sde_catalog.md` — all 85 SDEs with masks and risk metadata
 - `docs/recognizers.md` — patterns, validators, context words per SDE
 - `docs/performance.md` — latency numbers, threading/pool tuning guide

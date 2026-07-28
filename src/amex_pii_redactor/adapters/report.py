@@ -12,21 +12,36 @@ correlating the same value across columns, proving two runs agree — without
 carrying the secret. The salt is fresh per report and is *not* recorded,
 because an SSN has only 10^9 possible values and a published salt makes the
 digest a formality.
+
+The digest itself is :func:`crypto.digest`, shared with ``MaskMode.HASH``
+rather than reimplemented. Two hashing schemes in one package is the failure
+where a report digest and a mask digest of the same SSN disagree and an auditor
+cannot join them. What differs between the two callers is the *salt policy*,
+not the algorithm: a report's salt is fresh per run and thrown away, because
+nobody needs to reproduce it, while a mask's salt is required and stable,
+because a redacted document that renders differently on every run is not a
+redacted document.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import secrets
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
+from ..crypto import DIGEST_PREFIX, digest
 from ..result import DetectionSource, Finding
 from .options import ReportOptions
 
-#: Digest prefix, so a consumer can tell a hash from a value at a glance.
-DIGEST_PREFIX = "sha256:"
+__all__ = [
+    "DIGEST_PREFIX",
+    "FindingsReport",
+    "ReportBuilder",
+    "ReportFinding",
+    "UnitRecord",
+    "merge_counts",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,9 +222,7 @@ class ReportBuilder:
         if self._options.include_plaintext_values:
             value = f.matched_text
         else:
-            value = DIGEST_PREFIX + hashlib.sha256(
-                self._salt + f.matched_text.encode("utf-8")
-            ).hexdigest()
+            value = digest(self._salt, f.matched_text)
         return ReportFinding(
             sde_id=f.sde_id,
             mask=f.mask,

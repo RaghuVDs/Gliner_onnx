@@ -23,6 +23,10 @@ EXTRAS: dict[str, str] = {
     "avro": "pip install 'amex-pii-redactor[avro]'",
     "dataframe": "pip install 'amex-pii-redactor[dataframe]'",
     "charset": "pip install 'amex-pii-redactor[charset]'",
+    # Not a format. The `encrypt` mask mode is the only thing that needs it,
+    # but the table is the single place an error message may name an extra
+    # from, so it lives here rather than growing a second one.
+    "crypto": "pip install 'amex-pii-redactor[crypto]'",
     "formats": "pip install 'amex-pii-redactor[formats]'",
 }
 

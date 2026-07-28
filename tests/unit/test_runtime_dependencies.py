@@ -23,6 +23,9 @@ PYPROJECT = Path(__file__).resolve().parents[2] / "pyproject.toml"
 RUNTIME_DEPENDENCIES = {"onnxruntime", "tokenizers", "numpy"}
 
 #: Everything an extra can pull in. None of it may be imported at module scope.
+#: `cryptography` is the first entry here that is not a format parser — it backs
+#: `MaskMode.ENCRYPT` — and it is held to exactly the same rule: a redaction
+#: that does not encrypt must not need it installed.
 OPTIONAL_MODULES = {
     "yaml",
     "openpyxl",
@@ -35,6 +38,7 @@ OPTIONAL_MODULES = {
     "defusedxml",
     "bs4",
     "chardet",
+    "cryptography",
 }
 
 #: Build-time-only tooling, used by `scripts/quantize_export.py` to produce a
@@ -329,6 +333,46 @@ def test_a_dataframe_without_pandas_names_the_extra():
         "    spec.build(None, None, RedactOptions())\n"
         "except MissingExtraError as exc:\n"
         "    print('OK' if '[dataframe]' in str(exc) else str(exc))\n"
+    )
+    assert _run_bare(body).strip() == "OK"
+
+
+def test_the_new_mask_modes_still_work_with_only_the_three_core_deps():
+    """Three of the four new modes need no extra at all, and one does.
+
+    The tempting shortcut when adding `cryptography` is a module-scope import
+    in `crypto.py`, which would take `hash`, `surrogate` and `partial` down
+    with `encrypt` on a bare install — and take `import amex_pii_redactor` with
+    them, since `masking` imports `crypto`.
+    """
+    body = (
+        "from amex_pii_redactor import RedactorConfig\n"
+        "from amex_pii_redactor.engine import Redactor\n"
+        "from amex_pii_redactor.masking import MaskMode, MaskPolicy\n"
+        "for policy in (MaskPolicy(mode=MaskMode.PARTIAL),\n"
+        "               MaskPolicy(mode=MaskMode.HASH, salt=b'salt'),\n"
+        "               MaskPolicy(mode=MaskMode.SURROGATE, key=b'key')):\n"
+        "    with Redactor(RedactorConfig.pattern_only(mask=policy)) as r:\n"
+        "        out = r.redact('ssn 123-45-6789').redacted_text\n"
+        "        assert '123-45-6789' not in out, out\n"
+        "print('ok')\n"
+    )
+    assert _run_bare(body).strip() == "ok"
+
+
+def test_the_encrypt_mode_without_cryptography_names_the_pip_command():
+    """The failure an operator without the extra actually sees."""
+    body = (
+        "from amex_pii_redactor.errors import MissingExtraError\n"
+        "from amex_pii_redactor.masking import MaskMode, MaskPolicy\n"
+        "from amex_pii_redactor.result import DetectionSource, Finding\n"
+        "f = Finding(sde_id='SDE_11', mask='SSN', start=0, end=11, score=1.0,\n"
+        "            source=DetectionSource.PATTERN, matched_text='123-45-6789')\n"
+        "try:\n"
+        "    MaskPolicy(mode=MaskMode.ENCRYPT, key=b'k').render(f)\n"
+        "except MissingExtraError as exc:\n"
+        "    print('OK' if \"pip install 'amex-pii-redactor[crypto]'\" in str(exc)"
+        " else str(exc))\n"
     )
     assert _run_bare(body).strip() == "OK"
 
