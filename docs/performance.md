@@ -1130,6 +1130,13 @@ sound, and it was taken at `max_chunk_words≈141`. At that size 16 beats 8 by
 beats 8 by 6.2%, outside it, so 16 wins. End-to-end `Redactor.analyze` on the
 same document agrees: 7.53 s at 8, **7.20 s at 16**, 7.48 s at 23.
 
+**Do not read a rule into those three rows.** 105-word windows knee at 16 while
+141-word windows knee at 8, so "smaller window, lower knee" is not what is
+happening — 141 simply lands where 16's advantage over 8 falls inside the pick
+margin. The defensible claim is the weaker one: *the knee moves with the window,
+by enough to change the answer, and not predictably enough to derive.* That is
+precisely why the probe measures it per config instead of scaling a constant.
+
 **Consequence for the probe.** Because the knee moves with the window, the probe
 sizes its synthetic window from the *config* — `max_chunk_tokens`, the encoder's
 512-token limit, the label prompt, and `max_chunk_words` when set — reproducing
