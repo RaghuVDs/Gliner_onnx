@@ -160,20 +160,26 @@ class RedactorConfig:
     saturation: int | str | None = None
     """Concurrent-inference ceiling — the memory-bus knee, not a core count.
 
-    ``None`` (default) uses `cores.DEFAULT_SATURATION`, the knee measured on the
-    reference box. An ``int`` pins it explicitly.
+    ``None`` (default) uses `cores.DEFAULT_SATURATION`, a conservative 8. An
+    ``int`` pins it explicitly.
 
     ``"auto"`` uses the value :func:`amex_pii_redactor.cores.calibrate_saturation`
-    measured **on this machine for this model**, falling back to the default
-    when this machine has not been calibrated. It reads a cache; it never runs
-    the ramp, so no process pays a multi-second measurement it did not ask for.
-    Calibrate once with ``python -m amex_pii_redactor.calibration``.
+    measured **on this machine, for this model, at this window size**, falling
+    back to the default when this machine has not been calibrated. It reads a
+    cache; it never runs the ramp, so no process pays a multi-second measurement
+    it did not ask for. Calibrate once with
+    ``python -m amex_pii_redactor.calibration``.
 
-    Worth setting to ``"auto"`` on hardware unlike a 24-core workstation: the
-    knee is a property of memory bandwidth, so a dual-socket server with eight
-    populated channels plausibly knees far above 8 and a single-channel VM
-    below it. It is a pure performance knob — window scoring is per window and
-    the merge is by window order, both pinned by
+    Worth setting on any machine, including the one the default came from. The
+    knee is a property of memory bandwidth *and* of how much compute one window
+    does against it, so a dual-socket server with eight populated channels
+    plausibly knees far above 8, a single-channel VM below it — and the 24-core
+    reference box itself measures 16 under the shipping chunk configuration,
+    because 8 was taken at roughly half the current window size. See
+    `docs/performance.md`.
+
+    It is a pure performance knob — window scoring is per window and the merge
+    is by window order, both pinned by
     `tests/integration/test_saturation_determinism.py`.
     """
     result_cache: int = 0
