@@ -92,6 +92,14 @@ class RedactorConfig:
     to the gates. Until then this knob exists, is measured, and is off.
     """
     chunk_overlap_words: int = 24
+    chunk_snap: str | None = None
+    """Pull window cuts back onto a sentence (``"sentence"``) or a line/paragraph
+    break (``"paragraph"``) when one lies within ``chunk_snap_words``.
+
+    ``None`` cuts wherever the token and word budgets land, which is what ships.
+    """
+    chunk_snap_words: int = 32
+    """How far back a cut may be pulled to reach a boundary. ``0`` disables."""
     rescore_floor: float = 1.0
     """Fraction of a label's threshold below which a span is not reconsidered.
 
@@ -269,6 +277,15 @@ class RedactorConfig:
                 f"max_chunk_words must be at least twice chunk_overlap_words "
                 f"({self.chunk_overlap_words * 2}), got {self.max_chunk_words}; "
                 f"below that the window barely advances and chunking never ends"
+            )
+        if self.chunk_snap not in (None, "sentence", "paragraph"):
+            raise ConfigError(
+                f"chunk_snap must be None, 'sentence' or 'paragraph', "
+                f"got {self.chunk_snap!r}"
+            )
+        if self.chunk_snap_words < 0:
+            raise ConfigError(
+                f"chunk_snap_words must be >= 0, got {self.chunk_snap_words}"
             )
         if self.chunk_overlap_words < 12:
             raise ConfigError(

@@ -615,6 +615,7 @@ def workload_fingerprint(config: RedactorConfig) -> dict[str, str]:
     return {
         "max_chunk_tokens": str(config.max_chunk_tokens),
         "max_chunk_words": str(config.max_chunk_words),
+        "chunk_snap": f"{config.chunk_snap}:{config.chunk_snap_words}",
         "labels": "|".join(labels),
     }
 

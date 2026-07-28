@@ -44,6 +44,8 @@ ALTERNATIVES: dict[str, object] = {
     "max_chunk_tokens": 400,
     "max_chunk_words": 220,
     "chunk_overlap_words": 32,
+    "chunk_snap": "sentence",
+    "chunk_snap_words": 16,
     "deobfuscate": False,
     "dictation": False,
     "model_cache_dir": "/tmp/model-cache",
