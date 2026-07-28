@@ -127,7 +127,7 @@ from ..errors import (
     EmptyInputError,
     UnsupportedInputError,
 )
-from ..masking import MaskMode, MaskPolicy
+from ..masking import MODE_FIELDS, MaskMode, MaskPolicy
 from . import registry
 from .dataframe import describe_frame, is_frame, is_pandas_frame
 from .options import DEFAULT_OPTIONS, RedactOptions
@@ -190,11 +190,17 @@ _UNSET: Any = object()
 #: to do with them. Adding a mode without adding a line here costs the check,
 #: not the feature. Rule 1 (the keyword must be a real ``MaskPolicy`` field)
 #: is derived and applies to every mode, known or not.
+#:
+#: Sourced from :data:`masking.MODE_FIELDS` rather than restated here. The
+#: declaration belongs beside the ``render`` branch that reads the fields, and a
+#: second hand-maintained copy is how the two drift: two of the rows are
+#: counter-intuitive from this side of the boundary — ``partial`` reads
+#: ``fill_char`` but *not* ``fill_max`` (its output is always the value's own
+#: width, so there is nothing to bound), and ``surrogate`` reads ``template``
+#: (the fallback for an SDE with no pool). Both are pinned by tests in
+#: ``masking``'s suite.
 MODE_PARAMETERS: Mapping[str, frozenset[str]] = {
-    MaskMode.PLACEHOLDER.value: frozenset({"template"}),
-    MaskMode.FIXED.value: frozenset({"literal"}),
-    MaskMode.FILL.value: frozenset({"fill_char", "fill_max"}),
-    MaskMode.CALLABLE.value: frozenset({"func"}),
+    mode.value: fields for mode, fields in MODE_FIELDS.items()
 }
 
 #: Read by every mode, because ``render`` consults it before it looks at the
