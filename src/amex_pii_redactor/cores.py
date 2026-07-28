@@ -21,17 +21,23 @@ which decreases monotonically. **One thread per window, many windows at once.**
     per-window  160   174   203   306   635  1013 ms
     throughput  6.3  11.5  19.7  26.2  25.2  23.7 win/s
 
-Past ~8 concurrent inferences the shared memory bus and L3 are saturated: each
-window slows in proportion, so total throughput flattens and then falls. 24-way
-concurrency is strictly worse than 8-way — it burns 16 extra cores to go slower.
-Concurrency is therefore capped at a **saturation point**, not at `cores`.
+Past ~8 concurrent inferences the shared memory bus and L3 are saturated *at
+that window size*: each window slows in proportion, so total throughput flattens
+and then falls. Concurrency is therefore capped at a **saturation point**, not
+at `cores`.
 
-That cap is a property of the machine's memory bus and the model's size, not of
-this box, so :func:`calibrate_saturation` measures it where the library will
-actually run — a wider server may knee far higher and a single-channel VM
-lower. It is never run implicitly: `DEFAULT_SATURATION` is what an
-uncalibrated machine gets, and `RedactorConfig(saturation="auto")` is what
-picks a measured value up. See :mod:`amex_pii_redactor.calibration` for the
+That cap depends on three things, none of which is a core count: the machine's
+memory bus, the model's size, and **how much compute one window does against
+them**. The third is easy to miss and this project did miss it — the table above
+was taken at ~141-word windows, and under the shipping chunk configuration
+(where the 464-token budget binds and windows run ~290 words) *this same box
+knees at 16*. See `docs/performance.md`.
+
+So :func:`calibrate_saturation` measures it where the library will actually run,
+for the window size it will actually cut — a wider server may knee far higher, a
+single-channel VM lower. It is never run implicitly: `DEFAULT_SATURATION` is
+what an uncalibrated machine gets, and `RedactorConfig(saturation="auto")` is
+what picks a measured value up. See :mod:`amex_pii_redactor.calibration` for the
 ramp, the cache key and why auto-calibration on first use was rejected.
 
 The cap is global to the process tree, not per process: three pool workers each
