@@ -1,1 +1,25 @@
-My ssn is xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 792338888.
+AGENT: Thank you for calling Premier Financial Support, my name is Sarah. How can I help you today?
+[00:00:05] CALLER: Oh, hi Sarah. Yeah, um, I'm having a real nightmare trying to log into my online portal. It says my account is locked out after three failed attempts, but I'm positive I was typing the right password.
+[00:00:18] AGENT: I'm so sorry to hear that! Don't worry at all, I can definitely help you get that unlocked and sorted out. [keyboard typing sound] May I please have your full legal name to pull up the record?
+[00:00:27] CALLER: Sure, it's Eleanor Vance. That's E-L-E-A-N-O-R... Vance, V-A-N-C-E.
+[00:00:35] AGENT: Great, thank you Eleanor. And what's the email address associated with your account?
+[00:00:40] CALLER: It's eleanor dot vance at example dot com. Let me spell that... e-l-e-a-n-o-r dot v-a-n-c-e at example dot c-o-m.
+[00:00:51] AGENT: Perfect. For security and account verification, I'll need to confirm a few primary identity details. Could you please state your date of birth and full Social Security Number?
+[00:01:02] CALLER: Um, okay. My birth date is March 12th, 1984. Uh, 1984-03-12. And my Social Security is... hang on, let me grab my wallet... okay, it's 000-12-3401. So, triple zero, twelve, thirty-four, zero one.
+[00:01:21] AGENT: [keyboard typing] Thank you so much. And what is the primary residential street address we have on file for you?
+[00:01:27] CALLER: It's 742 Evergreen Terrace... Springfield, Oregon. The zip code is 97477.
+[00:01:36] AGENT: Excellent. I see your primary credit card on file here as well, the American Express ending in 1001. Can you confirm the full card number, expiration, and the 3-digit security code on the back?
+[00:01:48] CALLER: Yeah, sure. The card number is 3782... 822411... 91001. Expiration is August 2028, so 08 slash 28. And the security code is 341.
+[00:02:04] AGENT: [pause 3s] Okay, that matches. Now I have two security challenge questions showing on my system. First one: What was the name of your very first pet?
+[00:02:14] CALLER: Oh, haha, that was Barnaby! B-A-R-N-A-B-Y. He was a floppy-eared beagle.
+[00:02:20] AGENT: Aw, cute name! And second question: What is your mother's maiden name?
+[00:02:25] CALLER: Her maiden name was Highsmith. H-I-G-H-S-M-I-T-H.
+[00:02:30] AGENT: Perfect! Verification complete. I'm going to send a temporary one-time authentication passcode to your mobile phone. Is your cell still ending in 2831?
+[00:02:40] CALLER: Yes, 555-019-2831.
+[00:02:44] AGENT: Great. Sending it now... [beep sound] ...Let me know when you receive that.
+[00:02:49] CALLER: Yep, just came through. The temporary passcode is... let me see... it's "Tr0p1cal#2026!". Capital T, r, zero, p, one, c, a, l, pound sign, 2026, exclamation mark.
+[00:03:04] AGENT: Awesome. I've reset the lockout lock. Also logging your primary bank deposit details just to make sure your direct ACH transfers stay active. Is your linked bank account still ending in 6788?
+[00:03:16] CALLER: Yes, the direct bank account number is 987201938210, and the international IBAN number on my checkbook is US33CHEM00000012345678.
+[00:03:29] AGENT: Wonderful. Everything is updated and unlocked, Eleanor. Your driver's license DL-83920194-OR and US Passport A12345678 are also marked verified on file. Is there anything else I can do for you today?
+[00:03:42] CALLER: No, that's everything! Thanks so much for your help, Sarah. Have a great day!
+[00:03:46] AGENT: You too! Thanks for calling Premier Financial. Bye-bye!
