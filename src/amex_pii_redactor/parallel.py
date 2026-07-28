@@ -21,6 +21,34 @@ if TYPE_CHECKING:
     from .engine import Redactor
 
 # Below either bound, sequential single-doc processing beats pool spawn cost.
+#
+# **These two are heuristics and stay heuristics.** Unlike the saturation point
+# they are not derived, and `docs/performance.md` records why deriving them was
+# rejected rather than left unsaid.
+#
+# The cost they guard is `spawn + import + model load` per worker, and the
+# dominant term is the model load, which spans a **~10-30x range on one
+# machine** depending only on where the weights sit. Measured here: two workers
+# cost **1.06 s** of fixed spawn+load against a warm page cache (50.43 s for a
+# 20-document batch, 49.37 s for the same batch on the already-warm pool);
+# `docs/performance.md` records 10-30 s for the same 197 MB through drvfs/9p
+# cold. A threshold derived warm is an order of magnitude too low the moment
+# the weights move to a network mount, and one derived cold starves every
+# legitimately parallel batch on a normal disk. No single number is right for
+# both, and the real lever for the bad case is `model_cache_dir`, not a bigger
+# threshold.
+#
+# Getting them wrong is also cheap and self-limiting in a way saturation is
+# not. Too low costs one pool spawn that a sequential run would have beaten —
+# a bounded, one-off constant. Too high costs the parallel speedup on batches
+# just under the line. Saturation, by contrast, is paid on every window of
+# every document forever, which is why that one is measured and these are not.
+#
+# What they are, concretely: 200 000 characters is roughly the point where the
+# work exceeds a warm spawn+load on the reference box, and four texts per
+# worker is the point where `chunksize` division stops handing some workers
+# nothing. Override by passing `workers=1` to `redact_batch` to force the
+# sequential path.
 MIN_TEXTS_PER_WORKER = 4
 MIN_TOTAL_CHARS = 200_000
 
@@ -34,9 +62,21 @@ def _init_worker(config: RedactorConfig) -> None:
     # Each worker gets its share of the machine, including a divided
     # saturation allowance: the memory ceiling is per machine, so N
     # workers each at full concurrency would oversubscribe the bus.
+    #
+    # `saturation=per.saturation` is load-bearing and was missing. Without it
+    # the child re-resolved a `saturation=None` config back to
+    # DEFAULT_SATURATION and ran the *full* 8 windows, so `for_pool_worker`'s
+    # division existed only in the parent's arithmetic: on 24 cores the tree
+    # ran 16 inferences against a claimed 8, and on 128 cores 64 against 8.
+    # `CoreBudget.tree_concurrency` reported the intended number either way,
+    # which is why the unit tests could not see it — they asserted the property
+    # rather than what this function builds. `tests/integration/test_parallel.py`
+    # now pins the child's budget itself.
     per = config.core_budget().for_pool_worker()
     os.environ.update(per.env())
-    worker_cfg = dataclasses.replace(config, cores=per.total)
+    worker_cfg = dataclasses.replace(
+        config, cores=per.total, saturation=per.saturation
+    )
     _WORKER = Redactor(worker_cfg)
 
 
