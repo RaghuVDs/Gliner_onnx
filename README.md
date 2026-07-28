@@ -82,10 +82,13 @@ print(budget.describe())
 # cores=8/23 (detected 24) ml_threads=1 ml_concurrency=8 pool_workers=1 saturation=8
 ```
 
-The default knee is **8**, measured on a 24-core workstation. It is a property
-of memory bandwidth rather than of core count, so it is wrong on hardware unlike
-that one — a dual-socket server with eight populated channels knees higher, a
-single-channel VM lower. Measure it where the library will run:
+The default knee is **8**, measured on a 24-core workstation at a smaller window
+size than the library now uses by default. It is a property of memory bandwidth
+and of how much compute one window does against it — not of core count — so it
+is wrong on hardware unlike that one, and, as it turns out, wrong on that one
+too: the same box measures **16** under the shipping chunk configuration. The
+default stays at the conservative 8 rather than at another machine's number.
+Measure it where the library will run:
 
 ```
 python -m amex_pii_redactor.calibration    # once per machine, ~30 s
