@@ -16,7 +16,7 @@ Every rung here uses packed multi-window documents and then **asserts the peak
 number of inferences that were actually in flight**, so a rung that quietly
 degraded to serial fails instead of passing.
 
-The exhaustive version — all 1 449 labeled documents plus the adversarial
+The exhaustive version — all 1 439 labeled documents plus the adversarial
 strings, single-document and process-pool paths, four concurrency levels — is
 recorded in `docs/performance.md`. What is pinned here is the bounded subset
 that can live inside `verify.py`.
@@ -33,7 +33,11 @@ from amex_pii_redactor.engine import Redactor
 pytestmark = [pytest.mark.model, pytest.mark.slow]
 
 #: 1 is the reference. 2 is the smallest real concurrency. 8 is the shipped
-#: default and the widest the reference box will run.
+#: default. 16 — this box's calibrated knee — is covered by the exhaustive run
+#: in `docs/performance.md` rather than here, because a rung only reaches its
+#: nominal concurrency on a document with at least that many windows, and
+#: sizing the fixture for 16 would cost more suite time than the extra rung
+#: buys once 2 and 8 have both agreed with 1.
 LEVELS = (2, 8)
 
 #: Below this the packed corpus is not actually multi-window and every
