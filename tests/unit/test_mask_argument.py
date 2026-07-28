@@ -24,9 +24,53 @@ import pytest
 from amex_pii_redactor.adapters import route
 from amex_pii_redactor.adapters.route import build_mask_policy, mask_parameters
 from amex_pii_redactor.errors import ConfigError
-from amex_pii_redactor.masking import DEFAULT_MASK_POLICY, MaskMode, MaskPolicy
+from amex_pii_redactor.masking import (
+    DEFAULT_MASK_POLICY,
+    MODE_REQUIRES,
+    MaskMode,
+    MaskPolicy,
+)
 
 # ------------------------------------------------------------- what resolves
+
+
+#: A usable value per *required field name*, not per mode.
+#:
+#: The first version of this keyed on the mode and hardcoded the single mode
+#: that needed anything (`CALLABLE`/`func`). That was correct for the four
+#: modes then in the enum and broke the day `HASH` landed, because a salted
+#: hash cannot be built without a salt — a merge where neither author could see
+#: the other's tree. Keying on the field name moves the coupling from modes,
+#: of which there are eight and counting, to secret kinds, of which there are
+#: three and which change far more rarely.
+_A_VALUE_FOR = {
+    "func": "os.path:basename",
+    "salt": b"a-test-salt",
+    "key": b"0" * 32,
+}
+
+
+def minimal_params(mode: MaskMode) -> dict[str, object]:
+    """The least a caller must pass to construct ``mode`` at all."""
+    required = MODE_REQUIRES[mode]
+    missing = required - _A_VALUE_FOR.keys()
+    assert not missing, (
+        f"{mode.value} requires {sorted(missing)}, which this test has no "
+        f"sample value for. Add one to _A_VALUE_FOR."
+    )
+    return {name: _A_VALUE_FOR[name] for name in required}
+
+
+def test_every_mode_declares_what_it_requires():
+    """The exhaustiveness guard that makes the two tests below stay honest.
+
+    Without it a new mode simply gets `frozenset()` by omission from a `.get`,
+    and a mode that silently required a secret would fail the tests below with
+    a confusing error rather than this explicit one.
+    """
+    assert set(MODE_REQUIRES) == set(MaskMode), (
+        f"MODE_REQUIRES is missing {sorted(m.value for m in set(MaskMode) - set(MODE_REQUIRES))}"
+    )
 
 
 @pytest.mark.parametrize("mode", list(MaskMode))
@@ -34,18 +78,17 @@ def test_every_mode_the_enum_has_resolves_from_its_own_name(mode):
     """Parametrized over the enum, not over a list of names.
 
     A mode added to `masking.py` joins this test with no edit here, which is
-    the same property `redact_any` itself has to have.
+    the same property `redact_any` itself has to have. That property is only
+    real if the parameters come from a declaration too — see `minimal_params`.
     """
-    params = {"func": "os.path:basename"} if mode is MaskMode.CALLABLE else {}
-    policy = build_mask_policy(mode.value, params)
+    policy = build_mask_policy(mode.value, minimal_params(mode))
     assert policy is not None
     assert policy.mode is mode
 
 
 @pytest.mark.parametrize("mode", list(MaskMode))
 def test_a_mode_member_is_accepted_as_well_as_its_name(mode):
-    params = {"func": "os.path:basename"} if mode is MaskMode.CALLABLE else {}
-    assert build_mask_policy(mode, params).mode is mode
+    assert build_mask_policy(mode, minimal_params(mode)).mode is mode
 
 
 def test_a_colon_makes_it_a_callable_rather_than_a_mode_name():
@@ -129,9 +172,7 @@ def test_each_declared_mode_refuses_the_parameters_it_does_not_read(mode, ignore
 def test_per_sde_is_read_by_every_mode_and_never_refused():
     """`render` consults `per_sde` before it looks at the mode at all."""
     for mode in MaskMode:
-        params = {"per_sde": {"SDE_11": "fill"}}
-        if mode is MaskMode.CALLABLE:
-            params["func"] = "os.path:basename"
+        params = {"per_sde": {"SDE_11": "fill"}, **minimal_params(mode)}
         policy = build_mask_policy(mode, params)
         assert policy.per_sde["SDE_11"].mode is MaskMode.FILL
 
@@ -236,7 +277,13 @@ class FutureMode(str, enum.Enum):
     FIXED = "fixed"
     FILL = "fill"
     CALLABLE = "callable"
-    PARTIAL = "partial"
+    #: Deliberately fictional. This slot held `PARTIAL = "partial"` until
+    #: `partial` shipped for real, at which point "a mode this module has never
+    #: heard of" quietly became a mode it had — and the open-world test below
+    #: started asserting the opposite of what it was written to assert.
+    #: `test_the_future_mode_is_genuinely_unknown` is the guard against a
+    #: repeat.
+    TRANSMUTE = "transmute"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -249,12 +296,23 @@ class FuturePolicy:
     per_sde: dict = dataclasses.field(default_factory=dict)
 
 
+def test_the_future_mode_is_genuinely_unknown():
+    """The premise every `FutureMode` test rests on, asserted rather than assumed.
+
+    `FutureMode.TRANSMUTE` stands for a mode a later `masking.py` might add. If
+    someone ships a real mode by that name, these tests keep passing while
+    silently testing the closed world instead of the open one — which is what
+    happened to `"partial"`.
+    """
+    assert "transmute" not in {m.value for m in MaskMode}
+
+
 def test_a_mode_this_module_has_never_heard_of_still_resolves(monkeypatch):
     """`MaskMode(value)` is the whole lookup, so this needs no code change."""
     monkeypatch.setattr(route, "MaskMode", FutureMode)
     monkeypatch.setattr(route, "MaskPolicy", FuturePolicy)
-    policy = build_mask_policy("partial")
-    assert policy.mode is FutureMode.PARTIAL
+    policy = build_mask_policy("transmute")
+    assert policy.mode is FutureMode.TRANSMUTE
 
 
 def test_a_mode_this_module_has_never_heard_of_takes_its_own_parameters(monkeypatch):
@@ -262,8 +320,8 @@ def test_a_mode_this_module_has_never_heard_of_takes_its_own_parameters(monkeypa
     do not exist in this tree yet."""
     monkeypatch.setattr(route, "MaskMode", FutureMode)
     monkeypatch.setattr(route, "MaskPolicy", FuturePolicy)
-    policy = build_mask_policy("partial", {"keep_last": 2})
-    assert (policy.mode, policy.keep_last) == (FutureMode.PARTIAL, 2)
+    policy = build_mask_policy("transmute", {"keep_last": 2})
+    assert (policy.mode, policy.keep_last) == (FutureMode.TRANSMUTE, 2)
 
 
 def test_the_typo_guard_still_applies_to_a_mode_nobody_declared(monkeypatch):
@@ -273,7 +331,7 @@ def test_the_typo_guard_still_applies_to_a_mode_nobody_declared(monkeypatch):
     monkeypatch.setattr(route, "MaskMode", FutureMode)
     monkeypatch.setattr(route, "MaskPolicy", FuturePolicy)
     with pytest.raises(ConfigError, match="keeplast="):
-        build_mask_policy("partial", {"keeplast": 2})
+        build_mask_policy("transmute", {"keeplast": 2})
 
 
 def test_an_undeclared_mode_is_not_refused_for_a_parameter_it_may_read(monkeypatch):
@@ -283,8 +341,11 @@ def test_an_undeclared_mode_is_not_refused_for_a_parameter_it_may_read(monkeypat
     what it does with it."""
     monkeypatch.setattr(route, "MaskMode", FutureMode)
     monkeypatch.setattr(route, "MaskPolicy", FuturePolicy)
-    assert "partial" not in route.MODE_PARAMETERS
-    assert build_mask_policy("partial", {"template": "[{mask}]"}).template == "[{mask}]"
+    assert "transmute" not in route.MODE_PARAMETERS
+    assert (
+        build_mask_policy("transmute", {"template": "[{mask}]"}).template
+        == "[{mask}]"
+    )
 
 
 # -------------------------------------------------------------- the defaults

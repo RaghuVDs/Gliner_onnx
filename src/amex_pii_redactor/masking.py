@@ -87,11 +87,42 @@ class MaskMode(str, enum.Enum):
     """A user function resolved from ``"module:qualname"``."""
 
 
+#: What a mode cannot be *constructed* without, as opposed to
+#: :data:`MODE_FIELDS`, which is what it *reads*. Every mode appears, most with
+#: nothing, and a guard test asserts the exhaustiveness — so a new mode is a
+#: deliberate entry here rather than a silent omission.
+#:
+#: The distinction is not cosmetic. ``PLACEHOLDER`` reads ``template`` and has
+#: a usable default; ``HASH`` reads ``salt`` and has none, because a default
+#: salt is a published salt and an unsalted SHA-256 of an SSN is reversible by
+#: brute force in seconds — the space is only 10^9.
+#:
+#: Each entry names the field a caller supplies directly. Where an ``_env``
+#: twin exists, either satisfies the requirement; ``__post_init__`` enforces
+#: that through :func:`crypto.resolve_secret`, which is also where the
+#: "set both" case is refused rather than resolved by precedence.
+#:
+#: This exists because a test parametrized over ``MaskMode`` has to know what
+#: each mode needs in order to build one, and hardcoding that list is how it
+#: goes stale: the version that hardcoded ``CALLABLE`` — correct when four
+#: modes existed and all but one needed nothing — broke the day ``HASH``
+#: landed, in a merge where neither author could see the other's tree.
+MODE_REQUIRES: dict[MaskMode, frozenset[str]] = {
+    MaskMode.PLACEHOLDER: frozenset(),
+    MaskMode.FIXED: frozenset(),
+    MaskMode.FILL: frozenset(),
+    MaskMode.PARTIAL: frozenset(),
+    MaskMode.HASH: frozenset({"salt"}),
+    MaskMode.ENCRYPT: frozenset({"key"}),
+    MaskMode.SURROGATE: frozenset({"key"}),
+    MaskMode.CALLABLE: frozenset({"func"}),
+}
+
 #: Modes whose secret material is a hashing salt.
-_SALTED = frozenset({MaskMode.HASH})
+_SALTED = frozenset(m for m, req in MODE_REQUIRES.items() if "salt" in req)
 
 #: Modes whose secret material is a key.
-_KEYED = frozenset({MaskMode.ENCRYPT, MaskMode.SURROGATE})
+_KEYED = frozenset(m for m, req in MODE_REQUIRES.items() if "key" in req)
 
 #: The two modes whose output is an *encoding*, and the alphabet each body must
 #: be drawn from. See ``MaskPolicy._refuse_echo`` for why these are guarded
