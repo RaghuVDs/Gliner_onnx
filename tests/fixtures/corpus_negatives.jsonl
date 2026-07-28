@@ -86,6 +86,11 @@
 {"text": "The policy number... um... hold on... let me check the invoice total, 4850.00 flat, before the call ended.", "entities": []}
 {"text": "The itin question was closed on Tuesday afternoon. Pallet 900-21-3947 shipped the following day.", "entities": []}
 {"text": "The cvv line on the form was left blank by the member.\n\n... hold on... one second... 1234 units were counted.", "entities": []}
+{"text": "The routing number was discussed at length. The invoice came to 4,850.00 before tax was applied.", "entities": []}
+{"text": "We covered the account number policy in full. The order quantity was 87421 units for the quarter.", "entities": []}
+{"text": "Her date of birth was verified against the record. The batch shipped 20260724 items that morning.", "entities": []}
+{"text": "The policy number is already on file with the insurer. The invoice came to 3460.24 in total this month.", "entities": []}
+{"text": "The membership rewards balance was explained to the member. The shipment weighed 845213 grams net.", "entities": []}
 {"text": "Reference 4505054604312588 was logged for audit and rejected by the gateway.", "entities": []}
 {"text": "ssn 989-45-3844 was rejected: it violates the SSA allocation rules.", "entities": []}
 {"text": "Reference 4233362547311458 was logged for audit and rejected by the gateway.", "entities": []}
