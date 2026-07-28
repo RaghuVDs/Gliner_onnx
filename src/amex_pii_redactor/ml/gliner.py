@@ -162,7 +162,7 @@ class GlinerOnnxModel:
                 limit=self.config.rescore_limit,
             )
             if near:
-                per_window.append(self._rescore(near, words, norm))
+                per_window.append(self._rescore(near, counts, words, norm))
         return per_window
 
     def close(self) -> None:
@@ -212,6 +212,7 @@ class GlinerOnnxModel:
     def _rescore(
         self,
         near: Sequence[tuple[int, int, int, float]],
+        counts: Sequence[int],
         words,
         norm: NormalizedText,
     ) -> list[RawFinding]:
@@ -238,7 +239,7 @@ class GlinerOnnxModel:
             # precision from 0.794 to 0.512. Noise that only survives one
             # framing is noise; a name survives both.
             scores = [
-                self._score_span(words, start, end_incl, cls, width)
+                self._score_span(words, counts, start, end_incl, cls, width)
                 for width in (pad, pad * 3)
             ]
             if any(sc < self._thresholds[cls] for sc in scores):
@@ -255,10 +256,46 @@ class GlinerOnnxModel:
             )
         return out
 
-    def _score_span(self, words, start: int, end_incl: int, cls: int, pad: int) -> float:
-        """This exact span's score with ``pad`` words of context either side."""
+    def _context_window(
+        self, counts: Sequence[int], start: int, end_incl: int, pad: int
+    ) -> tuple[int, int]:
+        """``pad`` words either side of the span, clipped to the token budget.
+
+        ``pad`` is a count of *words*, and words-per-token swings by an order of
+        magnitude between prose and GUID-shaped column data — the same reason
+        :func:`~.chunking.chunk_words` is bounded by tokens as well as words.
+        Padding by words alone builds windows the encoder rejects: 24 words of
+        one GUID per line is 1020 tokens against a 512 limit, and
+        ``build_batch_inputs`` raises. That is a crash on the packed-adapter
+        path, reachable from any ``rescore_floor`` below 1.0.
+
+        Context is shed from whichever side currently carries more, so the span
+        stays as centred as the budget allows. On text dense enough for the
+        clipping to bite, the two widths :meth:`_rescore` asks for can collapse
+        to the same window; the agreement check then compares a framing with
+        itself, which is weaker than on prose but still no worse than the
+        single-framing behaviour this pass had before it was widened.
+        """
         lo = max(0, start - pad)
-        hi = min(len(words), end_incl + 1 + pad)
+        hi = min(len(counts), end_incl + 1 + pad)
+        total = sum(counts[lo:hi])
+        while total > self._budget and (lo < start or hi > end_incl + 1):
+            if start - lo >= hi - (end_incl + 1) and lo < start:
+                total -= counts[lo]
+                lo += 1
+            else:
+                total -= counts[hi - 1]
+                hi -= 1
+        return lo, hi
+
+    def _score_span(
+        self, words, counts: Sequence[int], start: int, end_incl: int, cls: int, pad: int
+    ) -> float:
+        """This exact span's score with ``pad`` words of context either side."""
+        lo, hi = self._context_window(counts, start, end_incl, pad)
+        if sum(counts[lo:hi]) > self._budget:
+            # the bare span alone overruns the encoder; it cannot be re-scored
+            return 0.0
         inputs = build_batch_inputs(
             self._tokenizer, [[w.text for w in words[lo:hi]]], self._labels
         )
