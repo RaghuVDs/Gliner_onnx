@@ -15,6 +15,12 @@ _DEFAULT_MODEL_DIR = str(Path(__file__).resolve().parents[2] / "gliner-pii-base"
 
 _KNOWN_REGIONS = ("us",)
 
+#: ``saturation="auto"``: use the value calibrated for this machine and model,
+#: if one has been measured. Spelled as a sentinel string rather than a second
+#: boolean field so that "which number is in force" stays one question with one
+#: answer, the way `cores` is.
+AUTO_SATURATION = "auto"
+
 _REMOVED = {
     "workers": "cores",
     "intra_op_threads": "cores",
@@ -151,8 +157,31 @@ class RedactorConfig:
     claim about the document: somebody dictated it.
     """
     model_cache_dir: str | None = None
-    saturation: int | None = None
-    """Concurrent-inference ceiling; ``None`` uses the measured default."""
+    saturation: int | str | None = None
+    """Concurrent-inference ceiling — the memory-bus knee, not a core count.
+
+    ``None`` (default) uses `cores.DEFAULT_SATURATION`, a conservative 8. An
+    ``int`` pins it explicitly.
+
+    ``"auto"`` uses the value :func:`amex_pii_redactor.cores.calibrate_saturation`
+    measured **on this machine, for this model, at this window size**, falling
+    back to the default when this machine has not been calibrated. It reads a
+    cache; it never runs the ramp, so no process pays a multi-second measurement
+    it did not ask for. Calibrate once with
+    ``python -m amex_pii_redactor.calibration``.
+
+    Worth setting on any machine, including the one the default came from. The
+    knee is a property of memory bandwidth *and* of how much compute one window
+    does against it, so a dual-socket server with eight populated channels
+    plausibly knees far above 8, a single-channel VM below it — and the 24-core
+    reference box itself measures 16 under the shipping chunk configuration,
+    because 8 was taken at roughly half the current window size. See
+    `docs/performance.md`.
+
+    It is a pure performance knob — window scoring is per window and the merge
+    is by window order, both pinned by
+    `tests/integration/test_saturation_determinism.py`.
+    """
     result_cache: int = 0
     """Entries retained by the opt-in result cache. ``0`` disables it.
 
@@ -203,7 +232,16 @@ class RedactorConfig:
             )
         if self.cores < 1:
             raise ConfigError(f"cores must be >= 1, got {self.cores}")
-        if self.saturation is not None and self.saturation < 1:
+        if isinstance(self.saturation, str):
+            if self.saturation != AUTO_SATURATION:
+                raise ConfigError(
+                    f"saturation must be an int, None, or {AUTO_SATURATION!r}, "
+                    f"got {self.saturation!r}"
+                )
+        elif isinstance(self.saturation, bool):
+            # `True` is an int to Python and would silently mean "one window".
+            raise ConfigError(f"saturation must be an int, got {self.saturation!r}")
+        elif self.saturation is not None and self.saturation < 1:
             raise ConfigError(f"saturation must be >= 1, got {self.saturation}")
         if self.result_cache < 0:
             raise ConfigError(
@@ -286,12 +324,28 @@ class RedactorConfig:
             return DEFAULT_MASK_POLICY
         return MaskPolicy(template=self.mask_template)
 
+    def resolved_saturation(self) -> int | None:
+        """``saturation`` as a number, resolving ``"auto"`` against the cache.
+
+        ``None`` means "no opinion" and leaves `CoreBudget.resolve` to apply
+        `DEFAULT_SATURATION` — which is also what an ``"auto"`` config gets on a
+        machine nobody has calibrated. The lookup is memoized per process and
+        swallows every filesystem error, so this stays a cheap, total function
+        that `core_budget()` may call freely.
+        """
+        if self.saturation == AUTO_SATURATION:
+            from .calibration import cached_saturation
+
+            return cached_saturation(self)
+        assert not isinstance(self.saturation, str)  # __post_init__ guarantees it
+        return self.saturation
+
     def core_budget(self) -> CoreBudget:
         """Resolve ``cores`` against this machine's real limits."""
         return CoreBudget.resolve(
             self.cores,
             latency_mode=self.latency_mode,
-            saturation=self.saturation,
+            saturation=self.resolved_saturation(),
             ml=self.ml_enabled,
         )
 

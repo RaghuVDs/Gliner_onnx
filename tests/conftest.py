@@ -71,6 +71,57 @@ def differential_texts() -> list[str]:
     """The labeled corpora plus the adversarial strings, as one list."""
     return corpus_documents() + list(ADVERSARIAL)
 
+
+#: Characters per packed blob. The default chunking cuts ~1 500 characters to
+#: a window, so 20 KB is about thirteen windows — comfortably more than the
+#: 8-way concurrency the shipped default runs, which is what a rung needs in
+#: order to actually reach the concurrency it claims.
+_PACK_CHARS = 20_000
+
+
+def packed_documents(target_chars: int = _PACK_CHARS, limit: int | None = None) -> list[str]:
+    """Corpus documents joined until each blob spans many model windows.
+
+    Every labeled document in this repository is short — the longest is 242
+    characters — so each one produces exactly **one** model window, and
+    `GlinerOnnxModel._score` skips the thread pool entirely for a single
+    window. A concurrency experiment run over the raw corpus therefore never
+    reaches the concurrent path: it compares serial against serial and looks
+    exactly like a run that proved something. Packing is what gives those tests
+    a workload where concurrency exists at all.
+    """
+    out: list[str] = []
+    buf: list[str] = []
+    size = 0
+    for doc in corpus_documents():
+        buf.append(doc)
+        size += len(doc) + 1
+        if size >= target_chars:
+            out.append("\n".join(buf))
+            buf, size = [], 0
+            if limit is not None and len(out) == limit:
+                return out
+    if buf:
+        out.append("\n".join(buf))
+    return out
+
+
+@pytest.fixture(scope="session")
+def multiwindow_texts() -> list[str]:
+    """Multi-window blobs plus the adversarial shapes no corpus contains.
+
+    The pair matters: the blobs are the only documents where concurrency is
+    reachable, and the adversarial strings are the empty/whitespace/bare-trigger
+    edges the labeled corpora have none of.
+    """
+    return packed_documents(limit=2) + list(ADVERSARIAL)
+
+
+@pytest.fixture(scope="session")
+def multiwindow_batch() -> list[str]:
+    """Several multi-window blobs, for the batch/process-pool path."""
+    return packed_documents(limit=4)
+
 _HAS_MODEL = (MODEL_DIR / "onnx" / "model_quint8.onnx").is_file() and (
     MODEL_DIR / "tokenizer.json"
 ).is_file()

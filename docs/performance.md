@@ -701,6 +701,11 @@ saturation point in the table further down, and honouring it is what keeps
 24-way concurrency from being *slower* than 8-way. If you have cores to spare,
 spend them on more documents (`redact_batch`), not on one.
 
+Note the flatness above 8 in this table is the *cap*, not the hardware: with
+`saturation=16` this machine runs an 80 KB document in **7.20 s** against 7.53 s
+at 8 (see [Calibrating the saturation point](#calibrating-the-saturation-point-on-the-machine-that-will-run)).
+The default declines to assume that, which is the point of measuring it.
+
 Scaling is close to linear up to the knee: 1 → 8 cores is 3.2x on 30 KB and
 3.3x on 80 KB.
 
@@ -998,11 +1003,20 @@ window slows all the others in proportion (per-window latency rises 1.9x, then
 4.0x, then 6.3x) while total throughput flattens and falls. 24-way concurrency
 is strictly worse than 8-way: it burns 16 extra cores to go slower.
 
+> **The table above is reproducible, and it is not the shipping default.** It
+> was taken at ~141-word windows. The library's default leaves `max_chunk_words`
+> unset, so the 464-token budget binds and the same 80 KB document cuts into 46
+> windows of ~290 words instead of 127 of ~141 — and the knee moves with it. See
+> [Calibrating the saturation point](#calibrating-the-saturation-point-on-the-machine-that-will-run)
+> for the re-measurement: **8 was right for that window size and is wrong for
+> this one.**
+
 Three consequences, all encoded in `cores.py`:
 
 1. Window concurrency is capped at a **saturation point** (`DEFAULT_SATURATION
    = 8`), not at `cores`. The cap is a property of the machine and the model,
-   so it is measured rather than assumed.
+   so it is measured — by `calibrate_saturation`, on the machine that will run
+   — rather than assumed.
 2. Cores beyond the knee go to **whole documents** (pool workers), not to more
    windows of the same one. `CoreBudget.surplus_cores` reports what even that
    cannot spend.
@@ -1010,6 +1024,31 @@ Three consequences, all encoded in `cores.py`:
    eight windows would put 24 inferences on one bus, so `for_pool_worker()`
    divides the saturation allowance along with the cores. It also exports
    `OMP/MKL/OPENBLAS_NUM_THREADS` before onnxruntime loads in the child.
+
+   **This was true of the arithmetic and false of the pool, for two releases.**
+   `parallel._init_worker` rebuilt the child config with `cores=per.total` and
+   nothing else, so a `saturation=None` config re-resolved in the child back to
+   `DEFAULT_SATURATION` and each worker ran the full eight windows. Measured on
+   the budget the pool actually builds:
+
+   | machine | pool workers | claimed `tree_concurrency` | actually in flight |
+   |---|---:|---:|---:|
+   | 24 cores, `cores=23` | 2 | 8 | **16** |
+   | 64 cores, `cores=24` | 3 | 6 | **24** |
+   | 128 cores, `cores=64` | 8 | 8 | **64** |
+
+   `CoreBudget.tree_concurrency` reported the intended number in every case,
+   which is why `tests/unit/test_cores.py` could not see it — those tests assert
+   the *property*, and nothing asserted what `_init_worker` builds.
+   `tests/integration/test_parallel.py` now runs `_init_worker` and inspects the
+   Redactor it produced.
+
+   Note what fixing it costs on this box, because it is the argument for
+   calibrating rather than against the fix: a 20-document, 247 KB batch at
+   `cores=23, saturation=2, workers=2` runs 2 inferences in flight where it
+   previously ran 16. That was faster — because this machine's real knee is 16.
+   The answer is to *measure* 16, not to keep exceeding a documented 8 by
+   accident.
 
 There is therefore a hard per-document latency floor (~4.9 s for 80k chars
 here) that no amount of hardware removes. The ways under it are a cheaper model
@@ -1032,6 +1071,206 @@ workstation must still run in that container.
 Regex scanning stays sequential by design — CPython `re` holds the GIL, so
 threads add overhead rather than speed. Pattern-only budgets therefore skip the
 saturation cap entirely and spend every core on a separate document.
+
+## Calibrating the saturation point on the machine that will run
+
+`DEFAULT_SATURATION = 8` is a memory-bandwidth property of one 24-core WSL2 box
+measured at one window size. Shipping it everywhere is a guess in both
+directions: a dual-socket server with eight populated channels and a much larger
+L3 plausibly knees far higher, and a single-channel cloud VM lower. So
+`cores.calibrate_saturation` measures it where the library will actually run.
+
+```
+python -m amex_pii_redactor.calibration     # once per machine
+RedactorConfig(saturation="auto")           # uses what it measured
+```
+
+### What the ramp does
+
+Concurrency 1, 2, 4, 8, … up to `detect_cpus() - RESERVED_CORES`, each rung
+scoring `3 x concurrency` synthetic windows through the real ONNX session at one
+intra-op thread per window and `allow_spinning=0` — the allocation `CoreBudget`
+actually ships, via the same `create_session`. Rung wall time is therefore
+roughly constant while throughput scales, and windows-per-second is comparable
+across rungs.
+
+**Every rung asserts it ran at the concurrency it claims.** A peak in-flight
+counter wraps `session.run`; a rung whose peak never reached its nominal level
+is recorded as unreached and excluded from the pick. A benchmark that never
+reaches the thing it claims to measure looks exactly like one that did.
+
+### The measurement on this box
+
+Six rungs, 29 s total, `python -m amex_pii_redactor.calibration`:
+
+| concurrency | 1 | 2 | 4 | **8** | **16** | 23 |
+|---|---|---|---|---|---|---|
+| observed peak | 1 | 2 | 4 | 8 | 16 | 23 |
+| wall | 1.73 s | 2.12 s | 2.71 s | 3.98 s | 7.46 s | 10.87 s |
+| per-window latency | 577 ms | 707 | 902 | 1325 | 2485 | 3623 |
+| throughput | 1.73 | 2.83 | 4.43 | **6.04** | **6.44** | 6.35 win/s |
+
+**The knee on this machine is 16, not 8.** Seven consecutive runs picked 16;
+the curve is stable across `--rounds 3`, `8` and `16`.
+
+That is not the ramp disagreeing with the table above — it is the table above
+having been measured at a window size the library no longer defaults to. Held
+against the *real* pipeline on an 80 KB document:
+
+| `max_chunk_words` | windows | 1 | 2 | 4 | 8 | 16 | 23 | knee |
+|---|---:|---|---|---|---|---|---|---:|
+| default (token budget binds, ~290 words) | 46 | 1.93 | 3.15 | 4.92 | 6.49 | **6.89** | 6.75 | **16** |
+| 141 (the window the table above used) | 131 | 6.02 | 10.39 | 17.17 | 23.91 | 24.81 | 23.84 | **8** |
+| 105 | 190 | 8.32 | 14.40 | 23.70 | 34.21 | **37.98** | 35.41 | **16** |
+
+The middle row reproduces the original table almost exactly (6.3 / 11.5 / 19.7 /
+26.2 / 25.2 / 23.7 win/s, 127 windows) — so the historical measurement was
+sound, and it was taken at `max_chunk_words≈141`. At that size 16 beats 8 by
+3.8%, inside the pick's 5% margin, so 8 wins. Under the shipping default 16
+beats 8 by 6.2%, outside it, so 16 wins. End-to-end `Redactor.analyze` on the
+same document agrees: 7.53 s at 8, **7.20 s at 16**, 7.48 s at 23.
+
+**Do not read a rule into those three rows.** 105-word windows knee at 16 while
+141-word windows knee at 8, so "smaller window, lower knee" is not what is
+happening — 141 simply lands where 16's advantage over 8 falls inside the pick
+margin. The defensible claim is the weaker one: *the knee moves with the window,
+by enough to change the answer, and not predictably enough to derive.* That is
+precisely why the probe measures it per config instead of scaling a constant.
+
+**Consequence for the probe.** Because the knee moves with the window, the probe
+sizes its synthetic window from the *config* — `max_chunk_tokens`, the encoder's
+512-token limit, the label prompt, and `max_chunk_words` when set — reproducing
+`GlinerOnnxModel`'s own arithmetic. A fixed 141-word probe would hand a caller
+who set `max_chunk_words` a number measured for windows twice the size of
+theirs. `max_chunk_tokens`, `max_chunk_words` and the enabled label set are all
+in the cache key for the same reason.
+
+### Picking the knee, not the maximum
+
+The pick is the **smallest** concurrency within 5% of the best measured
+throughput, not `argmax`. On the original ramp 16-way beat 8-way by 0.5% for
+twice the cores; that is noise buying hardware. A wider bus has to earn its
+cores by 5% before it gets them.
+
+### Bounded three ways
+
+A ramp that climbs to 127 on a 128-core box would spend minutes proving what the
+second rung past the knee already showed. It stops at whichever comes first:
+
+1. the ceiling, `detect_cpus() - RESERVED_CORES` — so a 1- or 2-core machine
+   runs a **one-rung** ramp, never a fixed 1/2/4/8/16;
+2. two consecutive rungs more than 5% below the best throughput seen;
+3. a 30 s wall-clock budget, checked **before** each rung against an estimate of
+   what that rung will cost. Checking only afterwards bounds the ramp at "budget
+   plus one rung", and the last rung is the expensive one. A truncated ramp says
+   so, in the CLI and in the stored record: it establishes a floor on the knee,
+   not the knee.
+
+### The cache, and what makes it safe
+
+Keyed on a length-prefixed blake2b digest (the `cache.py` idiom) of:
+
+- **the machine** — CPU model string, host CPU count, `detect_cpus()` (so a
+  cgroup change re-measures), total RAM, architecture, OS;
+- **the model** — resolved weights filename and **byte size**. Not a lazy proxy:
+  saturation is a function of how much memory each inference streams, and that
+  *is* the file. Hashing 197 MB would also cost half a second on a lookup that
+  must be free. The lookup deliberately does not go through
+  `resolve_model_files`, because that copies the weights when `model_cache_dir`
+  is set — a cache *miss* must not cost a 197 MB copy;
+- **the window shape** — `max_chunk_tokens`, `max_chunk_words`, enabled labels;
+- **a schema version**, so changing the ramp invalidates every entry.
+
+Stored as JSON in `model_cache_dir`, or `$XDG_CACHE_HOME/amex-pii-redactor` when
+that is unset, merged rather than replaced so a shared mount accumulates one
+entry per machine. Every filesystem operation is best-effort: a missing,
+unwritable, unreadable or corrupt cache is a **miss**, never an exception. A
+redactor must not fail to start because `~/.cache` is read-only.
+
+### Invocation policy: measured on request, used automatically
+
+Calibration **never runs implicitly**. Nothing in the library calls the ramp.
+`saturation="auto"` *reads* the cached number and falls back to
+`DEFAULT_SATURATION` on a miss; `saturation=None` (the default) does not even
+read the cache.
+
+The rejected alternative is auto-calibration on first use with a cold cache. It
+puts a 29 s inference ramp inside the first `Redactor()` of every fresh process
+that has not been calibrated — a CLI invocation, a spawned pool worker, a
+serverless cold start, and every CI job. That is a startup regression paid by
+everyone to benefit the large-server case, and inside a test suite it is a
+flaky-timing generator. Lazy calibration on the first large document is the same
+cost wearing a hat: it makes one unpredictable document pay 29 s, and which
+document depends on arrival order.
+
+The cost of the chosen policy is that an uncalibrated machine keeps 8 — the
+status quo — until somebody runs one command. That is a cost in *unclaimed*
+performance, which is the only kind worth paying by default.
+
+### Concurrency must not change a finding, and here is the run
+
+Calibration is only safe if the number it produces is a pure performance knob.
+The argument is structural — one `session.run` per window, and `predict` merges
+in window order rather than completion order — but every optimization rejected
+in this document had a structural argument too, and all of them changed which
+spans the primary pass saw. So it was measured.
+
+All 1 439 labeled documents from the eleven corpora, packed into 9 multi-window
+blobs (281 262 characters, 184 model windows) plus the 37 adversarial strings:
+
+| path | configuration | peak in flight | wall | findings |
+|---|---|---:|---:|---|
+| single doc | concurrency 1 | 1 | 78.3 s | reference |
+| single doc | concurrency 2 | 2 | 50.6 s | **identical** |
+| single doc | concurrency 8 | 8 | 26.7 s | **identical** |
+| single doc | concurrency 16 (the calibrated pick) | 16 | 24.6 s | **identical** |
+| process pool | 2 workers, saturation 1 | pool verified spawned | 50.5 s | **identical** |
+| process pool | 2 workers, saturation 2 | pool verified spawned | 50.2 s | **identical** |
+| process pool | 2 workers, saturation 4 | pool verified spawned | 51.2 s | **identical** |
+
+Identical means every field of every finding — SDE id, offsets, mask, score to
+nine places, source, matched text — in the order `analyze` returned them, not as
+a set.
+
+**The packing is not incidental.** `GlinerOnnxModel._score` skips the thread
+pool entirely when a document produces one window, and no labeled document in
+this repository exceeds 242 characters. Run over the raw corpus this experiment
+would have compared concurrency 8 against concurrency 8 against concurrency 8,
+and looked exactly like a run that proved something. A first attempt at 12 KB
+blobs did fail its own rung assertion — concurrency 16 peaked at 14, because
+most blobs had fewer than 16 windows — which is the check doing its job.
+`tests/integration/test_saturation_determinism.py` pins a bounded version, rung
+assertions included.
+
+### `MIN_TOTAL_CHARS` and `MIN_TEXTS_PER_WORKER` stay heuristics
+
+`parallel.MIN_TOTAL_CHARS = 200_000` and `MIN_TEXTS_PER_WORKER = 4` are the
+other two machine-specific constants. They are **not** derived, and that is a
+decision with a measurement behind it rather than an omission.
+
+What they guard is `spawn + import + model load` per worker, and the dominant
+term is the model load. Measured here on a warm page cache: an in-process load
+plus first predict costs **1.07–1.48 s**, and a two-worker pool costs **1.06 s**
+of fixed overhead (50.43 s for a 20-document batch against 49.37 s for the same
+batch on the already-warm pool). The same 197 MB through drvfs/9p cold costs
+**10–30 s**. That is a 10–30x range *on one machine*, decided by where the
+weights sit rather than by the CPU — so a threshold derived warm is an order of
+magnitude too low the moment the weights move to a network mount, and one
+derived cold starves every legitimately parallel batch on a normal disk. There
+is no single number right for both, and the lever for the bad case is
+`model_cache_dir`, not a bigger threshold.
+
+Getting them wrong is also cheap and self-limiting in a way saturation is not.
+Too low costs one pool spawn a sequential run would have beaten — a bounded,
+one-off constant. Too high costs the parallel speedup on batches just under the
+line. Saturation is paid on every window of every document forever. That
+asymmetry is the whole reason one of the three is measured and two are not.
+
+They are, however, a trap for a benchmark. A 16-document, 197 760-character
+batch built while measuring the spawn cost for this section sat 2 240 characters
+under `MIN_TOTAL_CHARS` and silently ran sequentially — reporting
+`pooled: 41.66s` against `sequential: 41.67s` and looking like a pool at its
+ceiling. Anything measuring the pool must assert that it spawned.
 
 ## Slow filesystems (WSL `/mnt/*`, network mounts)
 

@@ -220,6 +220,12 @@ outrank ML on exact ties.
   saturation point rather than at `cores`, and the cap is divided across pool
   workers because the bus belongs to the machine, not to a process. See
   `docs/performance.md` for the measurements behind the policy.
+- **Calibration:** the saturation point is a property of the machine's memory
+  bus, the model's size and the window size, so `amex_pii_redactor.calibration`
+  measures it where the library runs. It never fires on its own:
+  `python -m amex_pii_redactor.calibration` runs a bounded ramp and caches the
+  result, and `RedactorConfig(saturation="auto")` reads it, falling back to
+  `cores.DEFAULT_SATURATION` on an uncalibrated machine.
 - **Batch:** below breakeven (`len(texts) < workers×4` or total < 200 KB) the
   batch runs sequentially. Above it, a lazy `ProcessPoolExecutor`
   (spawn context — forking after an ORT session exists risks deadlock) with a

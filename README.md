@@ -42,6 +42,7 @@ from amex_pii_redactor import MaskMode, MaskPolicy, Redactor, RedactorConfig
 cfg = RedactorConfig(
     model_dir="/path/to/gliner-pii-base",   # or env AMEX_PII_MODEL_DIR
     cores=2,                    # every parallel stage; default 2, max cpu_count-1
+    saturation="auto",          # concurrency knee measured for this machine (see below)
     latency_mode=False,         # True: all cores on one window (single-window docs)
     ml_threshold=0.30,          # global ML confidence floor
     pattern_threshold=0.50,     # pattern findings below this are dropped
@@ -70,17 +71,34 @@ respects `sched_getaffinity` and cgroup v1/v2 quotas, because `os.cpu_count()`
 reports the host's cores inside a container.
 
 More cores stop helping sooner than you would expect. Concurrent inferences
-share one memory bus and one L3, and the measured throughput knee on a 24-core
-box is at **8 concurrent windows** — past it, per-window latency rises faster
-than concurrency, so total throughput *falls*. `cores` above that point is
-therefore spent on whole documents in parallel rather than on more windows of
-the same one. `docs/performance.md` has the measurements.
+share one memory bus and one L3, and past the throughput knee per-window latency
+rises faster than concurrency, so total throughput *falls*. `cores` above that
+point is therefore spent on whole documents in parallel rather than on more
+windows of the same one. `docs/performance.md` has the measurements.
 
 ```python
 budget = cfg.core_budget()
 print(budget.describe())
 # cores=8/23 (detected 24) ml_threads=1 ml_concurrency=8 pool_workers=1 saturation=8
 ```
+
+The default knee is **8**, measured on a 24-core workstation at a smaller window
+size than the library now uses by default. It is a property of memory bandwidth
+and of how much compute one window does against it — not of core count — so it
+is wrong on hardware unlike that one, and, as it turns out, wrong on that one
+too: the same box measures **16** under the shipping chunk configuration. The
+default stays at the conservative 8 rather than at another machine's number.
+Measure it where the library will run:
+
+```
+python -m amex_pii_redactor.calibration    # once per machine, ~30 s
+```
+
+then `RedactorConfig(saturation="auto")` uses what it measured, falling back to
+8 on a machine that has not been calibrated. Nothing calibrates on its own, so
+no process pays a ramp it did not ask for. Concurrency is a pure performance
+knob — identical findings at every concurrency, on both execution paths, over
+the whole corpus; the run is in `docs/performance.md`.
 
 ### Mask styles
 

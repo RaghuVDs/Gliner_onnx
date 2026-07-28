@@ -269,7 +269,16 @@ def test_budget_is_frozen_and_picklable():
         b.total = 9  # type: ignore[misc]
 
 
-def test_default_saturation_matches_the_measured_knee():
+def test_default_saturation_is_the_conservative_floor():
+    """8, deliberately, and *not* this box's measured knee.
+
+    The reference box measures 16 under the shipping chunk configuration
+    (`docs/performance.md`); 8 is what it measured at ~141-word windows. The
+    default stays low because too low costs unclaimed throughput on one machine
+    while too high oversubscribes every narrower memory bus, and the fix for
+    either is `calibrate_saturation`, not a better guess. Raising this is a
+    decision that needs a measurement on hardware that is not one workstation.
+    """
     assert DEFAULT_SATURATION == 8
 
 
