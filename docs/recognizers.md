@@ -131,6 +131,188 @@ unchanged so that a record separator still isolates a CSV row from the row
 below it. The backward channel is positive-only — a suppressing context word
 gets no extra reach, because a longer negative reach removes findings.
 
+### Context confidence falls off with distance
+
+`has_context` returned a bool, so a context word one character from a candidate
+and one 45 characters away bought exactly the same boost, and at 46 the same
+word bought nothing. `context_tier` grades the same reach into **near /
+medium / far**, each with its own multiplier on the recognizer's existing
+`context_boost`:
+
+| tier | gap to the nearest edge of the candidate | boost |
+|---|---|---|
+| near | 0–12 characters, **or a bridged stall at any reach** | 1.00 × |
+| medium | 13–28 | 0.75 × |
+| far | 29 to the end of the recognizer's own window | 0.50 × |
+| none | outside the window | — |
+
+Both numbers are per recognizer (`context_tier_edges`, `context_tier_scale`)
+and both defaults are read off the corpora. The gap is measured to the nearest
+**edge** of the candidate, never between centres: a long value is not a distant
+label.
+
+**The tiers subdivide the window; they never widen it.** Every multiplier is
+≤ 1.0 and non-increasing, checked at construction, so no candidate can score
+higher than it did under the flat boost and no candidate can be found that was
+not found before. That is what bounds the blast radius of a change that touches
+every context-scored candidate in the project.
+
+#### Why the discount is mild, and why a steeper one changes sign
+
+Of the 1,533 context-promoted gold findings in the eight pattern corpora, 1,438
+(93.8%) have their context word within 12 characters and 1,284 within four —
+the mode is a gap of **one**, which is `label: value`. Against them stand four
+context-promoted findings that are not gold, and three of those four have their
+context word 5–7 characters away, as close as any real label. **Distance cannot
+remove them, and the brief's premise that "distant coincidental words get full
+credit" does not survive that count.** What distance can do is settle which of
+two recognizers owns a contested span.
+
+The score's only consumer is a threshold, which is itself a step function, so a
+discount changes an *outcome* only when it straddles an arm's critical scale
+`(threshold − base) ÷ boost`. Those cluster at 0.111–0.286, with a large group
+of arms — anything whose base score already clears 0.50 — that no discount can
+reach at all. Measured on 22,320 generated documents in which a context word
+belongs to a *different* subject from the number after it, that is exactly what
+happens: a far multiplier of 0.25 removes **none** of the 524 over-redactions,
+and only a multiplier of **zero** removes any:
+
+| far multiplier | over-redactions removed | corpus gold lost |
+|---|---:|---:|
+| 0.75 | 0 | 0 |
+| 0.50 (**shipped**) | 0 | 0 |
+| 0.25 | 0 | 0 |
+| 0.00 | 263 of 524 | 35 |
+
+A far multiplier of zero is not a grade, it is a window shortened from 48 to
+28, and the corpora refuse it: `corpus_coverage` SDE_81 1.000 → 0.957 and
+`corpus_tabular` 487 → 480 true positives.
+
+**`(1, 0.6, 0.25)` looks neutral and is not.** It records no net movement on the
+corpora — and that is a wash hiding two opposite flips. It recovers an SSN in
+`corpus_tabular` doc 41 that a JSON key `"Account Number"` 32 characters away
+was claiming as SDE_02, and it *loses* a second SSN in doc 13 whose own label
+was far while a rival's was near. A per-SDE tally cancels the two exactly.
+`(1, 0.75, 0.5)` wins the first without losing the second, because a discounted
+near word must still outrank a discounted far one.
+
+#### What it buys, stated exactly
+
+One document in 668. `corpus_tabular.jsonl` doc 41:
+
+```
+{"recordId": 88213, "Account Number": "393471646735", "ss_num": "272-75-3343"}
+```
+
+`BankAccountRecognizer` is context-required on `account number`; the key sits 32
+characters from the SSN, and at a flat boost it scored 0.85 against
+`SsnRecognizer`'s 0.75 for the identical span, so an SSN was filed as a bank
+account. **The digits were redacted either way** — what was wrong was the
+element, which is what decides the risk tier in the audit trail. Graded, the
+distant key is worth 0.65 and the SSN keeps its own span.
+
+Everything else grading does is to the recorded confidence. At the shipped
+scale and the default threshold **no arm can lose a finding**: the weakest
+pair, the bare-nine-digit SSN and bare-ten-digit phone arms, sit at
+`0.35 + 0.5 × 0.30 = 0.50` exactly. That is a ceiling, not slack, and
+`test_no_arm_loses_a_finding_to_the_far_tier` names the arm that breaks it.
+
+Per-SDE, over all twelve corpora and both matching modes, only SDE_02 and
+SDE_11 move at all (`corpus_tabular`: SDE_02 P 0.940 → 0.959, SDE_11 R 0.983 →
+0.992); every other SDE is byte-identical, both paths.
+
+#### Three things distance must not degrade
+
+- **A hesitation is not distance.** A gap that is entirely spoken filler grades
+  **near** whatever its character count, and that is answered for a stall
+  *inside* the window as well as for one the bridge had to reach out for. The
+  distinction is invisible to the speaker and must be invisible here:
+  `Social Security is... hold on... it's` is a 29-character gap the ordinary
+  window already covers and `... let me grab my wallet... okay, it's` is 52
+  characters that only the bridge covers. Grading the first by its length while
+  calling the second near would make the boost depend on how long the caller
+  hesitated, which is the measure the bridge exists to refuse.
+- **Ambient context has no distance.** A column name labels its whole column, so
+  row 1 and row 500 are the same evidence and both are near. Inventing a
+  distance for it would redact the top of a file and leave the bottom in the
+  clear — the failure ambient context was built to fix. When both channels fire,
+  the ambient one wins rather than whichever was consulted first.
+- **Negative context stays binary.** A graded suppressor suppresses *less*, and
+  a finding that should have been suppressed is the failure that matters. The
+  negative channel keeps `has_context`, which also keeps the cheaper
+  short-circuiting search; `test_reach_is_identical_to_has_context` pins the two
+  spellings to one reach so they cannot drift.
+
+#### Asymmetry: decided by measurement, not flattened
+
+The window is `(48, 24)` — a label before a value is stronger evidence than a
+word after it. The tier edges are **absolute characters shared by both
+directions**, so the asymmetry stays where it already lives: at a medium edge of
+28 the backward direction has a far band and a 24-character forward window has
+none at all. Expressing the edges as a fraction of each direction's own window
+would have flattened exactly that.
+
+The stronger alternative — demote a forward hit by one further tier — was built
+and measured over all eight pattern corpora in both modes: **not one cell
+moves**. It is inert because the only forward hits it could demote are the few
+in 13–24 and none of them is contested.
+
+#### The far tier is not extended past the window, and here is what that cost
+
+Reaching further back is a recall gain and a precision risk, so it was measured
+rather than argued. It is refused twice over:
+
+| reach added | tp | fp | what broke |
+|---|---:|---:|---|
+| +0 (**shipped**) | 3486 | 5 | — |
+| +4 | 3492 | 6 | tabular SDE_02 precision 0.940 → 0.897 |
+| +8 | 3494 | 16 | **`corpus_negatives.jsonl` 0 → 1 finding** (SDE_81) |
+| +16 | 3518 | 17 | above, and unreachable — see below |
+
+The negatives corpus must measure zero on the pattern path, and eight
+characters of extra reach puts a finding on a document whose correct output is
+unchanged text. Grading does not make it safe: `graded + reach 8` breaks the
+same gate. That is the answer to "if far-tier reach cannot be made safe, ship
+near/medium only" — near and medium are shipped, and the far *band* stays
+inside the existing window.
+
+It would also be capped at **eight characters** regardless. `CONTEXT_CARRY` is
+96 and must cover the widest backward window (56) plus `BRIDGE_REACH` (32) = 88,
+or a value's score would depend on where a batch boundary fell;
+`test_carry_covers_every_backward_context_window` pins it. Anything past +8
+needs that constant raised, which is a change to `adapters/driver.py`.
+
+#### Requiring a minimum tier, and what it costs
+
+`context_required` arms have no checksum behind them, so demanding a *nearer*
+word before they may fire looks protective. `context_min_tier` exists per
+recognizer and defaults to `FAR`, which is exactly today's reach, because the
+alternative was measured:
+
+| minimum tier | tp | fp | what moved |
+|---|---:|---:|---|
+| far (**shipped**) | 3486 | 5 | — |
+| medium | 3466 | 5 | coverage SDE_40 and SDE_81 both 1.000 → 0.957; tabular SDE_02 47 → 40 tp |
+| near | 3408 | 5 | checksum-fail SDE_03 recall 1.000 → 0.333 |
+
+Eighteen gold findings to remove two false positives, and it takes
+`corpus_coverage` off its 1.000 lock on two SDEs. Refused.
+
+#### Out of scope, and worth a follow-up
+
+Two adjacent ideas were deliberately not built. **Accumulating evidence from
+several distinct context words** is the one with a measured motive: the three
+documents grading corrects are all one recognizer's label outbidding another's
+on the same span, and a count of distinct labels would separate them on
+evidence rather than on arithmetic. **Weighting negative context** is the other,
+and it should stay out until someone can show a suppression that is wrong
+*because* it was far — the direction of that failure is a leak.
+
+`(4, 28)` was also measured and not taken: it removes two more mislabels
+(P 0.9986 → 0.9991) and is never worse at any threshold tried, but the two
+documents it wins are values redacted either way, and it rescales 154 findings
+whose boosts were calibrated flat.
+
 ### Ambient context (structured input)
 
 Widening how a context word is *spelled* does not help when it is simply too

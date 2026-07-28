@@ -1483,6 +1483,32 @@ _STATIC_NEGATIVES = [
     "shipped the following day.",
     "The cvv line on the form was left blank by the member.\n\n... hold on... "
     "one second... 1234 units were counted.",
+    # ------------------------------------------------------------------
+    # Distance grading. These are the sentences the graded boost was *supposed*
+    # to fix, and measuring them is what showed the premise was wrong: a
+    # context word that belongs to a different subject is already out of reach,
+    # so the flat boost's window was doing the work and a discount had nothing
+    # left to remove. All five were clean before grading and are clean after.
+    #
+    # They are worth writing down anyway, and for the opposite reason to the
+    # block above: that one guards the *bridge* against reaching too far, this
+    # one guards the tier edges against tempting someone to reach further. Any
+    # widening of a backward window, or a far tier extended past it, turns
+    # these red -- +8 characters of reach already puts an SDE_81 finding on a
+    # negatives document, which is the measurement that refused it.
+    #
+    # Literals, so this block draws no random number and the shared seed
+    # stream is untouched.
+    "The routing number was discussed at length. The invoice came to 4,850.00 "
+    "before tax was applied.",
+    "We covered the account number policy in full. The order quantity was "
+    "87421 units for the quarter.",
+    "Her date of birth was verified against the record. The batch shipped "
+    "20260724 items that morning.",
+    "The policy number is already on file with the insurer. The invoice came "
+    "to 3460.24 in total this month.",
+    "The membership rewards balance was explained to the member. The shipment "
+    "weighed 845213 grams net.",
 ]
 
 

@@ -9,7 +9,14 @@ from re import Pattern
 
 from ..normalize import NormalizedText
 from ..result import DetectionSource
-from .context import compile_context, has_context
+from .context import (
+    DEFAULT_TIER_EDGES,
+    DEFAULT_TIER_SCALE,
+    ContextTier,
+    compile_context,
+    context_tier,
+    has_context,
+)
 
 STD_VIEW = "std"
 DEOBF_VIEW = "deobf"
@@ -243,6 +250,9 @@ class PatternRecognizer(Recognizer):
         context_words: Sequence[str] = (),
         context_boost: float = 0.35,
         context_window: tuple[int, int] = (48, 24),
+        context_tier_edges: tuple[int, int] = DEFAULT_TIER_EDGES,
+        context_tier_scale: tuple[float, float, float] = DEFAULT_TIER_SCALE,
+        context_min_tier: ContextTier = ContextTier.FAR,
         context_required: bool = False,
         anchors: Sequence[str] = (),
         negative_context_words: Sequence[str] = (),
@@ -285,6 +295,35 @@ class PatternRecognizer(Recognizer):
         self._anchor_re = compile_anchor(self.anchors)
         self.context_boost = context_boost
         self.context_window = context_window
+        self.context_tier_edges = context_tier_edges
+        self.context_tier_scale = context_tier_scale
+        self.context_min_tier = context_min_tier
+        # The three invariants that make grading a *removal-only* change, so
+        # that a score can never rise and the boost is never larger than the
+        # flat one it replaced. Checked at construction because a recognizer is
+        # built once and scored millions of times, and because an inverted pair
+        # would be a silent scoring change rather than an error.
+        near, medium, far = context_tier_scale
+        if not 1.0 >= near >= medium >= far >= 0.0:
+            raise ValueError(
+                f"{sde_id}: context_tier_scale must be non-increasing within "
+                f"[0, 1] — a more distant context word may not be worth more "
+                f"than a nearer one; got {context_tier_scale}"
+            )
+        if not 0 <= context_tier_edges[0] <= context_tier_edges[1]:
+            raise ValueError(
+                f"{sde_id}: context_tier_edges must be a non-decreasing "
+                f"(near_max, medium_max) pair, got {context_tier_edges}"
+            )
+        if context_min_tier is ContextTier.NONE:
+            raise ValueError(
+                f"{sde_id}: context_min_tier NONE would boost a candidate with "
+                f"no context word at all"
+            )
+        #: ``ContextTier`` -> multiplier, indexed rather than branched: this is
+        #: read once per context-scored candidate in the project.
+        self._tier_boost = (0.0, far * context_boost, medium * context_boost,
+                            near * context_boost)
         self.negative_context_window = negative_context_window
         self._negative_re = compile_context(negative_context_words)
         self.context_required = context_required
@@ -344,10 +383,24 @@ class PatternRecognizer(Recognizer):
                     score = pat_def.base_score if verdict is True else float(verdict)
                     source = DetectionSource.PATTERN
                     o_start, o_end = view.to_original(s, e)
-                    if has_context(
-                        view, s, e, self._context_re, before, after, bridge=True
-                    ) or (ambient and self._ambient_hit(ambient, o_start, o_end)):
-                        score = min(1.0, score + self.context_boost)
+                    tier = context_tier(
+                        view, s, e, self._context_re, before, after,
+                        bridge=True, edges=self.context_tier_edges,
+                    )
+                    # Ambient context has no distance to grade — a column name
+                    # labels its whole column, and row 1 and row 500 are the
+                    # same evidence. It is consulted only when the window has
+                    # not already produced the top tier, both because it cannot
+                    # improve on NEAR and because the search costs a regex over
+                    # the blob.
+                    if (
+                        tier is not ContextTier.NEAR
+                        and ambient
+                        and self._ambient_hit(ambient, o_start, o_end)
+                    ):
+                        tier = ContextTier.NEAR
+                    if tier >= self.context_min_tier:
+                        score = min(1.0, score + self._tier_boost[tier])
                         source = DetectionSource.PATTERN_CONTEXT
                     elif self.context_required:
                         continue
